@@ -1151,6 +1151,8 @@ export type RunwayPendingTask = {
   draftTaskId?: string;
   /** Image tasks: the credits estimated when it started, recorded if Runway reports no charge on Collect. */
   estimatedCredits?: number;
+  /** The shot it films, when Filming started it with a provider other than Runway: it is kept on that shot (#174). */
+  shot?: number;
 };
 
 export type RunwayDraftTake = { videoUrl: string; taskId: string; duration: number; createdAt: string; upscaledUrl?: string; videoPath?: string };
@@ -1211,7 +1213,7 @@ export type ShotPrompt = {
   imageRecords?: Record<string, import('./utils/filmingReview').FilmingTakeRecord>;
   /** Film from the end frame alone: no start frame is sent (models that allow it; else ignored). */
   filmingEndFrameOnly?: boolean;
-  /** Runway Seedance 2.5 draft takes (480p), by take URL, so they can be upscaled to 1080p within 7 days. */
+  /** Runway Seedance 2.5 draft takes (480p), by take URL, so they can be upscaled to 1080p within 14 days. */
   /** videoPath: the project file the draft's take was saved as (takes are renamed on save). */
   runwayDrafts?: RunwayDraftTake[];
   /** Runway tasks started for this shot and not collected yet (see RunwayPendingTask). */

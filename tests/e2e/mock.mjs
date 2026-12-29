@@ -13,7 +13,8 @@ const { isMockFile } = createRequire(import.meta.url)('../../server/services/moc
 const work = tempFolder('mock');
 const readProject = (folder) => JSON.parse(readFileSync(join(folder, 'project.json'), 'utf8'));
 const mockFiles = async (folder) => {
-  const files = readdirSync(join(folder, 'media'), { recursive: true }).map((name) => join(folder, 'media', name)).filter((file) => statSync(file).isFile());
+  const files = readdirSync(join(folder, 'media'), { recursive: true }).filter((name) => !name.endsWith('.part')) // being written: it can be gone a moment later
+    .map((name) => join(folder, 'media', name)).filter((file) => statSync(file).isFile());
   const isMock = await Promise.all(files.map(isMockFile));
   return files.filter((_, index) => isMock[index]).map((file) => file.slice(folder.length + 1).replaceAll('\\', '/'));
 };
@@ -193,6 +194,48 @@ const checks = {
       await save(second.page, folder);
     } finally { await second.close(); }
     assert.equal((await mockFiles(folder)).length, 1);
+  },
+
+  'a shot whose take was running when the page was reloaded is not paid again, and gets that take (#174)': async () => {
+    const folder = makeProject('legacy', join(work, 'reloaded'));
+    const project = readProject(folder);
+    Object.assign(project.projectHub.shotPrompts[0], { motionPrompt: 'The lamp swings [[mock:slow=25]]' });
+    writeFileSync(join(folder, 'project.json'), JSON.stringify(project));
+    const session = await start();
+    const { page } = session;
+    const questions = [];
+    page.on('dialog', (dialog) => { questions.push(dialog.message()); void (dialog.type() === 'beforeunload' ? dialog.accept() : dialog.dismiss()); });
+    const film = page.getByRole('button', { name: 'Film Shot', exact: true }).first();
+    const tasks = () => { try { return JSON.parse(readFileSync(join(folder, 'pending-tasks.json'), 'utf8')); } catch { return { shots: [], video: [] }; } };
+    const records = () => readdirSync(join(session.dataFolder, 'paid-jobs')).length;
+    try {
+      await openProject(session, folder);
+      await goToPhase(page, 'filming');
+      await film.click();
+      await page.getByTestId('filming-review.film').click();
+      await until(page, 'the task is on its shot', () => tasks().shots[0]?.tasks.length === 1);
+      assert.deepEqual(tasks().video, []);
+      await save(page, folder);
+      await page.reload();
+      await goToPhase(page, 'filming');
+      const notice = page.getByTestId('runway-pending-tasks');
+      await notice.getByText('fal task not collected:').waitFor();
+      await page.screenshot({ path: join(ROOT, 'test-results/mock-reloaded-take.png') });
+      const before = records();
+      await film.click();
+      await until(page, 'it asks', () => questions.some((text) => /already has a fal take that is paid for but not collected yet/.test(text)));
+      assert.equal(await page.getByTestId('filming-review.film').count(), 0);
+      assert.equal(records(), before, 'nothing was sent');
+      const collect = notice.getByRole('button', { name: 'Collect' });
+      // The file is there a moment before the shot has it, and the save after.
+      for (let tries = 0; !readProject(folder).projectHub.shotPrompts[0].videoPath; tries += 1) {
+        assert.ok(tries < 40, 'the shot did not get its take');
+        if (await collect.isEnabled({ timeout: 500 }).catch(() => false)) await collect.click();
+        else if (!(await collect.count())) await save(page, folder);
+        await page.waitForTimeout(1000);
+      }
+      assert.deepEqual([(await mockFiles(folder)).length, tasks().shots, records()], [1, [], before]);
+    } finally { await session.close(); }
   },
 
   'an image that Google answers after its project was left is in that project, and only there (#118)': async () => {

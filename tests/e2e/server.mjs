@@ -123,7 +123,7 @@ const checks = {
       const said = [];
       page.on('dialog', (dialog) => { said.push(dialog.message()); void dialog.dismiss().catch(() => undefined); });
       await question.getByTestId('backend-question.accept').click();
-      await until('the PDF', () => { assert.deepEqual(said, []); return existsSync(join(where, 'Boards ñ.pdf')); });
+      await until('the PDF', () => { assert.deepEqual(said, []); const file = join(where, 'Boards ñ.pdf'); return existsSync(file) && readFileSync(file).includes('%%EOF'); }); // written whole
       const pdf = readFileSync(join(where, 'Boards ñ.pdf'));
       assert.equal(pdf.subarray(0, 5).toString(), '%PDF-');
       assert.ok(pdf.includes('/Subtype /Image'), 'its pictures are in it');
@@ -537,7 +537,10 @@ const checks = {
       // A page without a session says what to do instead of staying empty.
       const stranger = await studio.context.newPage();
       await stranger.goto(studio.origin);
-      await stranger.getByText('Open the address that the server printed when it started').waitFor();
+      await stranger.getByText('Press Enter where the server runs').waitFor();
+      await stranger.waitForTimeout(1500); // the page behind draws again, and its error took the place of these words (#165)
+      const words = await stranger.locator('body').innerText();
+      assert.ok(!/Renderer error|removeChild/.test(words), words);
       await stranger.screenshot({ path: join(ROOT, 'test-results/server-no-session.png') });
     } finally { await studio.close(); }
   },

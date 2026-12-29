@@ -68,14 +68,24 @@ const writeWhole = (target, data, fs = fsPromises) => replaceFile(target, path.j
  * The same in a folder whose links were followed and checked, for a program that could change that folder for a link
  * meanwhile (#163). Linux writes through the open folder; elsewhere its name is looked at again before the last step.
  */
-const writeInCheckedFolder = async (real, data) => {
+const writeInCheckedFolder = async (real, data, { isNew = false, assertAsShown = async () => undefined } = {}) => {
   const folder = path.dirname(real);
   const assertSame = async (name) => { if (await fsPromises.realpath(name) !== folder) throw new Error('This folder was changed while the file was written. Try again.'); };
-  if (process.platform !== 'linux') return writeWhole(real, data, { ...fsPromises, rename: async (from, to) => { await assertSame(folder); await fsPromises.rename(from, to); } });
+  /** A new file never takes the place of one that came meanwhile. */
+  const place = !isNew ? async (from, to) => { await assertAsShown(); await fsPromises.rename(from, to); } : async (from, to) => {
+    try { await fsPromises.link(from, to); } catch (error) {
+      const isThere = error.code === 'EEXIST' || await fsPromises.lstat(to).then(() => true, () => false);
+      if (isThere) throw new Error('Another program made this file meanwhile, so it was not replaced.');
+      await fsPromises.rename(from, to); // a disk without links, such as a memory card
+      return;
+    }
+    await fsPromises.unlink(from);
+  };
+  if (process.platform !== 'linux') return writeWhole(real, data, { ...fsPromises, rename: async (from, to) => { await assertSame(folder); await place(from, to); } });
   const open = await fsPromises.open(folder, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
   try {
     await assertSame(`/proc/self/fd/${open.fd}`);
-    await writeWhole(`/proc/self/fd/${open.fd}/${path.basename(real)}`, data);
+    await writeWhole(`/proc/self/fd/${open.fd}/${path.basename(real)}`, data, { ...fsPromises, rename: place });
   } catch (error) {
     if (error?.path) { error.path = real; delete error.dest; }
     throw error;

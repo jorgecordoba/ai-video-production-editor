@@ -225,3 +225,22 @@ test('the live mode installs nothing', () => inFolder(async (folder) => {
   assert.equal(target.fetch, real);
   assert.equal(mode.staysHere('http://example.com/'), true);
 }));
+
+test('voices can be described, made and copied, and end (#175)', async () => {
+  const media = async (job, index) => makeMedia(ffmpeg, job, index);
+  const runway = 'https://api.dev.runwayml.com/v1/voices';
+  const preview = await parsed(post(`${runway}/preview`, { prompt: 'A calm voice', model: 'x' }), { media });
+  assert.match(preview.body.url, /\.mp3/);
+  assert.ok(preview.body.durationSecs > 0);
+  assert.equal((await answerFor(post(`${runway}/preview`, { prompt: 'x [[mock:fail=moderation]]' }), { media })).status, 422);
+  const made = await parsed(post(runway, { name: 'Vera', from: {} }), {});
+  assert.deepEqual(await parsed({ url: `${runway}/${made.body.id}` }, {}).then(({ body }) => [body.id, body.status]), [made.body.id, 'READY']);
+  assert.equal((await answerFor({ url: `${runway}/${made.body.id}`, method: 'DELETE' }, {})).status, 204);
+  const eleven = 'https://api.elevenlabs.io/v1';
+  const { text, previews: [first] } = (await parsed(post(`${eleven}/text-to-voice/design`, { voice_description: 'x' }), { media })).body;
+  assert.ok(Buffer.from(first.audio_base_64, 'base64').length > 1000);
+  assert.ok(first.generated_voice_id);
+  assert.ok(text.length >= 100, 'the page wants 100 characters before it makes the voice');
+  assert.ok((await parsed(post(`${eleven}/text-to-voice`, { generated_voice_id: 'mock' }), {})).body.voice_id);
+  assert.ok((await parsed(post(`${eleven}/voices/add`, {}), {})).body.voice_id);
+});

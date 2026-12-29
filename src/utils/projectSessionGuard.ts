@@ -13,6 +13,8 @@ import { buildRunwayTaskJournal, type RunwayTaskJournal } from './runwayTaskJour
  */
 export type ReplacedProject = {
   folderPath: string | null;
+  /** Of a newer format: nothing can be written into it. */
+  isReadOnly?: boolean;
   shots: ShotPrompt[];
   videoTasks: RunwayPendingTask[];
   journal: RunwayTaskJournal;

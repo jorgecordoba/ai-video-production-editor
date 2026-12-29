@@ -12,7 +12,9 @@ import {
     geminiOmniUsdPerSecond,
 } from '../services/geminiOmniVideo';
 import { priceUpdatedText } from '../utils/providerPrices';
-import { videoLength, videoModelSpec } from '../services/videoModels';
+import { videoLength, videoModelRate, videoModelSpec } from '../services/videoModels';
+import { rateTitle } from '../utils/generationPricing';
+import { getListRates } from '../app/effectiveCostRates.ts';
 import { derived } from '../state/store.ts';
 import { hub } from './state.ts';
 import { app } from '../app/appState.ts';
@@ -84,6 +86,21 @@ export const filmingRunwayEstimate = (model: string, filming: FilmingModelSettin
 export const filmingTakeCredits = (model: string, filming: FilmingModelSettings, seconds: number, imageCount: number, burst: boolean): number | null =>
         filmingRunwayEstimate(model, filming, seconds, imageCount, burst)?.credits ?? null;
 
+/** The list price of a model that bills by the second. Only its own rate: the one of another model would be a wrong price. */
+const listRate = (model: string) => {
+    const spec = videoModelSpec(model);
+    const own = spec && videoModelRate(spec);
+    const rate = own && getListRates().find(({ id }) => id === own.id);
+    return rate && rate.kind === 'video' && rate.unitLabel === 'second' && rate.unitCost > 0 ? rate : null;
+};
+
+/** What a take costs in US$, or null: Runway bills credits, and Auto picks its model when the shot is filmed. */
+export const filmingTakeUsd = (model: string, filming: FilmingModelSettings, seconds: number): number | null => {
+    if (model === GEMINI_OMNI_FLASH_MODEL) return geminiOmniUsdPerSecond(geminiOmniResolutionOrDefault(filming.geminiOmniResolution)) * seconds;
+    const rate = listRate(model);
+    return rate && Math.round(rate.unitCost * seconds * 1e5) / 1e5; // 0.473 × 5 is 2.3649999…, and the Video page says 2.37
+};
+
 export const filmingCostLabel = (model: string, filming: FilmingModelSettings, seconds: number, imageCount: number, burst: boolean): string | null => {
     const { currentPrices } = app.get();
     void currentPrices;
@@ -92,6 +109,8 @@ export const filmingCostLabel = (model: string, filming: FilmingModelSettings, s
         return `about US$ ${(geminiOmniUsdPerSecond(resolution) * seconds).toFixed(2)} on your Gemini key (${seconds} s at ${resolution === '4k' ? '4K' : resolution}, Google's list price)`;
     }
     const credits = filmingTakeCredits(model, filming, seconds, imageCount, burst);
+    const usd = credits === null ? filmingTakeUsd(model, filming, seconds) : null;
+    if (usd !== null) return `about US$ ${usd.toFixed(2)} (${seconds} s, list price)`;
     return credits === null ? null : `about ${credits} Runway credits (~US$ ${(credits * 0.01).toFixed(2)})`;
 };
 
@@ -101,7 +120,7 @@ export const filmingPriceTitle = (model: string, filming: FilmingModelSettings, 
     void currentPrices;
     if (model === GEMINI_OMNI_FLASH_MODEL) return `Google's list price. ${priceUpdatedText(geminiOmniPriceDate(geminiOmniResolutionOrDefault(filming.geminiOmniResolution)))}. Google bills the final amount.`;
     const estimate = filmingRunwayEstimate(model, filming, 5, 0, burst);
-    return estimate?.rate.priceDate ? `Runway's list price. ${priceUpdatedText(estimate.rate.priceDate)}. Runway reports the final charge.` : undefined;
+    return estimate?.rate.priceDate ? `Runway's list price. ${priceUpdatedText(estimate.rate.priceDate)}. Runway reports the final charge.` : rateTitle(listRate(model));
 };
 
 export const getVideoDurationConfig = (model: ReturnType<typeof hub.get>['videoModel']) => {

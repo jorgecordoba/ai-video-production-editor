@@ -88,7 +88,7 @@ export const uploadToHiggsfield = async (file: { base64: string; mimeType: strin
 export const runHiggsfieldQueue = async (
   model: string,
   input: Record<string, unknown>,
-  opts?: { pollIntervalMs?: number; maxChecks?: number; label?: string; estimatedMs?: number; atEnd?: AtEnd; scope?: number },
+  opts?: { pollIntervalMs?: number; maxChecks?: number; label?: string; estimatedMs?: number; atEnd?: AtEnd; scope?: number; shot?: number },
 ): Promise<HiggsfieldStatus> => {
   assertProviderOn('higgsfield'); // Settings → Models
   const kind = /image|soul/.test(model) && !/video/.test(model) ? 'image' : 'video';
@@ -100,7 +100,7 @@ export const runHiggsfieldQueue = async (
   try {
     const headers = { Authorization: authHeader(), 'Content-Type': 'application/json' };
     const statusUrlOf = (answer: HiggsfieldStatus) => providerJobUrl(answer.status_url, HIGGSFIELD_HOSTS, `${HIGGSFIELD_BASE_URL}/requests/${answer.request_id}/status`);
-    let state = await submitPaid<HiggsfieldStatus>({ provider: 'higgsfield', kind, model, label: opts?.label || `Higgsfield · ${model}`, duration: Number(input.duration) || undefined, scope }, async (sent) => {
+    let state = await submitPaid<HiggsfieldStatus>({ provider: 'higgsfield', kind, model, label: opts?.label || `Higgsfield · ${model}`, duration: Number(input.duration) || undefined, scope, shot: opts?.shot }, async (sent) => {
       const submit = await fetch(`${HIGGSFIELD_BASE_URL}/${model}`, { method: 'POST', headers: { ...headers, ...sent }, body: JSON.stringify(input) });
       if (!submit.ok) throw httpError(`Higgsfield error (${submit.status}): ${await submit.text().catch(() => submit.statusText)}`, submit.status);
       return (await submit.json()) as HiggsfieldStatus;
@@ -236,13 +236,13 @@ export const generateVideoWithHiggsfield = async (
 ): Promise<MediaItem> => {
   const entry = videoModelSpec(modelId);
   if (!entry?.request?.higgsfield) throw new Error(`Higgsfield does not host ${modelId}.`);
-  const scope = providerJobs.scope(); // before the uploads
+  const [scope, shot] = [providerJobs.scope(), providerJobs.shot()]; // before the uploads
   const hasImage = Boolean(opts?.image?.base64);
   const path = schemaVideoPath(entry, entry.request.higgsfield, hasImage);
   const imageUrl = hasImage ? await uploadToHiggsfield(opts!.image!) : undefined;
   const endImageUrl = hasImage && opts?.endImage?.base64 ? await uploadToHiggsfield(opts.endImage) : undefined;
   const { input, duration } = buildHiggsfieldVideoInput(modelId, prompt, { ...opts, imageUrl, endImageUrl });
-  const state = await runHiggsfieldQueue(path, input, { label: `${entry.label.replace(/ \(FAL\)$/, '')} · Higgsfield`, estimatedMs: entry.estimatedMs, scope });
+  const state = await runHiggsfieldQueue(path, input, { label: `${entry.label.replace(/ \(FAL\)$/, '')} · Higgsfield`, estimatedMs: entry.estimatedMs, scope, shot });
   const videoUrl = state.video?.url;
   if (!videoUrl) throw new Error(`${entry.label} (Higgsfield) returned no video.`);
   let resolvedDuration = duration;

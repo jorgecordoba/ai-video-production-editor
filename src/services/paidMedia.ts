@@ -16,6 +16,9 @@ const running = new Map<symbol, number | undefined>();
 let handed: Array<{ scope: number | undefined; at: number; item: MediaItem }> = [];
 /** One that its caller made into something else (cut, resized) is in no save as it came. */
 const CHANGED_MS = 30_000;
+/** When the last task that a Collect could fetch ended here: it is on no list any more, and may be only in this page. */
+let endedAt = 0;
+providerJobs.subscribe((event) => { if (event.type === 'ended' && !event.kept && (event.scope === undefined || event.scope === providerJobs.scope())) endedAt = Date.now(); });
 const holds = (value: unknown, url: string): boolean => value === url || (typeof value === 'object' && value !== null && Object.values(value).some((entry) => holds(entry, url)));
 
 export const paidMedia = {
@@ -25,10 +28,13 @@ export const paidMedia = {
   runningCount: () => [...running.values()].filter((scope) => scope === providerJobs.scope()).length,
   /** A save that began at `startedAt` wrote `state`. */
   saved: (state: unknown, startedAt: number) => { handed = handed.filter(({ at, item }) => at > startedAt || (startedAt - at < CHANGED_MS && !holds(state, item.url))); },
+  /** Whether one came since then that no save has: it is not left for the next autosave (#167). */
+  isWaitingSince: (at: number) => (endedAt > at && Date.now() - endedAt < CHANGED_MS) || handed.some((entry) => entry.at > at && entry.scope === providerJobs.scope()),
   /** What the project that is being left never saved. */
   takeUnsaved: (scope: number): MediaItem[] => {
     const items = handed.filter((entry) => entry.scope === scope).map(({ item }) => item);
     handed = [];
+    endedAt = 0;
     return items;
   },
 };
@@ -59,4 +65,4 @@ export const forItsProject = async <T extends MediaItem | MediaItem[]>(make: (at
 };
 
 /** For what is of no project (the sample of a voice): its end is written at once. */
-export const alone: typeof forItsProject = (make) => make((end) => { end(); });
+export const alone: typeof forItsProject = (make) => make(Object.assign((end: () => unknown) => { end(); }, { isAlone: true }));

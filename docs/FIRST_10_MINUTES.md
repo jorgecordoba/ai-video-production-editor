@@ -27,7 +27,7 @@ For work on the look of the page alone, `npm run dev` serves it at `http://local
 ### Step 1: First Launch & Studio Overview
 When you first open the studio, you are greeted by the macOS-style production shell with a source-list sidebar, slim toolbar, and quick access to projects.
 
-![Studio Overview](assets/screenshots/studio-open-source-preview.png)
+![Studio Overview](assets/screenshots/studio-library.png)
 
 The studio organizes production into a single continuous loop:
 ```text

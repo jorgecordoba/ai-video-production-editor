@@ -160,7 +160,7 @@ export const withTakeRecords = (
   return Object.fromEntries(entries.slice(-limit));
 };
 
-/** `credits`: Runway credits; `usd`: a US$ list price (Gemini Omni Flash on the Gemini key, #22). */
+/** `credits`: Runway credits; `usd`: a US$ list price (#22, #171). */
 export type FilmingBatchLine = { shotLabel: string; modelLabel: string; durationSeconds: number; credits?: number | null; usd?: number | null; references?: string[] };
 
 /** "Film all": one confirmation listing every shot, with the known Runway credits and US$ prices. */
@@ -174,7 +174,7 @@ export const filmingBatchSummary = (lines: FilmingBatchLine[], extraPasses: numb
   const plural = (count: number) => `${count} shot${count === 1 ? '' : 's'}`;
   const parts = [
     ...(withCredits.length ? [`${credits} Runway credit${credits === 1 ? '' : 's'} for ${plural(withCredits.length)}`] : []),
-    ...(withUsd.length ? [`about US$ ${usd.toFixed(2)} on your Gemini key for ${plural(withUsd.length)}`] : []),
+    ...(withUsd.length ? [`about US$ ${usd.toFixed(2)} for ${plural(withUsd.length)}`] : []),
   ];
   const cost = parts.length
     ? `Known cost: ${parts.join(' and ')}${extraPasses > 0 ? ' per pass' : ''}${unknown ? `; ${plural(unknown)} on models without a price in the app` : ''}.`

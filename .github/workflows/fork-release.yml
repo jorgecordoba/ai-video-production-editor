@@ -85,5 +85,6 @@ jobs:
           PRERELEASE: ${{ inputs.prerelease }}
         run: |
           FLAGS=(--repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "AI Video Studio v$VERSION" --notes-file "docs/release-notes/ai-video-studio-$VERSION.md")
-          if [ "$PRERELEASE" = "true" ]; then FLAGS+=(--prerelease); fi
+          # A version such as 1.0.0-beta.1 is never the latest release, whatever was ticked.
+          if [ "$PRERELEASE" = "true" ] || [[ "$VERSION" == *-* ]]; then FLAGS+=(--prerelease); fi
           gh release create "v$VERSION" "${FLAGS[@]}"

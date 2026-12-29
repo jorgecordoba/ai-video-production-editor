@@ -26,7 +26,7 @@ const NEW_ENTRIES = `
 `;
 const app = await startHeadlessApp({
   specs: 'services/videoModels.ts', filming: 'hub/models.ts', filmingSettings: 'hub/filmingSettings.ts', shotSettings: 'utils/filmingShotSettings.ts', page: 'workspaces/videoGen/videoPageModels.ts',
-  job: 'workspaces/videoGen/videoJob.ts', dispatch: 'services/videoGenerationDispatch.ts', hosts: 'utils/videoModelHosts.ts', env: 'services/modelAvailability.ts', rates: 'app/costRates.ts', burst: 'services/burstModels.ts', burstRunner: 'services/burstModelRunner.ts',
+  job: 'workspaces/videoGen/videoJob.ts', dispatch: 'services/videoGenerationDispatch.ts', hosts: 'utils/videoModelHosts.ts', env: 'services/modelAvailability.ts', rates: 'app/costRates.ts', effective: 'app/effectiveCostRates.ts', burst: 'services/burstModels.ts', burstRunner: 'services/burstModelRunner.ts',
   checks: 'hub/filmShotChecks.ts', prices: 'utils/providerPrices.ts', live: 'app/connections.ts',
 }, { 'services/videoModelSpecs.ts': (text: string) => text.replace(/\n\] as const satisfies/, `${NEW_ENTRIES}] as const satisfies`) });
 const IMAGE = { base64: 'AA==', mimeType: 'image/png' };
@@ -136,7 +136,7 @@ test('no model is offered that cannot be sent', async () => {
 });
 
 test('a price read after the start reaches the estimates', () => {
-  const priceNow = () => app.rates.getEffectiveCostRates().find(({ id }: { id: string }) => id === 'fal-seedance-25-i2v').unitCost;
+  const priceNow = () => app.effective.getEffectiveCostRates().find(({ id }: { id: string }) => id === 'fal-seedance-25-i2v').unitCost;
   const before = priceNow();
   app.prices.setLivePrices(new Map([['rate:fal-seedance-25-i2v', { values: [0.95], date: '2026-12-28' }]]));
   assert.notEqual(priceNow(), before);

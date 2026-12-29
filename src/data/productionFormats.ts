@@ -110,7 +110,7 @@ export const PRODUCTION_FORMATS: ProductionFormat[] = [
     preferredImageModels: ['krea-2-large-fal', 'seedream-v5-pro-fal'],
     preferredVideoModels: ['seedance-25-ref-fal', 'kling-o3-pro-fal'],
     emphasisPhases: ['concept', 'storyboard', 'filming'],
-    tips: ['Use Auto Cut with beat detection once the track is on the timeline.'],
+    tips: ['Put the track on the timeline first and cut the shots to its beat.'],
   },
   {
     id: 'documentary',
@@ -126,7 +126,7 @@ export const PRODUCTION_FORMATS: ProductionFormat[] = [
     preferredImageModels: ['nano-banana-2-fal', 'seedream-v5-pro-fal'],
     preferredVideoModels: ['veo', 'wan-v27-i2v-fal'],
     emphasisPhases: ['script', 'storyboard', 'filming', 'review'],
-    tips: ['Silence removal in Auto Cut is tuned for interviews.'],
+    tips: ['Cut the silences of the interviews in the timeline before the titles.'],
   },
   {
     id: 'social',
@@ -142,7 +142,7 @@ export const PRODUCTION_FORMATS: ProductionFormat[] = [
     preferredImageModels: ['nano-banana-2-fal', 'krea-2-turbo-fal'],
     preferredVideoModels: ['seedance-25-t2v-fal', 'happy-horse-i2v-fal'],
     emphasisPhases: ['concept', 'filming', 'marketing'],
-    tips: ['Export in 9:16 from Deliver; captions come from the Titles panel.'],
+    tips: ['Export in 9:16 from Deliver; captions are added in DaVinci Resolve.'],
   },
 ];
 

@@ -177,6 +177,7 @@ const runFfmpeg = (args, { seconds, onProgress, signal, onStart }) => new Promis
         signal?.removeEventListener('abort', stop);
         if (signal?.aborted) reject(new Error(CANCELLED));
         else if (code === 0) resolve();
+        else if (/No space left on device|ENOSPC/i.test(said)) reject(new Error('The disk is full, so the film was not exported. Free some space and try again.'));
         else reject(new Error(`FFmpeg stopped (${code}): ${said.trim().split('\n').slice(-4).join('\n') || 'no reason given'}`));
     });
 });
@@ -277,7 +278,7 @@ const partials = new Set();
 const works = new Set();
 
 /** The exports that are running, by the id the page gives them. */
-const registerFilmExportIpc = (ipcMain, { dataFolder } = {}) => {
+const registerFilmExportIpc = (ipcMain, { dataFolder, assertFolderThere } = {}) => {
     const notes = dataFolder ? path.join(dataFolder, 'exports') : null;
     if (notes) fs.mkdirSync(notes, { recursive: true, mode: 0o700 });
     const cleaned = notes ? cleanLeftExports(notes) : Promise.resolve();
@@ -289,6 +290,7 @@ const registerFilmExportIpc = (ipcMain, { dataFolder } = {}) => {
         running.set(id, controller);
         try {
             await cleaned;
+            await assertFolderThere?.(folderPath);
             // Nobody could stop it after the page is loaded again.
             const made = await untilRendererResets(event.sender, () => controller.abort(), () => exportFilm(folderPath, project, settings, {
                 notes,

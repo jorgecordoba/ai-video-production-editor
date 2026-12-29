@@ -5050,7 +5050,17 @@ details[open] > summary .pk-card__open { transform: rotate(90deg); }
 .project-hub .bg-gray-800.p-1.rounded-lg.border > button.bg-indigo-600, .project-hub .bg-gray-800.p-1.rounded-lg.border > button[aria-pressed="true"] { background-color: var(--app-panel); color: var(--app-text); box-shadow: 0 1px 2px rgb(0 0 0 / 0.2); }
 .project-hub .border-dashed { border-color: var(--edit-hairline-strong, rgb(var(--app-muted-rgb) / 0.24)); }
 .project-hub .text-amber-300, .project-hub .text-yellow-400 { color: var(--app-warm); }
-body[data-theme="light"] .project-hub :is(.text-amber-100, .text-amber-200, [class*="text-amber-200/"]) { color: #92400e; }
+body[data-theme="light"] .project-hub :is(.text-amber-100, .text-amber-200, .text-amber-300, [class*="text-amber-200/"]) { color: #92400e; }
+body[data-theme="light"] .project-hub :is(.text-cyan-100, [class*="text-cyan-100/"], .text-cyan-300) { color: #155e75; }
+body[data-theme="light"] .project-hub :is(.text-emerald-100, [class*="text-emerald-200/"]) { color: #065f46; }
+body[data-theme="light"] .project-hub :is(.text-red-100, [class*="text-red-200/"]) { color: #991b1b; }
+body[data-theme="light"] .pricing-screen :is(.text-white, .text-gray-200, .text-gray-300):not(button) { color: var(--app-text); }
+body[data-theme="light"] .pricing-screen { color: var(--app-text); background: var(--app-bg); }
+body[data-theme="light"] .pricing-screen > button.text-gray-400 { color: #f3f4f6; }
+body[data-theme="light"] .pricing-screen button.text-gray-500:hover { color: var(--app-danger); }
+body[data-theme="light"] .pricing-screen > .blur-3xl { display: none; }
+body[data-theme="light"] .project-hub .bg-gradient-to-b.border-dashed { background-image: none; }
+body[data-theme="light"] .pricing-screen :is(.text-gray-400, .text-gray-500) { color: #4b5563; }
 .project-hub .text-red-400, .project-hub .text-red-200 { color: var(--app-danger); }
 .project-hub .text-green-400, .project-hub .text-emerald-300 { color: var(--app-success); }
 .project-hub .bg-red-500\/10 { background: rgb(221 124 124 / 0.12); border-color: rgb(221 124 124 / 0.4); }

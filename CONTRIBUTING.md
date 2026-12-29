@@ -10,7 +10,6 @@ dependency on hosted services.
 
 ```bash
 npm install
-cp .env.example .env.local
 npm start
 ```
 

@@ -11,6 +11,8 @@ export type PaidRequest = {
   caller?: string;
   /** What it would do, in words: "Filming shots". */
   action: string;
+  /** The name of the project that is open: another agent may have opened it meanwhile (#175). */
+  project?: string;
   /** What it runs with, a line each. */
   details: string[];
   /** Null when the app does not know it. */
@@ -49,18 +51,20 @@ export const closePaidQuestion = () => open?.abort('stopped');
  * Waits for the yes of the user. Throws when there is none, and then nothing may be sent. What it gives back keeps the yes
  * for the next minutes, if they chose that: to be called when what they read is still what runs.
  */
-export const askToPay = async ({ agent, caller, action, details, price, scope }: PaidRequest): Promise<() => void> => {
+export const askToPay = async ({ agent, caller, action, project, details, price, scope }: PaidRequest): Promise<() => void> => {
   const key = JSON.stringify([caller, scope]);
   if (caller && (allowedUntil.get(key) ?? 0) > Date.now()) return () => undefined;
   if (!askUser) throw new Error(`There is no page of the app to ask the user in, so ${REFUSED}`);
   if (quietUntil > Date.now()) throw new Error(`The user said no ${MOST_REFUSALS} times in a row and is not asked for ${QUIET_MINUTES} minutes, so ${REFUSED}`);
   if (open) throw new Error('The user is still being asked about another payment, so nothing was paid. Wait for that answer first.');
+  // Without quotes of its own, so that it cannot pass for words of the app (#175).
+  const name = [...oneLine((project ?? '').replace(/["“”„‟«»]/g, ' ')).trim()].slice(0, 40).join('');
   const giveUp = open = new AbortController();
   const timer = setTimeout(() => giveUp.abort(), ANSWER_MINUTES * 60_000);
   try {
     const given = askUser({
       title: 'Spend money on this?',
-      message: `${oneLine(agent)} wants to use a paid service: ${oneLine(action)}`,
+      message: `${oneLine(agent)} wants to use a paid service: ${oneLine(action)}${name ? `, in the project “${name}”` : ''}`,
       detail: details.map(oneLine).join('\n'),
       footer: `Price: ${oneLine(price ?? 'not known here; the provider bills it')}`,
       accept: 'Allow and pay',

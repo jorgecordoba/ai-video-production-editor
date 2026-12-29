@@ -1,5 +1,5 @@
 import { offered } from '../config/offered.ts';
-import type { RecentProject, RunwayPendingTask, UserProfile, Workspace } from '../types';
+import type { RecentProject, UserProfile, Workspace } from '../types';
 import { useEffect } from 'react';
 import { UI_MODE_STORAGE_KEY } from '../config/uiModes';
 import { handleCloudOAuthCallback } from '../services/cloudAuthService';
@@ -8,7 +8,7 @@ import { backend } from '../backend/client.ts';
 import { providerJobs } from '../services/providerTasks';
 import { paidMedia } from '../services/paidMedia.ts';
 import { jobEventTarget, wasJobDelivered } from '../utils/projectSessionGuard';
-import { trackProviderJobs, withoutPendingTask, withPendingTask } from '../utils/runwayPendingTasks';
+import { trackProviderJobs } from '../utils/runwayPendingTasks';
 import { generateWaveformData } from '../utils/helpers';
 import { recordsMatchScript, syncScenesWithScript } from '../utils/sceneIdentity';
 import { splitScriptIntoScenes } from '../utils/directorScenes';
@@ -63,37 +63,41 @@ import {
     projectStore,
     setShotPromptsWithoutHistory,
     setStoryBible,
-    setVideoRunwayPendingTasks,
 } from '../project/session.ts';
 import { losesWorkIfClosed } from '../project/lifecycle/save.ts';
-import { keepLateMedia, replacedProjectsRef, writersFor } from '../project/lifecycle/sessionWriters.ts';
+import { keepLateMedia, replacedProjectsRef, taskListOf } from '../project/lifecycle/sessionWriters.ts';
 
 export const ProjectWatch = observer(function ProjectWatch() {
     const { mediaItems, storyBible, shotPrompts, references } = projectStore.get();
     const { waveformCache, sceneWallState } = app.get();
     const sceneWallEnabled = getSceneWallEnabled();
-    // fal video jobs, from any workspace, go to the Video tasks list while they run, and stay there to be collected if the app
+    // The jobs of providers, from any workspace, go to the shot they film or to the Video tasks list while they run, and stay there to be collected if the app
     // stops waiting for them (review 4, #15); each to the project it was started in, also after another one is opened (#35 review).
     useEffect(() => {
         providerJobs.setScope(() => getProjectSession());
         providerJobs.setFolder((scope) => (scope === undefined || scope === getProjectSession() ? app.now().projectPath : replacedProjectsRef.current.get(scope)?.folderPath ?? null));
+        providerJobs.setNowhereToKeep((scope) => {
+            const left = scope === undefined || scope === getProjectSession() ? null : replacedProjectsRef.current.get(scope);
+            const [folder, isReadOnly] = left === null ? [app.now().projectPath, app.now().readOnlyVersion !== null] : [left?.folderPath, left?.isReadOnly];
+            if (!folder) return left === null ? 'No project is open, so there is no place for the result. Open or create one first.' : 'The project it was for was closed and has no folder.';
+            return isReadOnly ? 'The project it is for has a newer format and is read-only, so the result could not be saved.' : null;
+        });
         paidMedia.setKeeper(keepLateMedia);
-        const write = (scope: number | undefined, update: (prev: RunwayPendingTask[]) => RunwayPendingTask[]) => {
+        const listFor = (scope: number | undefined) => {
             // The project it was started in is open again (A → B → A): its list is the open one. Writing
             // through the old session would replace the reopened project's journal with an older copy.
             const target = jobEventTarget(scope, getProjectSession(), replacedProjectsRef.current, getProjectPath());
-            if (target === 'left' && scope !== undefined) writersFor(scope).setVideoRunwayPendingTasks(update);
-            else setVideoRunwayPendingTasks(update);
+            return taskListOf(scope ?? getProjectSession(), target === 'left' && scope !== undefined);
         };
         const stop = trackProviderJobs({
-            add: (task, scope) => write(scope, (prev) => withPendingTask(prev, task)),
+            add: (task, scope) => listFor(scope).add(task),
             remove: (taskId, scope) => {
                 if (!wasJobDelivered(scope, getProjectSession())) return;
-                write(scope, (prev) => withoutPendingTask(prev, taskId));
+                listFor(scope).remove(taskId);
                 void backend().paidJobs?.taskEnded({ taskId }).catch((error) => console.warn('[paid jobs]', error));
             },
         });
-        return () => { stop(); paidMedia.setKeeper(null); providerJobs.setScope(() => undefined); providerJobs.setFolder(() => null); };
+        return () => { stop(); paidMedia.setKeeper(null); providerJobs.setScope(() => undefined); providerJobs.setFolder(() => null); providerJobs.setNowhereToKeep(() => null); };
     }, []);
 
     useEffect(() => {

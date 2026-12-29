@@ -52,9 +52,13 @@ When a task or an upstream feature runs against this goal, point it out to the u
 
 ## State
 
-- **Release review, in rounds (user, 2026-12-28):** 1 the Release Reviewer tries the app and only reports; 2 the lead fixes with the normal loop; 3 and 4 the same again; 5 the Reviewer tries it and may fix with its own loop; 6 the lead checks everything and writes the handoff for the user. Round 1 is done (#156 to #163; the small rest is #164).
+- **Release review, in rounds (user, 2026-12-28):** 1 the Release Reviewer tries the app and only reports; 2 the lead fixes with the normal loop; 3 and 4 the same again; 5 the Reviewer tries it and may fix with its own loop; 6 the lead checks everything and writes the handoff for the user. Rounds 1 (#156 to #163) and 2 (#165 to #172, #174, #175) are fixed; the small rest is in #164 and #173.
 - **Files of a save (#158):** over 256 MB they go before, in batches (`project.saveFiles`), and project.json last. 2 GB is the most for one file (`src/utils/fileLimits.ts`). Media is written with `writeWhole`. `server/services/disk-errors.js` says disk errors in words.
 - **Files a chat agent asks the app for (#163):** rules in `localAgents.setFileRules` (`studio-services.js`); read with `openPlainFile`, written with `writeInCheckedFolder`; never the files of the app (`isFileOfApp`).
+- **A chat agent replaces a file (#168):** `writeForChat` (`studio-services.js`) asks unless the file is as that chat left it. Its writes go one after another.
+- **Paid work needs a place (#166):** `providerJobs.nowhereToKeep`, set in `src/app/effects.tsx`, asked by `submitPaid`. What was paid is saved within 3 s (`soonerIfPaid` in `save.ts`, #167).
+- **Prices in questions (#171):** before paying, always `getListRates()` (the provider's), never `getEffectiveCostRates()`, whose rates can come with a project. Both in `src/app/effectiveCostRates.ts`; `costRates.ts` must not import the state.
+- **Screenshots of the README (#172):** `npm run build && npm run capture:screenshots`.
 - **Question about money (#156):** `imagesToMake` in `src/app/agentPayments.ts` says which model makes the images of each tool. A new tool that makes images goes there. The model stays before any text of the project.
 - **Exports that a crash left (#160):** notes in `<data>/exports`, cleaned at the next start by `cleanLeftExports`.
 - **Hidden, not removed (#154):** `src/config/offered.ts` turns off Cloud Sync (nobody can sign in from the page; an old project keeps its link, and nothing asks or is sent) and the live voice conversation (#149, to be decided). Tests turn them on there.
@@ -172,7 +176,7 @@ The script and the shots were disconnected. Design decisions, for every part:
 
 ## Next steps
 
-- **Release review (user, 2026-12-28), after the push of the beta fixes:** 1) Release Reviewer tries the app and only reports; 2) fix with the usual workflow; 3) again as 1; 4) fix; 5) it tries, and may fix too, with the usual workflow; 6) check everything and write the hand-off for the user's own tests.
+- **Release review (user, 2026-12-28), after the push of the beta fixes:** 1) Release Reviewer tries the app and only reports; 2) fix with the usual workflow; 3) again as 1; 4) fix; 5) it tries, and may fix too, with the usual workflow; 6) check everything and write the hand-off for the user's own tests. Steps 1 to 4 are done.
 - **Web Studio Migration Plan (`docs/plans/web-studio-migration-plan.md`, approved 2026-12-27 — READ BEFORE WORKING ON ANY EPIC):**
   - Transform the fork into a lean, modular, single-user **AI Film Production Studio** (keeping a Basic NLE of 3 video + 3 audio tracks with single-MP4 concat export + DaVinci Resolve FCPXML/OTIO handoff) on a pure **Node 22 + TypeScript Web Client-Server** architecture (OpenAPI 3.1, local `127.0.0.1` host first, Docker Compose second).
   - **Epics (in execution order):** **#92** (Epic 1: Safety, baselines & mock-first, #93–#96, #124) → **#97** (Epic 2: Resolve Handoff, automated DTD/OTIO/FFprobe QA & parity, #98–#101, #125) → **#102** (Epic 3: Prune bloat & trim to Basic NLE, #103–#108) → **#109** (Epic 4: Boundaries, media identity, typed model specs & modularize `App.tsx`/`ProjectHubWorkspace.tsx`, #110–#114, #126) ⇄ **#115** (Epic 5: Node 22/TS HTTP server, `unknown` submit state & schema drift check, #116–#120, #127–#128) → **#121** (Epic 6: Docker & retire Electron, #122–#123).

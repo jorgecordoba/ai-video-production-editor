@@ -1,10 +1,7 @@
 import type { CostRate, CostSettings, UsageLedger } from '../types';
-import { withProviderPrices } from '../utils/generationPricing';
 import { runwayCreditCostRates, runwayVideoCostRates } from '../services/runwayVideoPricing';
 import { GEMINI_OMNI_RESOLUTIONS, geminiOmniDefaultUsdPerSecond, geminiOmniRateModel } from '../services/geminiOmniVideo';
 import { VIDEO_MODELS, videoModelRates } from '../services/videoModels';
-import { derived } from '../state/store.ts';
-import { app } from './appState.ts';
 
 /**
  * Default cost rates are the providers' own prices, with nothing added (review 6, L10).
@@ -151,20 +148,10 @@ export const DEFAULT_COST_SETTINGS: CostSettings = {
         artist: true,
         director: true,
     },
-    includeSoftwareFee: true,
-    softwareFee: 10,
-    softwareLabel: 'AI Video Studio License',
+    includeSoftwareFee: false,
+    softwareFee: 0,
+    softwareLabel: 'Software',
     rates: [...DEFAULT_MODEL_RATES, ...DEFAULT_COST_RATES],
     extraLineItems: [],
     invoiceNotes: '',
 };
-
-// The provider's price read last, except where the project has its own rate (#73).
-export const getEffectiveCostRates = derived(() => {
-    const { costSettings, currentPrices } = app.get();
-    void currentPrices; // read again when the providers' prices change
-    return withProviderPrices(
-    costSettings.rates && costSettings.rates.length > 0 ? costSettings.rates : DEFAULT_COST_SETTINGS.rates,
-    DEFAULT_COST_SETTINGS.rates,
-);
-});

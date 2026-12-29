@@ -158,6 +158,9 @@ const answerFor = async ({ url: address, method = 'GET', body: text = '' }, { no
   }
 
   if (provider === 'runway') {
+    // Voices: nothing is kept, so each one is ready as soon as it is asked for.
+    if (/\/voices\/preview$/.test(path) && isNew) return outcome === 'ok' ? json({ url: urlsOf(await waited(start('audio', 'voice')))[0], durationSecs: 5 }) : json({ error: REASONS[outcome] }, STATUS[outcome]);
+    if (/\/voices\/[^/]+$/.test(path) && known) return method === 'DELETE' ? { status: 204, type: 'application/json', body: '' } : json(known.outcome === 'ok' ? { id: known.id, name: 'Mock voice', status: 'READY' } : { id: known.id, name: 'Mock voice', status: 'FAILED', failureReason: REASONS[known.outcome] });
     if (known && method === 'DELETE') return { status: 204, type: 'application/json', body: '' };
     if (known) {
       const task = { id: known.id, createdAt: new Date(known.readyAt - QUICK_MS).toISOString(), cost: { credits: 0 } };
@@ -260,8 +263,14 @@ const answerFor = async ({ url: address, method = 'GET', body: text = '' }, { no
   if (provider === 'elevenlabs') {
     if (/\/voices$/.test(path) && !isNew) return json({ voices: [{ voice_id: 'mock', name: 'Mock voice', category: 'premade', labels: {}, preview_url: null }] });
     if (/\/models$/.test(path) && !isNew) return json([]);
-    if (!isNew || !/\/(text-to-speech|sound-generation|music)(\/|$)/.test(path)) return null;
+    const isVoice = /\/(text-to-voice(\/design)?|voices\/add)$/.test(path);
+    if (!isNew || !(isVoice || /\/(text-to-speech|sound-generation|music)(\/|$)/.test(path))) return null;
     if (outcome !== 'ok') return refused((message) => ({ detail: { status: outcome, message } }));
+    if (isVoice && !path.endsWith('/design')) return json({ voice_id: 'mock', requires_verification: false });
+    if (isVoice) {
+      const job = await waited(start('audio', 'voice-design'));
+      return json({ text: 'This is a mock voice. '.repeat(6).trim(), previews: [{ audio_base_64: (await media(job, 0)).body.toString('base64'), generated_voice_id: 'mock', media_type: 'audio/mpeg', duration_secs: job.seconds, language: 'en' }] });
+    }
     const { type, body: sound } = await media(await waited(start('audio', body.model_id ?? 'elevenlabs')), 0);
     return { status: 200, type, body: sound };
   }

@@ -5,21 +5,20 @@ import type { FilmingVideoModel } from './models.ts';
 import { filmingBlocker } from '../utils/filmingShotSettings';
 import { BURST_REFERENCE_VIDEO_MODELS } from '../services/burstFrame';
 import { isReplicateGoogleProvider } from '../services/googleModelProvider';
-import { hasUncollectedRunwayTake, splitShotsWithUncollectedTakes } from '../utils/runwayPendingTasks';
+import { hasUncollectedTake, splitShotsWithUncollectedTakes } from '../utils/runwayPendingTasks';
 import {
     GEMINI_OMNI_FLASH_MODEL,
     GEMINI_OMNI_MIX_NOTE,
     geminiOmniBatchAudioWarnings,
     geminiOmniResolutionOrDefault,
     geminiOmniShotAudioWarning,
-    geminiOmniUsdPerSecond,
 } from '../services/geminiOmniVideo';
 import { isRunwayVideoModel, RUNWAY_API_MODEL } from '../services/runwayVideoModels';
 import { runwayInputImageCount } from '../services/runwayVideoRequest';
 import { isGeminiEmbedding2Configured } from '../services/geminiEmbeddingService';
 import { filmingBatchSummary, shotsStillReady } from '../utils/filmingReview';
 import { runFilmBatch } from '../utils/filmBatch';
-import { filmingPriceTitle, filmingTakeCredits, resolveShotFilmingSettings, shotFilmingDurationSeconds } from './filmingSettings.ts';
+import { filmingPriceTitle, filmingTakeCredits, filmingTakeUsd, resolveShotFilmingSettings, shotFilmingDurationSeconds } from './filmingSettings.ts';
 import { resolveShotStartFrameUrl, selectShotFilmingImages, shotFilmsFromEndFrameOnly, shotSendsEndFrame } from './filming.ts';
 import { canAutoResolveFilmingMotionReference } from './contextMemory.ts';
 import { FILMING_CONTINUITY_AUTO_REFINE_MAX_ATTEMPTS, FILMING_VIDEO_MODEL_OPTIONS } from './models.ts';
@@ -75,7 +74,7 @@ export const filmingLine = (shot: ShotPrompt, videoModel?: string) => {
         durationSeconds: seconds,
         credits: filmingTakeCredits(model, filming, seconds, imageCount, burst),
         priceTitle: filmingPriceTitle(model, filming, burst),
-        usd: model === GEMINI_OMNI_FLASH_MODEL ? geminiOmniUsdPerSecond(geminiOmniResolutionOrDefault(filming.geminiOmniResolution)) * seconds : null,
+        usd: filmingTakeUsd(model, filming, seconds),
         references: model === GEMINI_OMNI_FLASH_MODEL ? selectShotFilmingImages(shot, filming).filter((image) => !image.isStartFrame).map((image) => image.label) : undefined,
     };
 };
@@ -108,12 +107,12 @@ export const filmShotsInTurnNow = async (candidates: ShotPrompt[], loadingMessag
     const { setError, setIsLoading, pushUiStatus } = messagesOfProject();
     const blocked = candidates.map((shot) => ({ shot, reason: shotFilmingBlocker(shot) })).filter((entry) => entry.reason);
     const filmable = candidates.filter((shot) => !blocked.some((entry) => entry.shot === shot));
-    // A shot whose Runway take is paid but not collected is not filmed (and paid) again.
+    // A shot whose take is paid but not collected is not filmed (and paid) again.
     const { ready: initiallyReady, waiting: uncollectedShots } = splitShotsWithUncollectedTakes(filmable);
     let readyShots = initiallyReady;
     const notes = [
         ...blocked.map((entry) => `Shot ${formatShotLabel(entry.shot)}: ${entry.reason}.`),
-        ...uncollectedShots.map((entry) => `Shot ${formatShotLabel(entry)}: a Runway take is paid for but not collected yet (use Collect on the shot).`),
+        ...uncollectedShots.map((entry) => `Shot ${formatShotLabel(entry)}: a take is paid for but not collected yet (use Collect on the shot).`),
     ];
     const skippedNote = notes.length ? ` Skipped: ${notes.join(' ')}` : '';
     if (readyShots.length === 0) {
@@ -147,7 +146,7 @@ export const filmShotsInTurnNow = async (candidates: ShotPrompt[], loadingMessag
         omniShots.filter((shot) => geminiOmniShotAudioWarning(shot)).forEach((shot) => omniWarningsSeen.add(shot.shot));
         // While the summary was open a shot may have been filmed or started: it is not filmed again.
         const stillReady = shotsStillReady(readyShots, latestShotsRef.current, isShotBeingFilmed)
-            .filter((shot) => !hasUncollectedRunwayTake(latestShotsRef.current.find((entry) => entry.shot === shot.shot) ?? shot));
+            .filter((shot) => !hasUncollectedTake(latestShotsRef.current.find((entry) => entry.shot === shot.shot) ?? shot));
         if (stillReady.length < readyShots.length) {
             pushUiStatus(`${readyShots.length - stillReady.length} shot${readyShots.length - stillReady.length === 1 ? ' was' : 's were'} filmed or started while the summary was open; not filmed again.`);
         }

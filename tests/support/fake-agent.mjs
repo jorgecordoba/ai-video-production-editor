@@ -6,7 +6,7 @@ import { chmodSync, readFileSync, writeFileSync } from 'node:fs';
 
 /**
  * Runs in the agent. A prompt with "CALL [[name, args], …]" runs those tools and answers what they said,
- * "FILES [[read or write, params], …]" asks the editor for those files, "WAIT" waits a
+ * "FILES [[read or write, params], …]" asks the editor for those files ("TOGETHER [[…]]": all at once), "WAIT" waits a
  * minute, "WAIT 500" those ms before anything else, and "STUBBORN" minds nobody who asks it to stop. With a file
  * "slow-start" in the home folder it takes a while to begin.
  */
@@ -48,11 +48,14 @@ const agent = (LOG) => {
         for (const [name, args] of JSON.parse(calls)) said.push((await callTool(said.length + 1, 'tools/call', { name, arguments: args })).result.content[0].text);
         reply = said.join('\n');
       }
-      const [, files] = /FILES (\[\[.*\]\])/.exec(text) ?? [];
+      const [, files] = /(?:FILES|TOGETHER) (\[\[.*\]\])/.exec(text) ?? [];
       if (files) {
         const said = [];
-        for (const [kind, params] of JSON.parse(files)) said.push(await new Promise((resolve) => { const id = `file-${said.length}`; asked.set(id, resolve); say({ id, method: `fs/${kind}_text_file`, params: { sessionId: 'fake-session', ...params } }); }));
-        reply = JSON.stringify(said);
+        for (const [index, [kind, params]] of JSON.parse(files).entries()) {
+          const answer = new Promise((resolve) => { const id = `file-${index}`; asked.set(id, resolve); say({ id, method: `fs/${kind}_text_file`, params: { sessionId: 'fake-session', ...params } }); });
+          said.push(text.includes('TOGETHER') ? answer : await answer);
+        }
+        reply = JSON.stringify(await Promise.all(said));
       }
       if (isStubborn || /WAIT(?! \d)/.test(text)) await pause(60_000);
       say({ method: 'session/update', params: { sessionId: 'fake-session', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: reply } } } });

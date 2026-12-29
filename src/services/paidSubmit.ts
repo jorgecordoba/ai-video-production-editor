@@ -8,7 +8,7 @@ import { providerJobs, providerLabel, TaskStillRunningError } from './providerTa
 import type { TaskKind } from './taskCenter';
 
 /** Who says when the end of the work is written down (paidMedia.ts). Without it: at once. */
-export type AtEnd = ((end: () => unknown) => void) & { /** The project it is made for. */ scope?: number };
+export type AtEnd = ((end: () => unknown) => void) & { /** The project it is made for. */ scope?: number; /** It is of no project: the sample of a voice. */ isAlone?: boolean };
 const atOnce: AtEnd = (end) => { end(); };
 
 /**
@@ -130,7 +130,10 @@ const words = (error: unknown) => (error instanceof Error ? error.message : Stri
  */
 export const submitPaid = async <T>(work: PaidWork, send: (sent: Record<string, string>) => Promise<T>, taskOf?: (answer: T) => Pick<RunwayPendingTask, 'taskId' | 'statusUrl' | 'responseUrl'> & { isCollectable?: boolean } | null): Promise<T> => {
   const jobs = backend().paidJobs;
-  const { saysLost, atEnd = atOnce, scope = atEnd.scope, ...about } = work;
+  const { saysLost, atEnd = atOnce, scope = atEnd.scope, shot = providerJobs.shot(), ...about } = work;
+  const problem = atEnd.isAlone ? null : providerJobs.nowhereToKeep(scope);
+  if (problem) throw new Error(`${problem} Nothing was sent.`);
+  const ofProject = scope ?? providerJobs.scope();
   const jobId = crypto.randomUUID();
   if (jobs) {
     const { isNew } = await jobs.begin({ jobId, provider: work.provider, label: work.label, kind: work.kind, model: work.model, folderPath: providerJobs.folder(scope) ?? undefined });
@@ -157,8 +160,11 @@ export const submitPaid = async <T>(work: PaidWork, send: (sent: Record<string, 
     throw saysLost ? error : new PaidAnswerLostError(work, `the provider took it, but its answer cannot be read: ${words(error)}`);
   }
   const { isCollectable = true, ...task } = taken ?? { taskId: '' };
-  if (task.taskId) await note(() => jobs?.accepted({ jobId, isCollectable, task: JSON.parse(JSON.stringify({ startedAt: new Date().toISOString(), duration: 0, ...about, ...task })) }));
-  else {
+  if (task.taskId) {
+    const films = isCollectable && shot !== undefined && work.kind === 'video' ? { shot } : {};
+    if (films.shot !== undefined) providerJobs.setTaskShot(task.taskId, films.shot, ofProject);
+    await note(() => jobs?.accepted({ jobId, isCollectable, task: JSON.parse(JSON.stringify({ startedAt: new Date().toISOString(), duration: 0, ...about, ...task, ...films })) }));
+  } else {
     const isWritten = new Promise<void>((resolve) => { atEnd(() => note(() => jobs?.settle({ jobId, state: 'done' })).then(resolve)); });
     if (!work.atEnd) await isWritten;
   }

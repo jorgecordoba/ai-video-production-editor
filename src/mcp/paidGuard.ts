@@ -2,6 +2,7 @@
  * Guard for tools that spend provider credits: they take `confirm: true`
  * and refuse without it (same pattern as upscaleTools).
  */
+import { providerJobs } from '../services/providerTasks.ts';
 import type { JsonSchema, StudioTool, StudioToolModule } from './toolModules.ts';
 
 export const CONFIRM_PROP: Record<'confirm', JsonSchema> = {
@@ -71,11 +72,16 @@ const ASK_FOR_MS = 12 * 60_000;
  * A yes for the next minutes, which is what `ask` may give back, counts only from when what the user read is what runs.
  */
 export async function askWithQuote<T>(quote: () => T | Promise<T>, ask: (quote: T) => Promise<(() => void) | void>): Promise<void> {
+  // Said before the user is asked: a yes could not be used.
+  const problem = providerJobs.nowhereToKeep();
+  if (problem) throw new Error(`${problem} Nothing was sent.`);
   const began = Date.now();
+  const project = providerJobs.scope();
   let shown = await quote();
   for (let tries = 0; tries < 3; tries += 1) {
     const keepYes = await ask(shown);
     if (Date.now() - began > ASK_FOR_MS) throw new Error('The answer came too late, so nothing was paid.');
+    if (providerJobs.scope() !== project) throw new Error('Another project was opened while the user was asked, so nothing was paid.');
     const now = await quote();
     if (JSON.stringify(now) === JSON.stringify(shown)) { if (keepYes) keepYes(); return; }
     shown = now;

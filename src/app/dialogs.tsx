@@ -32,13 +32,13 @@ import {
     setUiMode,
     setUsageLedger,
 } from './appState.ts';
-import { completeOnboarding, getActiveRole, getCanViewPricing, getHasAnyApiKeyConfigured } from './access.ts';
+import { completeOnboarding, getHasAnyApiKeyConfigured } from './access.ts';
 import { formatCloudDate, hasAnyLocalApiKey, ONBOARDING_COMPLETED_KEY, OUTSIDE_FILES_SHOWN } from './appConfig.ts';
 import { observer } from '../state/observer.ts';
 import { cloudQueueRef, pushKey } from '../project/lifecycle/cloud.ts';
 import { lastSavedStateRef } from '../project/lifecycle/save.ts';
 import { projectStore } from '../project/session.ts';
-import { getEffectiveCostRates } from './costRates.ts';
+import { getEffectiveCostRates } from './effectiveCostRates.ts';
 import { createProjectSafely, openProjectSafely, saveProjectAsSafely } from '../project/lifecycle/open.ts';
 
 export const Onboarding = observer(function Onboarding() {
@@ -181,8 +181,6 @@ export const PricingWindow = observer(function PricingWindow() {
     const { usageLedger, costSettings, projectName } = app.get();
     const { storyBible } = projectStore.get();
     const effectiveCostRates = getEffectiveCostRates();
-    const canViewPricing = getCanViewPricing();
-    const activeRole = getActiveRole();
     return (
         <PricingScreen
             onClose={() => setShowPricing(false)}
@@ -192,8 +190,6 @@ export const PricingWindow = observer(function PricingWindow() {
             onUpdateCostSettings={setCostSettings}
             onUpdateUsage={(update) => setUsageLedger((prev) => ({ ...prev, entries: update(prev.entries) }))}
             projectName={projectName || storyBible.title || 'Untitled Project'}
-            canView={canViewPricing}
-            activeRole={activeRole}
         />
     );
 });

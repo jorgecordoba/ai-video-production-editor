@@ -18,7 +18,6 @@ const agentUtils = require('./agent-utils');
 const { agentEnv } = require('./agent-env');
 const { stopProcessTree, runShortCommand, treeSpawnOptions } = require('./process-tree');
 const { messageOfError } = require('./disk-errors');
-const { writeInCheckedFolder } = require('./project-file');
 const { openPlainFile } = require('./project-paths');
 const packageInfo = require('../../package.json');
 
@@ -205,7 +204,7 @@ const linesOf = (text, { line, limit } = {}) => {
 };
 /** Which files a conversation may read and write through the app: the rules and questions of the tools (#163). Set by studio-services.js; until then, none. */
 const notYet = async () => { throw new Error('The app does not give files to agents yet.'); };
-let fileRules = { mayRead: notYet, mayWrite: notYet };
+let fileRules = { mayRead: notYet, write: notYet };
 const setFileRules = (rules) => { fileRules = rules; };
 
 class AcpConnection {
@@ -338,8 +337,7 @@ class AcpConnection {
       case 'fs/write_text_file': {
         if (this.textOnly) return fail(-32000, 'File access is disabled for script writing.');
         try {
-          const target = await fileRules.mayWrite(params.path, this.ruleContext());
-          await writeInCheckedFolder(target, Buffer.from(String(params.content ?? ''), 'utf8'));
+          await fileRules.write(params.path, Buffer.from(String(params.content ?? ''), 'utf8'), this.ruleContext());
           return reply(null);
         } catch (error) { return fail(-32000, messageOfError(error)); }
       }
@@ -348,8 +346,11 @@ class AcpConnection {
     }
   }
 
-  /** Who asks, and the temporary folder of this conversation, which is its own. */
-  ruleContext() { return { sender: this.owner, by: `"${this.agent.label}" (chat)`, ownFolder: this.ownFolder }; }
+  /** Who asks, in which conversation, and its temporary folder, which is its own. */
+  ruleContext() {
+    const cancels = this.cancels;
+    return { sender: this.owner, by: `"${this.agent.label}" (chat)`, ownFolder: this.ownFolder, chat: this, isStopped: () => this.isStopped || this.isCancelled || this.cancels !== cancels };
+  }
 
   answerPermission(requestId, optionId) {
     const waiter = this.permissionWaiters.get(requestId);
@@ -376,10 +377,13 @@ class AcpConnection {
 
   async prompt(text) {
     if (!this.sessionId) throw new Error('No session.');
+    this.isCancelled = false;
     return this.request('session/prompt', { sessionId: this.sessionId, prompt: [{ type: 'text', text }] });
   }
 
   cancel() {
+    this.cancels = (this.cancels ?? 0) + 1; // what was being asked for this turn is not done any more
+    this.isCancelled = true; // nor what it still asks for, until the next turn
     if (this.sessionId) this.notify('session/cancel', { sessionId: this.sessionId });
     // ACP: on cancel the client answers its pending permission requests with "cancelled".
     for (const [requestId, waiter] of [...this.permissionWaiters]) {
@@ -394,6 +398,7 @@ class AcpConnection {
    * (or after a bounded wait), so its working folder can then be removed.
    */
   stop() {
+    this.isStopped = true;
     for (const { reject } of this.pending.values()) reject(new Error(`${this.agent.label} was stopped.`));
     this.pending.clear();
     const proc = this.proc;

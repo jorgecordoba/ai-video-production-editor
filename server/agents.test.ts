@@ -24,7 +24,7 @@ const { default: { AGENTS } } = await import('./services/local-agents.js') as an
 Object.assign(AGENTS.codex, { adapterPackage: undefined, args: ['acp'] }); // the real one goes through its adapter
 
 type Server = Awaited<ReturnType<typeof startStudioServer>>;
-type Tab = HttpConnection & { calls: Array<{ name: string; args: any; folders?: Array<{ folderPath: string; projectId: string }> }>; asked: string[]; cookie: string };
+type Tab = HttpConnection & { calls: Array<{ name: string; args: any; folders?: Array<{ folderPath: string; projectId: string }> }>; asked: string[]; says?: (message: string) => boolean | Promise<boolean>; cookie: string };
 const wait = (ms: number) => new Promise((resolve) => { setTimeout(resolve, ms); });
 const until = async (check: () => unknown, what: string) => { for (let time = 0; time < 200; time += 1) { if (await check()) return; await wait(20); } assert.fail(what); };
 const send = (server: Server, method: string, path: string, headers: Record<string, string> = {}, body?: unknown) => new Promise<{ status: number; headers: Record<string, any>; json: any }>((resolve, reject) => {
@@ -44,7 +44,7 @@ const openTab = async (server: Server, name = '', { isOffering = true } = {}): P
   const connection = await connectHttpBackend(`${server.origin}/api/v1`, headers.location.split('=')[1], (input, init) => fetch(input, { ...init, headers: { ...(init?.headers as Record<string, string>), cookie, origin: server.origin, 'sec-fetch-site': 'same-origin' } }));
   const tab: Tab = Object.assign(connection, { calls: [], asked: [], cookie });
   tab.client.studioTools!.onCall((call) => { tab.calls.push(call); if (call.name !== 'slow') tab.client.studioTools!.reply({ callId: call.callId, result: `${name}: ${call.name}` }); });
-  tab.client.consent!.onQuestion(({ questionId, message }) => { tab.asked.push(message); void tab.client.consent!.answer({ questionId, accepted: true }); });
+  tab.client.consent!.onQuestion(({ questionId, message }) => { tab.asked.push(message); void Promise.resolve(tab.says?.(message) ?? true).then((accepted) => tab.client.consent!.answer({ questionId, accepted })); });
   await wait(50); // its stream opens
   if (isOffering) await tab.client.studioTools!.register(TOOLS);
   return tab;
@@ -177,12 +177,26 @@ describe('with agents', () => {
     assert.match(answers[2], /outside the folders this server may use/);
     assert.match(answers[3], /written by the app/);
     assert.match(answers[4], /private folder/);
+    assert.equal(answers[5], null);
     assert.equal(readFileSync(note, 'utf8'), 'new');
+    assert.deepEqual(tab.asked, ['Replace "note.txt"?']);
     assert.match(answers[6], /written by the app/);
     assert.match(answers[7], /written by the app/);
     assert.match(answers[8], /outside the folders this server may use/, 'the same as for a file that is there');
     assert.match(answers[9], /written by the app/);
     assert.match(answers[10], /outside the folders this server may use/);
+    // What the user already had is asked about once; what the agent made in this conversation is not (#168).
+    const mine = ['shot.png', 'script.txt', 'b.txt', 'c.txt'].map((name) => join(folderPath, name));
+    const own = join(folderPath, 'own.txt');
+    for (const file of mine) writeFileSync(file, 'of the user');
+    tab.asked.length = 0;
+    tab.says = () => false;
+    const refused = await said(`FILES ${JSON.stringify([own, own, note, mine[0], mine[0], mine[1], mine[2], mine[3], own].map((path, turn) => ['write', { path, content: `turn ${turn}` }]))}`);
+    assert.deepEqual(tab.asked, ['Replace "shot.png"?', 'Replace "script.txt"?', 'Replace "b.txt"?'], 'a no is kept, and after three nothing more is asked');
+    for (const file of mine) assert.equal(readFileSync(file, 'utf8'), 'of the user');
+    for (const turn of [3, 4, 5, 6, 7]) assert.match(refused[turn], /The user said no, so the file was not changed/);
+    assert.deepEqual([own, note].map((file) => readFileSync(file, 'utf8')), ['turn 8', 'turn 2']);
+    tab.says = undefined;
     if (process.platform !== 'win32') {
       const pipe = join(folderPath, 'pipe.txt');
       const make = join(folderPath, 'make.sh'); // the tests start only programs of their own
@@ -191,6 +205,47 @@ describe('with agents', () => {
       assert.match((await said(`FILES ${JSON.stringify([['read', { path: pipe }]])}`))[0], /not a file/);
     }
     } finally { tab.close(); }
+  });
+
+  test('a chat cannot get round the question about a file of the user (#168)', async () => {
+    const folderPath = join(films, 'replace');
+    mkdirSync(folderPath);
+    const at = (name: string) => join(folderPath, name);
+    const names = ['a', 'b', 'c', 'd', 'e'].map((name) => at(`${name}.txt`));
+    for (const file of names) writeFileSync(file, 'of the user');
+    const talk = async () => {
+      const page = await tab('files');
+      await page.client.project!.initFolder({ folderPath });
+      const ask = async (how: string, files: string[], content = 'x') => { const parts: string[] = []; const off = page.client.localAgents!.onEvent((event: any) => { if (event.type === 'update') parts.push(event.update.content.text); }); try { await page.client.localAgents!.prompt({ agent: 'codex', text: `${how} ${JSON.stringify(files.map((path) => ['write', { path, content }]))}` }); await wait(50); } finally { off(); } return JSON.parse(parts.join('') || '[]'); };
+      return { page, ask };
+    };
+    let { page, ask } = await talk();
+    page.says = () => page.asked.length > 1; // a no first, and a yes to whatever comes after
+    for (const answer of await ask('TOGETHER', Array(6).fill(names[0]))) assert.match(answer, /The user said no/);
+    assert.equal(page.asked.length, 1);
+    page.says = () => false;
+    await ask('TOGETHER', names.slice(1));
+    assert.equal(page.asked.length, 3, 'three refusals, also when all are asked for at once');
+    for (const file of names) assert.equal(readFileSync(file, 'utf8'), 'of the user');
+    page.close();
+    await wait(80);
+
+    ({ page, ask } = await talk());
+    const own = at('own.txt');
+    await ask('FILES', [own, own], 'of the agent');
+    assert.equal(page.asked.length, 0);
+    assert.equal(readFileSync(own, 'utf8'), 'of the agent');
+    writeFileSync(own, 'changed by the user');
+    page.says = () => false;
+    await ask('FILES', [own]);
+    assert.deepEqual([page.asked, readFileSync(own, 'utf8')], [['Replace "own.txt"?'], 'changed by the user']);
+    page.says = () => { writeFileSync(names[1], 'saved meanwhile'); return true; };
+    assert.match((await ask('FILES', [names[1]]))[0], /changed meanwhile/);
+    assert.equal(readFileSync(names[1], 'utf8'), 'saved meanwhile');
+    page.says = async () => { await page.client.localAgents!.cancel({ agent: 'codex' }); return true; };
+    await ask('FILES', [names[2]]).catch(() => undefined);
+    await wait(100);
+    assert.equal(readFileSync(names[2], 'utf8'), 'of the user', 'a yes after Stop');
   });
 
   test('a text turn has no tools, no files, no project folder and no key', async () => {

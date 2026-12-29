@@ -6,9 +6,9 @@ import type { FilmingReviewImage, FilmingReviewRequest, FilmingTakeRecord } from
 import type { RunwayVideoModelId } from '../services/runwayVideoModels';
 import type { FilmingVideoModel } from './models.ts';
 import { shotAlreadyFilmingMessage } from '../utils/projectLocks';
-import { hasUncollectedRunwayTake, removeRunwayPendingTask, runwayTasksInFlight } from '../utils/runwayPendingTasks';
+import { removeRunwayPendingTask, runwayTasksInFlight, uncollectedTake } from '../utils/runwayPendingTasks';
 import { liveVideoHostEnv } from '../services/modelAvailability';
-import { providerJobs } from '../services/providerTasks';
+import { providerJobs, providerLabel } from '../services/providerTasks';
 import { AUTO_VIDEO_FALLBACKS, autoMayPickVideo, autoVideoModelPool } from '../utils/videoModelHosts';
 import { withoutShutDownVeo } from '../utils/geminiVeo';
 import {
@@ -108,11 +108,12 @@ export const handleGenerateShotVideo = async (shotNumber: number, opts: { confir
     if (!shot) return false;
     // Re-Film, a double click or an agent while the shot is filmed would pay a second render (review 6, M2).
     if (isShotBeingFilmed(shotNumber)) throw new Error(shotAlreadyFilmingMessage(formatShotLabel(shot)));
-    const { isCurrent: sameProject, setMediaItemsInWholeHistory } = getSessionWriters();
-    // The latest copy: a take accepted by Runway since this click's render (e.g. during a batch summary) counts.
-    if (hasUncollectedRunwayTake(latestShotsRef.current.find((entry) => entry.shot === shotNumber) ?? shot)) {
-        const question = `Shot ${formatShotLabel(shot)} already has a Runway take that is paid for but not collected yet (use Collect on the shot). Film it again anyway? Runway charges again.`;
-        if (!opts.confirmUncollected) throw new Error(`Shot ${formatShotLabel(shot)} has a Runway take that is paid for but not collected yet. Collect it on the shot first; filming again would be charged again.`);
+    const { isCurrent: sameProject, setMediaItemsInWholeHistory, setVideoRunwayPendingTasks } = getSessionWriters();
+    // The latest copy: a take accepted since this click's render (e.g. during a batch summary) counts.
+    const uncollected = uncollectedTake(latestShotsRef.current.find((entry) => entry.shot === shotNumber) ?? shot);
+    if (uncollected) {
+        const question = `Shot ${formatShotLabel(shot)} already has a ${providerLabel(uncollected.provider)} take that is paid for but not collected yet (use Collect on the shot). Film it again anyway? You are charged again.`;
+        if (!opts.confirmUncollected) throw new Error(`Shot ${formatShotLabel(shot)} has a ${providerLabel(uncollected.provider)} take that is paid for but not collected yet. Collect it on the shot first; filming again would be charged again.`);
         if (!window.confirm(question)) return false;
     }
     // The shot's own model and settings from its Advanced window, else the toolbar's.
@@ -152,6 +153,8 @@ export const handleGenerateShotVideo = async (shotNumber: number, opts: { confir
     // the review and refine passes), so a failure or a crash in between leaves them to collect
     // instead of losing a paid video (review 4, #9).
     const filmingTaskIds: string[] = [];
+    /** Which of them made each take: the journal can ask for it again when the take was not saved. */
+    const taskOfVideo = new Map<string, string>();
     const filmingScope = providerJobs.scope();
     // Burst Frame (Storyboard button): the prompt carries its own 20-shot list and is used verbatim, 5 s, no audio.
     const burstPrompt = shot.burstFrame?.prompt?.trim() || '';
@@ -496,7 +499,9 @@ export const handleGenerateShotVideo = async (shotNumber: number, opts: { confir
             // already seen (it is checked above) or the text is the one approved in the review (#70).
             const newOmniWarning = geminiOmniUnseenWarning(omniWarningFor(sentText), Boolean(omniWarning) || Boolean(exactPromptOverride));
             if (newOmniWarning) throw new Error(newOmniWarning);
+            const tasksBefore = filmingTaskIds.length;
             const video = await renderVideoAttempt(activeVideoModel, sentText);
+            if (filmingTaskIds.length > tasksBefore) taskOfVideo.set(video.url, filmingTaskIds.at(-1)!);
             sentByVideoUrl.set(video.url, filmingTakeRecord({
                 at: new Date().toISOString(),
                 model: activeVideoModel,
@@ -576,7 +581,8 @@ export const handleGenerateShotVideo = async (shotNumber: number, opts: { confir
             const motionVideo = motionUrl ? await loaded(getBase64FromUrl(motionUrl)) : undefined;
             const deliveryAspectRatio = () => asStarted(() => resolveFilmingDeliveryAspectRatio(filming)) || asStarted(() => resolveShotEffectiveAspectRatio(shot));
             const isOmniFlash = activeVideoModel === GEMINI_OMNI_FLASH_MODEL;
-            return generateVideo({
+            // Its task is kept on the shot, as those of Runway are, until its take is on it (#174).
+            return providerJobs.forShot(shot.shot, () => generateVideo({
                 model: activeVideoModel,
                 prompt: sentText,
                 duration: secondsFor(activeVideoModel),
@@ -622,7 +628,7 @@ export const handleGenerateShotVideo = async (shotNumber: number, opts: { confir
                 draft: pVideoDraftMode,
                 promptUpsampling: pVideoPromptUpsampling,
                 onStatus: (msg) => console.log(`Filming Shot ${shot.shot}: ${msg}`),
-            });
+            }), filmingTaskIds);
         };
 
         const reviewVideoAttempt = async (candidateUrl: string, candidatePrompt: string) => {
@@ -725,9 +731,9 @@ export const handleGenerateShotVideo = async (shotNumber: number, opts: { confir
         // filmed: the takes go to that shot, or to the Library, never nowhere (review 6, M4).
         const resultHolder = filmingResultHolder(latestShotsRef.current, shotNumber, filmingTaskIds);
         attemptResults.forEach(({ video }) => {
-            const draftTaskId = runwayDraftTaskId(video);
+            const madeBy = runwayDraftTaskId(video) ?? taskOfVideo.get(video.url);
             // Of a project left meanwhile: its own journal has the task, and this one is not told.
-            if (sameProject()) unsavedDeliveries.recordTake(resultHolder ?? shotNumber, [video.url], filmingTasks.find((task) => task.taskId === draftTaskId));
+            if (sameProject()) unsavedDeliveries.recordTake(resultHolder ?? shotNumber, [video.url], filmingTasks.find((task) => task.taskId === madeBy));
         });
         if (resultHolder === null && sameProject()) {
             setMediaItemsInWholeHistory((prev) => [...prev, ...attemptResults
@@ -756,6 +762,8 @@ export const handleGenerateShotVideo = async (shotNumber: number, opts: { confir
                 return drafts.length > 0 ? { ...withTakes, runwayDrafts: [...(entry.runwayDrafts || []), ...drafts] } : withTakes;
             });
         });
+        // In the list of the project when the shot was gone before the provider took the task (#174).
+        if (sameProject()) setVideoRunwayPendingTasks((prev) => (prev?.some(({ taskId }) => filmingTaskIds.includes(taskId)) ? prev.filter(({ taskId }) => !filmingTaskIds.includes(taskId)) : prev));
         if (sameProject()) filmingTaskIds.forEach(paidTaskEnder());
         setShotPrompts((prev) => {
             const withVideo = prev.map((entry) => {
@@ -811,7 +819,7 @@ export const handleGenerateShotVideo = async (shotNumber: number, opts: { confir
         throw e;
     } finally {
         // Filming is over (takes attached, or it failed): any task still pending can be collected.
-        filmingTaskIds.forEach((taskId) => runwayTasksInFlight.delete(taskId));
+        filmingTaskIds.forEach((taskId) => { runwayTasksInFlight.delete(taskId); providerJobs.letGo(taskId); });
         releaseShot();
     }
 };

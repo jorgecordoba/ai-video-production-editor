@@ -1,7 +1,7 @@
 // Paid work is written down before it is sent, and what has no clear answer is never sent again (#118).
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, test } from 'node:test';
-import { forItsProject } from './paidMedia.ts';
+import { alone, forItsProject, paidMedia } from './paidMedia.ts';
 import { lostPaidJobs } from './lostPaidJobs.ts';
 import { givenTaskId, mayHaveStarted, paidTaskEnder, PaidAnswerLostError, submitPaid, untilCollectableEnds, untilPaidTaskEnds, wasInputRefused } from './paidSubmit.ts';
 import { runwayTasksInFlight } from '../utils/runwayPendingTasks.ts';
@@ -36,6 +36,28 @@ test('nothing is sent when it cannot be written down, or was sent before', async
   answers.begin = () => ({ isNew: false });
   await assert.rejects(submitPaid(work, send), /sent before\. Nothing was sent now/);
   assert.ok(!log.includes('sent'));
+});
+
+test('nothing is sent without a place for the result, except what is of no project (#166)', async () => {
+  providerJobs.setNowhereToKeep(() => 'No project is open.');
+  try {
+    await assert.rejects(submitPaid(work, send), /^Error: No project is open\. Nothing was sent\.$/);
+    assert.deepEqual(log, []);
+    await alone(async (atEnd) => { await submitPaid({ ...work, atEnd }, send); return []; });
+    assert.ok(log.includes('sent'), 'the sample of a voice');
+  } finally { providerJobs.setNowhereToKeep(() => null); }
+});
+
+test('a result that its Collect cannot fetch any more is waiting to be saved (#167)', () => {
+  const before = Date.now() - 1;
+  providerJobs.setScope(() => 7);
+  try {
+    providerJobs.emit({ type: 'ended', taskId: 't', kept: true, scope: 7 });
+    providerJobs.emit({ type: 'ended', taskId: 't', kept: false, scope: 6 });
+    assert.equal(paidMedia.isWaitingSince(before), false, 'one still to collect, and one of another project');
+    providerJobs.emit({ type: 'ended', taskId: 't', kept: false, scope: 7 });
+    assert.deepEqual([paidMedia.isWaitingSince(before), paidMedia.isWaitingSince(Date.now() + 1)], [true, false], 'and not hurried after a save that failed');
+  } finally { providerJobs.setScope(() => undefined); }
 });
 
 test('a refusal says so; anything else may be paid, and is said', async () => {

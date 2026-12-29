@@ -56,6 +56,7 @@ export const trackProviderJobs = (store: { add: (task: RunwayPendingTask, scope?
       store.add(event.task, event.scope);
       return;
     }
+    if (providerJobs.holds(event)) return; // its take is not on the shot yet
     runwayTasksInFlight.delete(event.taskId);
     if (!event.kept) store.remove(event.taskId, event.scope);
   });
@@ -215,14 +216,14 @@ export const carryRunwayPendingTasks = (from: ShotPrompt[], to: ShotPrompt[]): S
   return withKept;
 };
 
-/** A Runway video (take) already paid for on this shot and not collected yet. */
-export const hasUncollectedRunwayTake = (shot: ShotPrompt) =>
-  Boolean(shot.runwayPendingTasks?.some((task) => task.kind === 'video'));
+/** The take, of any provider, already paid for on this shot and not collected yet. */
+export const uncollectedTake = (shot: ShotPrompt) => shot.runwayPendingTasks?.find((task) => task.kind === 'video');
+export const hasUncollectedTake = (shot: ShotPrompt) => Boolean(uncollectedTake(shot));
 
 /** Batch filming: shots holding an uncollected take are left out (filming them pays again). */
 export const splitShotsWithUncollectedTakes = <T extends ShotPrompt>(shots: T[]) => ({
-  ready: shots.filter((shot) => !hasUncollectedRunwayTake(shot)),
-  waiting: shots.filter(hasUncollectedRunwayTake),
+  ready: shots.filter((shot) => !hasUncollectedTake(shot)),
+  waiting: shots.filter(hasUncollectedTake),
 });
 
 /** Is a draft's enhancement to 1080p still waiting to be collected? */

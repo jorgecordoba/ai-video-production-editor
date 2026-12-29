@@ -2442,7 +2442,12 @@ export const loadProjectFromFolder = async (folderPath: string, { ask = false }:
     ...(delivered.videoTasks ?? []), ...delivered.shots.flatMap((shot) => shot.runwayPendingTasks ?? []), ...(pendingJournal?.delivered ?? []).flatMap((entry) => entry.task ?? []),
   ].map((task) => task.taskId));
   const recordedTasks = loadedTaskList(paidJobs.filter((job) => job.state === 'running').map((job) => job.task)).filter((task) => !knownTasks.has(task.taskId));
-  const withJournal = { shots: delivered.shots, videoTasks: recordedTasks.length ? [...(delivered.videoTasks ?? []), ...recordedTasks] : delivered.videoTasks, added: legacyJournal.added + currentJournal.added + recordedTasks.length };
+  // Each on the shot it films (#174), or in the list when it films none or that shot is gone.
+  const films = (task: RunwayPendingTask) => task.kind === 'video' && Number.isFinite(task.shot);
+  const recorded = mergeRunwayTaskJournal(delivered.shots, delivered.videoTasks, {
+    version: 1, shots: recordedTasks.filter(films).map((task) => ({ shot: task.shot!, tasks: [task] })), video: recordedTasks.filter((task) => !films(task)),
+  });
+  const withJournal = { shots: recorded.shots, videoTasks: recorded.videoTasks, added: legacyJournal.added + currentJournal.added + recorded.added };
 
   const folderIds = new Set((storyBible?.libraryFolders || []).map((folder) => folder.id));
   const opened = {

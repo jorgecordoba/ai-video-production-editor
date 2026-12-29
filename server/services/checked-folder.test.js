@@ -5,6 +5,18 @@ const os = require('node:os');
 const path = require('node:path');
 const { writeInCheckedFolder } = require('./project-file');
 
+test('a new file does not take the place of one that came meanwhile (#168)', async () => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'checked-')));
+  try {
+    const file = path.join(root, 'a.txt');
+    await writeInCheckedFolder(file, Buffer.from('first'), { isNew: true });
+    await assert.rejects(writeInCheckedFolder(file, Buffer.from('second'), { isNew: true }), /Another program made this file/);
+    assert.deepEqual([fs.readFileSync(file, 'utf8'), fs.readdirSync(root)], ['first', ['a.txt']]);
+    await writeInCheckedFolder(file, Buffer.from('third'));
+    assert.equal(fs.readFileSync(file, 'utf8'), 'third');
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
 test('a folder changed for a link after the check gets nothing written (#163)', { skip: process.platform !== 'linux' }, async () => {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'checked-')));
   try {

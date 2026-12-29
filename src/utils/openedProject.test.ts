@@ -37,6 +37,13 @@ test('damaged or hostile cost settings are read as safe values (#75)', () => {
   assert.equal(normalizeCostSettings({ currency: 'EUR' } as never, defaults.costSettings).currency, 'EUR');
 });
 
+test('the licence of 10 dollars that the app added by itself is not charged; a fee of the user is (#170)', () => {
+  const read = (saved: object) => { const { includeSoftwareFee, softwareFee, softwareLabel } = normalizeCostSettings(saved as never, { ...defaults.costSettings, includeSoftwareFee: false, softwareFee: 0, softwareLabel: 'Software' }); return [includeSoftwareFee, softwareFee, softwareLabel]; };
+  assert.deepEqual(read({ includeSoftwareFee: true, softwareFee: 10, softwareLabel: 'AI Video Studio License' }), [false, 0, 'Software']);
+  assert.deepEqual(read({ includeSoftwareFee: true, softwareFee: 25, softwareLabel: 'AI Video Studio License' }), [true, 25, 'AI Video Studio License']);
+  assert.deepEqual(read({ includeSoftwareFee: true, softwareFee: 10, softwareLabel: 'Resolve' }), [true, 10, 'Resolve']);
+});
+
 test('a project whose lists have holes opens with the rest', async () => {
   const opened = await open({
     name: 'Film',

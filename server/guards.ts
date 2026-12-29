@@ -9,7 +9,6 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 
 export const API = '/api/v1';
-const COOKIE = 'studio_session';
 /** A start address that nobody opens stops working. */
 const START_MINUTES = 30;
 
@@ -25,6 +24,8 @@ export class Refused extends Error {
 
 export const createGuards = (host: string, now: () => number = Date.now) => {
   const origin = `http://${host}`;
+  // With the port: a browser keeps one cookie of a name for all the servers of 127.0.0.1, and the second one took the page of the first away (#175).
+  const COOKIE = `studio_session_${/\d+$/.exec(host)?.[0] ?? ''}`;
   const session = randomBytes(32).toString('base64url');
   const key = randomBytes(32).toString('base64url');
   const starts = new Map<string, number>();
@@ -44,7 +45,7 @@ export const createGuards = (host: string, now: () => number = Date.now) => {
       // Another site cannot add a header without asking first (CORS), and that is never answered.
       if (changes && headers.get('x-studio-request') !== '1') throw new Refused(403, 'Only the page of the app can use this.');
       const cookies = (headers.get('cookie') ?? '').split(';').map((entry) => entry.trim()).filter((entry) => entry.startsWith(`${COOKIE}=`));
-      if (!cookies.some((entry) => same(entry.slice(COOKIE.length + 1), session)) || !(isMedia || same(headers.get('x-studio-key') ?? '', key))) throw new Refused(401, 'This page has no session. Open the address that the server printed when it started.');
+      if (!cookies.some((entry) => same(entry.slice(COOKIE.length + 1), session)) || !(isMedia || same(headers.get('x-studio-key') ?? '', key))) throw new Refused(401, 'This page has no session: the browser was closed, or this is another one.\n\nPress Enter where the server runs to get a new address, and open it. (In Docker: docker compose kill -s USR2 studio, and read its log.) Your projects are on the disk, as they were last saved.');
     },
     /** An address that opens the app once. */
     startAddress: () => {

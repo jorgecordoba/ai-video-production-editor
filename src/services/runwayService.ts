@@ -1,7 +1,7 @@
 import { givenTaskId, mayHaveStarted, paidTaskLeft, submitPaid, uncollectableEnded, untilPaidTaskEnds, type AtEnd, type PaidWork } from './paidSubmit.ts';
 import { isProviderMedia } from '../utils/providerMedia.ts';
 import { alone, forItsProject } from './paidMedia.ts';
-import { providerJobs, TaskStillRunningError } from './providerTasks.ts';
+import { providerJobs, providerLabel, TaskStillRunningError } from './providerTasks.ts';
 import { assertProviderOn } from './modelToggles.ts';
 import type { MediaItem, RunwayPendingTask, UsageKind } from '../types';
 import { recordUsage } from '../utils/usageTracker.ts';
@@ -574,7 +574,7 @@ export const enhanceRunwaySeedanceDraft = (
 export const collectRunwayTask = (pending: RunwayPendingTask, onStatus?: (message: string) => void): Promise<MediaItem> =>
   pending.provider && pending.provider !== 'runway'
     // Kept (a TaskStillRunningError is never dropped): collectors for other providers come next (review 4, #15).
-    ? Promise.reject(new TaskStillRunningError(`Collecting ${pending.provider} jobs is not available yet (job ${pending.taskId}); it is kept.`, pending.taskId, pending.provider))
+    ? Promise.reject(new TaskStillRunningError(`Collecting ${providerLabel(pending.provider)} jobs is not available yet (job ${pending.taskId}); it is kept.`, pending.taskId, pending.provider))
     : trackTask({ label: `Collecting ${pending.label}`, kind: 'video', provider: 'runway', estimatedMs: 60_000, message: 'Checking…' }, async (tracked) => {
     const task = await waitForRunwayTask(pending.taskId, {
       label: pending.label,

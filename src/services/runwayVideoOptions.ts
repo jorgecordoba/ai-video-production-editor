@@ -216,5 +216,5 @@ export const isRunwaySeedanceDraft = (item: MediaItem) => item.id.startsWith(RUN
 /** The Runway task id of a Seedance draft, or null for any other video. */
 export const runwayDraftTaskId = (item: MediaItem): string | null => (isRunwaySeedanceDraft(item) ? item.id.slice(RUNWAY_DRAFT_ID_PREFIX.length) : null);
 
-/** Runway keeps a draft upscalable for 7 days. */
-export const RUNWAY_DRAFT_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+/** Runway keeps a draft upscalable for 14 days. */
+export const RUNWAY_DRAFT_TTL_MS = 14 * 24 * 60 * 60 * 1000;

@@ -4,7 +4,7 @@ import type { MediaItem, ReferenceItem, RunwayPendingTask, ShotPrompt } from '..
 import { jobEventTarget, lateShotUpdate, lateVideoTaskUpdate, newTasksOf, replacedProject, unionTaskJournals } from '../../utils/projectSessionGuard';
 import { deliveredMedia, restoreDeliveredResults, unsavedDeliveries, type DeliveredTake } from '../../utils/runwayTaskJournal';
 import { isProviderMedia } from '../../utils/providerMedia.ts';
-import { runwayTasksInFlight } from '../../utils/runwayPendingTasks';
+import { addRunwayPendingTask, removeRunwayPendingTask, runwayTasksInFlight, withoutPendingTask, withPendingTask } from '../../utils/runwayPendingTasks';
 import React from 'react';
 import { addToRunwayTaskJournal, collectMediaIntoProject } from '../../services/projectService';
 import { paidMedia } from '../../services/paidMedia.ts';
@@ -60,7 +60,7 @@ export const startProjectSession = (folderPath: string | null = null) => {
     const inJournal = new Set(delivered.media.map(({ id }) => id));
     // Paid, and it came after the last save: the project being left gets it in its folder (#123).
     const unsaved = paidMedia.takeUnsaved(session).filter(({ id }) => !inJournal.has(id));
-    replacedProjectsRef.current.set(session, replacedProject(latest.path, latest.shots, latest.videoTasks, delivered));
+    replacedProjectsRef.current.set(session, { ...replacedProject(latest.path, latest.shots, latest.videoTasks, delivered), isReadOnly: app.now().readOnlyVersion !== null });
     nextProjectSession();
 
     // What was delivered and not saved belongs to the project left (its journal keeps it).
@@ -104,6 +104,28 @@ export const writersFor = (session: number) => {
     let made = writersMade.get(session);
     if (!made) writersMade.set(session, made = makeWriters(session));
     return made;
+};
+
+/**
+ * Where the tasks that a provider took are listed while they run, and after if the app stopped waiting: on the shot they
+ * film (#174), or in the list of the project. `isLeft`: the project of `scope` is not the open one.
+ */
+export const taskListOf = (session: number, isLeft: boolean) => {
+    const writers = writersFor(isLeft ? session : getProjectSession());
+    const shots = () => (isLeft ? leftProject(session)?.shots : projectStore.now().shotPrompts) ?? [];
+    return {
+        add: (task: RunwayPendingTask) => {
+            const shot = task.kind === 'video' ? task.shot : undefined;
+            if (shot !== undefined && shots().some((entry) => entry.shot === shot)) writers.setShotPromptsWithoutHistory((prev) => addRunwayPendingTask(prev, shot, task));
+            else writers.setVideoRunwayPendingTasks((prev) => withPendingTask(prev, task));
+        },
+        remove: (taskId: string) => {
+            const isOnShot = shots().some((entry) => entry.runwayPendingTasks?.some((task) => task.taskId === taskId));
+            // Also when its shot was deleted: an Undo would bring it back.
+            if (isOnShot || !isLeft) writers.setShotPromptsInWholeHistory((prev) => (prev.some((entry) => entry.runwayPendingTasks?.some((task) => task.taskId === taskId)) ? removeRunwayPendingTask(prev, taskId) : prev));
+            if (!isOnShot) writers.setVideoRunwayPendingTasks((prev) => withoutPendingTask(prev, taskId));
+        },
+    };
 };
 
 /** A project left more than once has one journal: the one of the last time. */

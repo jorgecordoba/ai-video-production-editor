@@ -467,11 +467,13 @@ const runReplicate = async <T = any>(model: string, input: any, deliver: (output
  * for what is in it. After any other error the first may be paid (#118).
  */
 const runFirstAccepted = async <T>(model: string, inputs: any[], deliver: (output: any) => T | Promise<T>): Promise<T> => {
+    const [shot, scope] = [providerJobs.shot(), providerJobs.scope()]; // the next form is sent after a wait (#174)
     for (const [index, input] of inputs.entries()) {
+        const send = () => runReplicate(model, input, deliver);
         try {
-            return await runReplicate(model, input, deliver);
+            return await (shot === undefined ? send() : providerJobs.forShot(shot, send));
         } catch (error) {
-            if (index === inputs.length - 1 || !wasInputRefused(error)) throw error;
+            if (index === inputs.length - 1 || !wasInputRefused(error) || scope !== providerJobs.scope()) throw error; // nor for the project opened meanwhile
         }
     }
     throw new Error('There is nothing to send.');

@@ -34,13 +34,16 @@ export const normalizeCostSettings = (value: CostSettings | null | undefined, de
   const rates = listOf<CostRate>(value?.rates).filter((rate) => [rate.id, rate.provider, rate.kind].every((field) => typeof field === 'string') && (rate.model == null || typeof rate.model === 'string') && typeof rate.unitCost === 'number' && rate.unitCost >= 0 && rate.unitCost <= 1e9)
     // `priceDate` is worked out on every start, never read from the file.
     .map((rate) => ({ ...rate, priceDate: undefined, custom: rate.custom === true || undefined, label: textOr(rate.label, undefined), unitLabel: textOr(rate.unitLabel, 'request') as CostRate['unitLabel'] }));
+  // The app charged 10 dollars for itself by default until #170. Nobody typed it, and it is free.
+  const isOldLicence = value?.softwareLabel === 'AI Video Studio License' && Number(value.softwareFee) === 10;
   return {
     ...defaults,
     ...value,
+    ...(isOldLicence ? { includeSoftwareFee: false } : {}),
     currency: value?.currency === 'USD' || value?.currency === 'EUR' ? value.currency : defaults.currency,
     usdToEurRate: value && value.usdToEurRate >= 0.001 && value.usdToEurRate <= 1000 ? Number(value.usdToEurRate) : defaults.usdToEurRate,
-    softwareFee: moneyOr0(value?.softwareFee ?? defaults.softwareFee),
-    softwareLabel: textOr(value?.softwareLabel, defaults.softwareLabel),
+    softwareFee: isOldLicence ? defaults.softwareFee : moneyOr0(value?.softwareFee ?? defaults.softwareFee),
+    softwareLabel: isOldLicence ? defaults.softwareLabel : textOr(value?.softwareLabel, defaults.softwareLabel),
     visibility: { ...defaults.visibility, ...recordOr(value?.visibility, {} as CostSettings['visibility']) },
     // Saved rates win; rates added later (new models, Runway's charged credits) are appended (#32).
     rates: rates.length > 0 ? mergeSavedCostRates(rates, defaults.rates) : defaults.rates,

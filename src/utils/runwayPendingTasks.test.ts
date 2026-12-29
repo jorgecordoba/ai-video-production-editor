@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { applyToWholeHistory, createHistoryState, pushHistoryState, redoHistoryState, replaceHistoryPresent, undoHistoryState } from './historyState.ts';
-import { addRunwayPendingTask, applyCollectedRunwayTask, carryRunwayPendingTasks, deliverRunwayResult, draftEnhancePending, draftEnhanceStatus, enhancedDraftTaskIds, hasUncollectedRunwayTake, splitShotsWithUncollectedTakes, removeRunwayPendingTask, replacedShotRisks, replacedShotsBusyMessage, replacedShotsPendingWarning, runwayTasksInFlight, trackProviderJobs, trackRunwayTask, withoutPendingTask, withPendingTask } from './runwayPendingTasks.ts';
+import { addRunwayPendingTask, applyCollectedRunwayTask, carryRunwayPendingTasks, deliverRunwayResult, draftEnhancePending, draftEnhanceStatus, enhancedDraftTaskIds, hasUncollectedTake, splitShotsWithUncollectedTakes, removeRunwayPendingTask, replacedShotRisks, replacedShotsBusyMessage, replacedShotsPendingWarning, runwayTasksInFlight, trackProviderJobs, trackRunwayTask, withoutPendingTask, withPendingTask } from './runwayPendingTasks.ts';
 import { RunwayTaskStillRunningError } from '../services/runwayService.ts';
 import { providerJobs } from '../services/providerTasks.ts';
 import type { RunwayPendingTask, ShotPrompt } from '../types';
@@ -159,8 +159,8 @@ test('filming leaves out shots whose Runway take is paid but not collected (revi
   const make = (n: number, tasks?: RunwayPendingTask[]): ShotPrompt => ({ shot: n, prompt: '', description: '', characters: [], environment: null, runwayPendingTasks: tasks });
   const video: RunwayPendingTask = { kind: 'video', taskId: 'v', label: 'l', startedAt: '', duration: 5 };
   const enhance: RunwayPendingTask = { kind: 'draft-enhance', draftTaskId: 'd', taskId: 'e', label: 'l', startedAt: '', duration: 5 };
-  assert.equal(hasUncollectedRunwayTake(make(1, [video])), true);
-  assert.equal(hasUncollectedRunwayTake(make(2, [enhance])), false, 'a pending 1080p enhancement is not a take to film again');
+  assert.equal(hasUncollectedTake(make(1, [video])), true);
+  assert.equal(hasUncollectedTake(make(2, [enhance])), false, 'a pending 1080p enhancement is not a take to film again');
   const { ready, waiting } = splitShotsWithUncollectedTakes([make(1, [video]), make(2), make(3, [enhance])]);
   assert.deepEqual(ready.map((shot) => shot.shot), [2, 3]);
   assert.deepEqual(waiting.map((shot) => shot.shot), [1]);

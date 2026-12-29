@@ -17,7 +17,7 @@ export const renderSceneStrip = (mode: 'storyboard' | 'filming') => {
         <nav className="scene-strip" aria-label="Scenes">
             <button type="button" className={`scene-strip__chip ${all ? 'scene-strip__chip--active' : ''}`} onClick={() => asStarted(() => selectScene(null))}>
                 <span>All</span>
-                <small>{shotPrompts.length} shots</small>
+                <small>{shotPrompts.length} shot{shotPrompts.length === 1 ? '' : 's'}</small>
             </button>
             {projectScenes.map((scene) => {
                 const active = !all && scene.sceneNumber === effectiveSceneNumber;

@@ -14,8 +14,6 @@ interface PricingScreenProps {
     /** Changes saved amounts; only from the Recalculate button and its undo (#75). */
     onUpdateUsage?: (update: (entries: UsageEntry[]) => UsageEntry[]) => void;
     projectName?: string;
-    canView?: boolean;
-    activeRole?: 'artist' | 'director';
 }
 
 const DEFAULT_SETTINGS: CostSettings = {
@@ -24,7 +22,7 @@ const DEFAULT_SETTINGS: CostSettings = {
     visibility: { artist: true, director: true },
     includeSoftwareFee: false,
     softwareFee: 0,
-    softwareLabel: 'Software License',
+    softwareLabel: 'Software',
     rates: [],
     extraLineItems: [],
     invoiceNotes: '',
@@ -53,8 +51,6 @@ const PricingScreen: React.FC<PricingScreenProps> = ({
     onUpdateCostSettings,
     onUpdateUsage,
     projectName,
-    canView = true,
-    activeRole = 'artist',
 }) => {
     useEffect(() => {
         if (!onClose) return;
@@ -89,8 +85,6 @@ const PricingScreen: React.FC<PricingScreenProps> = ({
     const extrasTotal = extraItems.reduce((sum, item) => sum + (Number(item.amount) || 0), 0);
     const softwareTotal = settings.includeSoftwareFee ? settings.softwareFee : 0;
     const grandTotal = summary.usageTotal + extrasTotal + softwareTotal;
-    const canEdit = activeRole === 'director';
-    const canSeeDetails = canView || canEdit;
 
     const modelRates = rates.filter((rate) => rate.model);
     const fallbackRates = rates.filter((rate) => !rate.model);
@@ -118,10 +112,6 @@ const PricingScreen: React.FC<PricingScreenProps> = ({
         onUpdateCostSettings({
             ...settings,
             ...updates,
-            visibility: {
-                ...settings.visibility,
-                ...(updates.visibility || {}),
-            },
         });
     };
 
@@ -265,7 +255,7 @@ const PricingScreen: React.FC<PricingScreenProps> = ({
     };
 
     return (
-        <div className="min-h-screen bg-gray-900 text-white py-12 px-4 sm:px-6 lg:px-8 flex flex-col items-center justify-start relative overflow-x-hidden overflow-y-auto">
+        <div className="pricing-screen min-h-screen bg-gray-900 text-white py-12 px-4 sm:px-6 lg:px-8 flex flex-col items-center justify-start relative overflow-x-hidden overflow-y-auto">
             {/* Background Ambience */}
             <div className="absolute top-[-10%] left-[-10%] w-[40%] h-[40%] bg-indigo-900/30 rounded-full blur-3xl"></div>
             <div className="absolute bottom-[-10%] right-[-10%] w-[40%] h-[40%] bg-purple-900/30 rounded-full blur-3xl"></div>
@@ -300,14 +290,12 @@ const PricingScreen: React.FC<PricingScreenProps> = ({
                             <p className="text-xs text-gray-400">Each generation keeps the estimate from the day it was made. The provider's invoice has the final amount.</p>
                         </div>
                         <div className="flex items-center gap-2 text-xs text-gray-400">
-                            <span>Role: {activeRole}</span>
                             <label className="sr-only" htmlFor="pricing-currency">Currency</label>
                             <select
                                 id="pricing-currency"
                                 className="app-select text-xs"
                                 value={settings.currency}
                                 onChange={(e) => updateSettings({ currency: e.target.value as CostSettings['currency'] })}
-                                disabled={!canEdit}
                                 aria-label="Display currency"
                             >
                                 <option value="USD">USD</option>
@@ -317,322 +305,278 @@ const PricingScreen: React.FC<PricingScreenProps> = ({
                         </div>
                     </div>
 
-                    {!canSeeDetails && (
-                        <div className="mt-4 rounded-lg border border-gray-700 bg-gray-900/60 p-4 text-sm text-gray-400">
-                            Usage visibility is disabled for your role.
+
+                    <div className="mt-4 overflow-x-auto">
+                        <table className="w-full text-xs text-gray-300">
+                            <caption className="sr-only">Usage cost breakdown by provider and model</caption>
+                            <thead>
+                                <tr className="text-gray-500">
+                                    <th scope="col" className="text-left pb-2">Provider</th>
+                                    <th scope="col" className="text-left pb-2">Type</th>
+                                    <th scope="col" className="text-left pb-2">Units</th>
+                                    <th scope="col" className="text-left pb-2">Rate</th>
+                                    <th scope="col" className="text-right pb-2">Subtotal</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {summary.lines.length === 0 && (
+                                    <tr>
+                                        <td colSpan={5} className="py-4 text-gray-500">
+                                            No usage recorded yet.
+                                        </td>
+                                    </tr>
+                                )}
+                                {summary.lines.map((line) => (
+                                    <tr key={line.key} className="border-t border-gray-800" title={line.title}>
+                                        <td className="py-2">{line.provider}</td>
+                                        <td className="py-2">{line.model || line.kind}</td>
+                                        <td className="py-2">{line.units.toFixed(2)} {line.unitLabel}</td>
+                                        <td className="py-2">{rateText(line)}</td>
+                                        <td className="py-2 text-right">
+                                            {costText(line)}
+                                            {onUpdateUsage && line.outdated > 0 && (
+                                                <button
+                                                    type="button"
+                                                    className="ml-2 underline text-gray-400 hover:text-white"
+                                                    onClick={() => handleRecalculate(line)}
+                                                    title={`Replace ${line.outdated === 1 ? '1 saved amount' : `${line.outdated} saved amounts`} with today's rate. This line becomes ${money(line.recalculatedCost)}.`}
+                                                    aria-label={`Recalculate ${line.model || line.label} with today's rate`}
+                                                    data-automation-id="usage-recalculate"
+                                                >
+                                                    Recalculate
+                                                </button>
+                                            )}
+                                        </td>
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
+                    </div>
+
+                    {recalculated && (
+                        <p className="mt-3 text-xs text-gray-300" role="status" data-automation-id="usage-recalculated">
+                            Recalculated with today's rate. {recalculated.text}{' '}
+                            <button type="button" className="underline hover:text-white" onClick={handleUndoRecalculate}>Undo</button>
+                        </p>
+                    )}
+                    {totalNotes.map((note) => <p key={note} className="mt-3 text-xs text-gray-400" data-automation-id="usage-note">{note}</p>)}
+
+                    <div className="mt-4 flex flex-wrap items-center justify-between gap-4 text-sm text-gray-200" aria-live="polite">
+                        <div>
+                            <div className="text-xs uppercase tracking-wider text-gray-500">Usage Total</div>
+                            <div className="text-lg font-semibold">{formatCurrency(toDisplayCurrency(summary.usageTotal), settings.currency)}</div>
                         </div>
-                    )}
-
-                    {canSeeDetails && (
-                        <>
-                            <div className="mt-4 overflow-x-auto">
-                                <table className="w-full text-xs text-gray-300">
-                                    <caption className="sr-only">Usage cost breakdown by provider and model</caption>
-                                    <thead>
-                                        <tr className="text-gray-500">
-                                            <th scope="col" className="text-left pb-2">Provider</th>
-                                            <th scope="col" className="text-left pb-2">Type</th>
-                                            <th scope="col" className="text-left pb-2">Units</th>
-                                            <th scope="col" className="text-left pb-2">Rate</th>
-                                            <th scope="col" className="text-right pb-2">Subtotal</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody>
-                                        {summary.lines.length === 0 && (
-                                            <tr>
-                                                <td colSpan={5} className="py-4 text-gray-500">
-                                                    No usage recorded yet.
-                                                </td>
-                                            </tr>
-                                        )}
-                                        {summary.lines.map((line) => (
-                                            <tr key={line.key} className="border-t border-gray-800" title={line.title}>
-                                                <td className="py-2">{line.provider}</td>
-                                                <td className="py-2">{line.model || line.kind}</td>
-                                                <td className="py-2">{line.units.toFixed(2)} {line.unitLabel}</td>
-                                                <td className="py-2">{rateText(line)}</td>
-                                                <td className="py-2 text-right">
-                                                    {costText(line)}
-                                                    {canEdit && onUpdateUsage && line.outdated > 0 && (
-                                                        <button
-                                                            type="button"
-                                                            className="ml-2 underline text-gray-400 hover:text-white"
-                                                            onClick={() => handleRecalculate(line)}
-                                                            title={`Replace ${line.outdated === 1 ? '1 saved amount' : `${line.outdated} saved amounts`} with today's rate. This line becomes ${money(line.recalculatedCost)}.`}
-                                                            aria-label={`Recalculate ${line.model || line.label} with today's rate`}
-                                                            data-automation-id="usage-recalculate"
-                                                        >
-                                                            Recalculate
-                                                        </button>
-                                                    )}
-                                                </td>
-                                            </tr>
-                                        ))}
-                                    </tbody>
-                                </table>
-                            </div>
-
-                            {recalculated && (
-                                <p className="mt-3 text-xs text-gray-300" role="status" data-automation-id="usage-recalculated">
-                                    Recalculated with today's rate. {recalculated.text}{' '}
-                                    <button type="button" className="underline hover:text-white" onClick={handleUndoRecalculate}>Undo</button>
-                                </p>
-                            )}
-                            {totalNotes.map((note) => <p key={note} className="mt-3 text-xs text-gray-400" data-automation-id="usage-note">{note}</p>)}
-
-                            <div className="mt-4 flex flex-wrap items-center justify-between gap-4 text-sm text-gray-200" aria-live="polite">
-                                <div>
-                                    <div className="text-xs uppercase tracking-wider text-gray-500">Usage Total</div>
-                                    <div className="text-lg font-semibold">{formatCurrency(toDisplayCurrency(summary.usageTotal), settings.currency)}</div>
-                                </div>
-                                <div>
-                                    <div className="text-xs uppercase tracking-wider text-gray-500">Grand Total</div>
-                                    <div className="text-lg font-semibold">{formatCurrency(toDisplayCurrency(grandTotal), settings.currency)}</div>
-                                </div>
-                                <div className="flex gap-2">
-                                    <button
-                                        onClick={handleExportJson}
-                                        className="bg-gray-700 hover:bg-gray-600 text-white text-xs font-semibold px-3 py-2 rounded"
-                                    >
-                                        Export JSON
-                                    </button>
-                                    <button
-                                        onClick={handleExportPdf}
-                                        className="bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold px-3 py-2 rounded"
-                                    >
-                                        Export Invoice PDF
-                                    </button>
-                                </div>
-                            </div>
-                        </>
-                    )}
+                        <div>
+                            <div className="text-xs uppercase tracking-wider text-gray-500">Grand Total</div>
+                            <div className="text-lg font-semibold">{formatCurrency(toDisplayCurrency(grandTotal), settings.currency)}</div>
+                        </div>
+                        <div className="flex gap-2">
+                            <button
+                                onClick={handleExportJson}
+                                className="bg-gray-700 hover:bg-gray-600 text-white text-xs font-semibold px-3 py-2 rounded"
+                            >
+                                Export JSON
+                            </button>
+                            <button
+                                onClick={handleExportPdf}
+                                className="bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold px-3 py-2 rounded"
+                            >
+                                Export Invoice PDF
+                            </button>
+                        </div>
+                    </div>
                 </div>
 
-                {canSeeDetails && (
-                    <>
-                        <div className="mt-6 grid gap-6 md:grid-cols-2">
-                            <div className="app-card p-5">
-                                <h3 className="text-sm font-semibold">Visibility & Software Fee</h3>
-                                <p className="mt-1 text-xs text-gray-400">Control who sees usage totals and add software cost.</p>
-                                <div className="mt-4 space-y-3 text-xs text-gray-300">
-                                    <label className="flex items-center gap-2">
-                                        <input
-                                            type="checkbox"
-                                            checked={settings.visibility.artist}
-                                            onChange={(e) => updateSettings({ visibility: { ...settings.visibility, artist: e.target.checked } })}
-                                            disabled={!canEdit}
-                                            aria-label="Show usage to artists"
-                                        />
-                                        Show to artists
-                                    </label>
-                                    <label className="flex items-center gap-2">
-                                        <input
-                                            type="checkbox"
-                                            checked={settings.visibility.director}
-                                            onChange={(e) => updateSettings({ visibility: { ...settings.visibility, director: e.target.checked } })}
-                                            disabled={!canEdit}
-                                            aria-label="Show usage to directors"
-                                        />
-                                        Show to directors
-                                    </label>
-                                    <label className="flex items-center gap-2">
-                                        <input
-                                            type="checkbox"
-                                            checked={settings.includeSoftwareFee}
-                                            onChange={(e) => updateSettings({ includeSoftwareFee: e.target.checked })}
-                                            disabled={!canEdit}
-                                            aria-label="Include software fee"
-                                        />
-                                        Include software fee
-                                    </label>
-                                    <div className="grid grid-cols-2 gap-2">
-                                        <input
-                                            className="app-input text-xs"
-                                            value={settings.softwareLabel}
-                                            onChange={(e) => updateSettings({ softwareLabel: e.target.value })}
-                                            placeholder="Software label"
-                                            disabled={!canEdit}
-                                            aria-label="Software fee label"
-                                        />
-                                        <input
-                                            className="app-input text-xs"
-                                            type="number"
-                                            value={toDisplayCurrency(settings.softwareFee)}
-                                            onChange={(e) => updateSettings({ softwareFee: fromDisplayCurrency(Number(e.target.value)) })}
-                                            disabled={!canEdit}
-                                            min={0}
-                                            step={0.01}
-                                            aria-label="Software fee amount"
-                                        />
-                                    </div>
-                                </div>
-                            </div>
-
-                            <div className="app-card p-5">
-                                <h3 className="text-sm font-semibold">Additional Line Items</h3>
-                                <p className="mt-1 text-xs text-gray-400">Add manual charges for clients.</p>
-                                <div className="mt-3 space-y-2">
-                                    {extraItems.length === 0 && <div className="text-xs text-gray-500">No extras yet.</div>}
-                                    {extraItems.map((item) => (
-                                        <div key={item.id} className="flex items-center justify-between text-xs">
-                                            <div>{item.label}</div>
-                                            <div className="flex items-center gap-2">
-                                                <span>{formatCurrency(toDisplayCurrency(Number(item.amount) || 0), settings.currency)}</span>
-                                                <button
-                                                    className="text-gray-500 hover:text-white"
-                                                    onClick={() => handleRemoveLineItem(item.id)}
-                                                    disabled={!canEdit}
-                                                    aria-label={`Remove line item ${item.label}`}
-                                                >
-                                                    Remove
-                                                </button>
-                                            </div>
-                                        </div>
-                                    ))}
-                                </div>
-                                <div className="mt-4 grid grid-cols-[1fr_110px_80px] gap-2">
+                    <div className="mt-6 grid gap-6 md:grid-cols-2">
+                        <div className="app-card p-5">
+                            <h3 className="text-sm font-semibold">Software Fee</h3>
+                            <p className="mt-1 text-xs text-gray-400">The app is free. Add here what you charge for software, if you do.</p>
+                            <div className="mt-4 space-y-3 text-xs text-gray-300">
+                                <label className="flex items-center gap-2">
+                                    <input
+                                        type="checkbox"
+                                        checked={settings.includeSoftwareFee}
+                                        onChange={(e) => updateSettings({ includeSoftwareFee: e.target.checked })}
+                                        aria-label="Include software fee"
+                                    />
+                                    Include software fee
+                                </label>
+                                <div className="grid grid-cols-2 gap-2">
                                     <input
                                         className="app-input text-xs"
-                                        placeholder="Label"
-                                        value={newItemLabel}
-                                        onChange={(e) => setNewItemLabel(e.target.value)}
-                                        disabled={!canEdit}
-                                        aria-label="New line item label"
+                                        value={settings.softwareLabel}
+                                        onChange={(e) => updateSettings({ softwareLabel: e.target.value })}
+                                        placeholder="Software label"
+                                        aria-label="Software fee label"
                                     />
                                     <input
                                         className="app-input text-xs"
                                         type="number"
-                                        value={newItemAmount}
-                                        onChange={(e) => setNewItemAmount(e.target.value)}
-                                        disabled={!canEdit}
+                                        value={toDisplayCurrency(settings.softwareFee)}
+                                        onChange={(e) => updateSettings({ softwareFee: fromDisplayCurrency(Number(e.target.value)) })}
                                         min={0}
                                         step={0.01}
-                                        aria-label="New line item amount"
+                                        aria-label="Software fee amount"
                                     />
+                                </div>
+                            </div>
+                        </div>
+
+                        <div className="app-card p-5">
+                            <h3 className="text-sm font-semibold">Additional Line Items</h3>
+                            <p className="mt-1 text-xs text-gray-400">Add manual charges for clients.</p>
+                            <div className="mt-3 space-y-2">
+                                {extraItems.length === 0 && <div className="text-xs text-gray-500">No extras yet.</div>}
+                                {extraItems.map((item) => (
+                                    <div key={item.id} className="flex items-center justify-between text-xs">
+                                        <div>{item.label}</div>
+                                        <div className="flex items-center gap-2">
+                                            <span>{formatCurrency(toDisplayCurrency(Number(item.amount) || 0), settings.currency)}</span>
+                                            <button
+                                                className="text-gray-500 hover:text-white"
+                                                onClick={() => handleRemoveLineItem(item.id)}
+                                                aria-label={`Remove line item ${item.label}`}
+                                            >
+                                                Remove
+                                            </button>
+                                        </div>
+                                    </div>
+                                ))}
+                            </div>
+                            <div className="mt-4 grid grid-cols-[1fr_110px_80px] gap-2">
+                                <input
+                                    className="app-input text-xs"
+                                    placeholder="Label"
+                                    value={newItemLabel}
+                                    onChange={(e) => setNewItemLabel(e.target.value)}
+                                    aria-label="New line item label"
+                                />
+                                <input
+                                    className="app-input text-xs"
+                                    type="number"
+                                    value={newItemAmount}
+                                    onChange={(e) => setNewItemAmount(e.target.value)}
+                                    min={0}
+                                    step={0.01}
+                                    aria-label="New line item amount"
+                                />
+                                <button
+                                    className="app-button border border-gray-600 text-xs"
+                                    onClick={handleAddLineItem}
+                                    aria-label="Add line item"
+                                >
+                                    Add
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div className="mt-6 app-card p-5">
+                        <h3 className="text-sm font-semibold">Model Rates</h3>
+                        <p className="mt-1 text-xs text-gray-400">The providers' list prices, read when the app starts; hover to see the date. A rate you change here is used instead, for new generations; Recalculate applies it to past ones.</p>
+                        <div className="mt-3 grid gap-2">
+                            {modelRates.map((rate) => (
+                                <div key={rate.id} className="flex items-center justify-between gap-4 text-xs text-gray-300" title={rateTitle(rate)}>
+                                    <div className="flex-1">
+                                        <div className="font-semibold">{rate.label || rate.model || `${rate.provider} ${rate.kind}`}</div>
+                                        <div className="text-[10px] text-gray-500">{rate.model || '-'} · {rate.kind}</div>
+                                    </div>
+                                    <div className="flex items-center gap-2">
+                                        <input
+                                            className="app-input text-xs w-24"
+                                            type="number"
+                                            value={toDisplayCurrency(rate.unitCost)}
+                                            onChange={(e) => handleRateUpdate(rate.id, Number(e.target.value))}
+                                            min={0}
+                                            step={0.001}
+                                            aria-label={`Rate for ${rate.label || rate.model || `${rate.provider} ${rate.kind}`}`}
+                                        />
+                                        <span className="text-[10px] text-gray-500">per {rate.unitLabel}</span>
+                                    </div>
+                                </div>
+                            ))}
+                        </div>
+                        {observedModels.length > 0 && (
+                            <div className="mt-4 border-t border-gray-800 pt-3">
+                                <div className="text-xs text-gray-400">Add rates for newly used models:</div>
+                                <div className="mt-2 flex items-center gap-2">
+                                    <select
+                                        className="app-select text-xs flex-1"
+                                        value={selectedModel}
+                                        onChange={(e) => setSelectedModel(e.target.value)}
+                                        aria-label="Select model to add"
+                                    >
+                                        <option value="">Select model</option>
+                                        {observedModels.map((item) => (
+                                            <option key={item.model} value={item.model}>
+                                                {item.model}
+                                            </option>
+                                        ))}
+                                    </select>
                                     <button
                                         className="app-button border border-gray-600 text-xs"
-                                        onClick={handleAddLineItem}
-                                        disabled={!canEdit}
-                                        aria-label="Add line item"
+                                        disabled={!selectedModel}
+                                        onClick={() => {
+                                            const match = observedModels.find((item) => item.model === selectedModel);
+                                            if (!match) return;
+                                            const fallback = fallbackRates.find((rate) => rate.provider === match.provider && rate.kind === match.kind);
+                                            const newRate: CostRate = {
+                                                id: `model-${Date.now()}`,
+                                                provider: match.provider,
+                                                model: match.model,
+                                                kind: match.kind,
+                                                unitCost: fallback?.unitCost || 0,
+                                                unitLabel: match.unitLabel,
+                                                label: `${match.model} (custom)`,
+                                            };
+                                            updateSettings({ rates: [...settings.rates, newRate] });
+                                            setSelectedModel('');
+                                        }}
+                                        aria-label="Add selected model rate"
                                     >
                                         Add
                                     </button>
                                 </div>
                             </div>
-                        </div>
+                        )}
+                    </div>
 
-                        <div className="mt-6 app-card p-5">
-                            <h3 className="text-sm font-semibold">Model Rates</h3>
-                            <p className="mt-1 text-xs text-gray-400">The providers' list prices, read when the app starts; hover to see the date. A rate you change here is used instead, for new generations; Recalculate applies it to past ones.</p>
-                            <div className="mt-3 grid gap-2">
-                                {modelRates.map((rate) => (
-                                    <div key={rate.id} className="flex items-center justify-between gap-4 text-xs text-gray-300" title={rateTitle(rate)}>
-                                        <div className="flex-1">
-                                            <div className="font-semibold">{rate.label || rate.model || `${rate.provider} ${rate.kind}`}</div>
-                                            <div className="text-[10px] text-gray-500">{rate.model || '-'} · {rate.kind}</div>
-                                        </div>
-                                        <div className="flex items-center gap-2">
-                                            <input
-                                                className="app-input text-xs w-24"
-                                                type="number"
-                                                value={toDisplayCurrency(rate.unitCost)}
-                                                onChange={(e) => handleRateUpdate(rate.id, Number(e.target.value))}
-                                                disabled={!canEdit}
-                                                min={0}
-                                                step={0.001}
-                                                aria-label={`Rate for ${rate.label || rate.model || `${rate.provider} ${rate.kind}`}`}
-                                            />
-                                            <span className="text-[10px] text-gray-500">per {rate.unitLabel}</span>
-                                        </div>
+                    <div className="mt-6 app-card p-5">
+                        <h3 className="text-sm font-semibold">Provider Fallback Rates</h3>
+                        <p className="mt-1 text-xs text-gray-400">Used when a model has no specific rate (average defaults).</p>
+                        <div className="mt-3 grid gap-2">
+                            {fallbackRates.map((rate) => (
+                                <div key={rate.id} className="flex items-center justify-between gap-4 text-xs text-gray-300" title={rateTitle(rate)}>
+                                    <div className="flex-1">
+                                        <div className="font-semibold">{rate.label || `${rate.provider} ${rate.kind}`}</div>
+                                        <div className="text-[10px] text-gray-500">{rate.provider} · {rate.kind}</div>
                                     </div>
-                                ))}
-                            </div>
-                            {observedModels.length > 0 && (
-                                <div className="mt-4 border-t border-gray-800 pt-3">
-                                    <div className="text-xs text-gray-400">Add rates for newly used models:</div>
-                                    <div className="mt-2 flex items-center gap-2">
-                                        <select
-                                            className="app-select text-xs flex-1"
-                                            value={selectedModel}
-                                            onChange={(e) => setSelectedModel(e.target.value)}
-                                            disabled={!canEdit}
-                                            aria-label="Select model to add"
-                                        >
-                                            <option value="">Select model</option>
-                                            {observedModels.map((item) => (
-                                                <option key={item.model} value={item.model}>
-                                                    {item.model}
-                                                </option>
-                                            ))}
-                                        </select>
-                                        <button
-                                            className="app-button border border-gray-600 text-xs"
-                                            disabled={!canEdit || !selectedModel}
-                                            onClick={() => {
-                                                const match = observedModels.find((item) => item.model === selectedModel);
-                                                if (!match) return;
-                                                const fallback = fallbackRates.find((rate) => rate.provider === match.provider && rate.kind === match.kind);
-                                                const newRate: CostRate = {
-                                                    id: `model-${Date.now()}`,
-                                                    provider: match.provider,
-                                                    model: match.model,
-                                                    kind: match.kind,
-                                                    unitCost: fallback?.unitCost || 0,
-                                                    unitLabel: match.unitLabel,
-                                                    label: `${match.model} (custom)`,
-                                                };
-                                                updateSettings({ rates: [...settings.rates, newRate] });
-                                                setSelectedModel('');
-                                            }}
-                                            aria-label="Add selected model rate"
-                                        >
-                                            Add
-                                        </button>
+                                    <div className="flex items-center gap-2">
+                                        <input
+                                            className="app-input text-xs w-24"
+                                            type="number"
+                                            value={toDisplayCurrency(rate.unitCost)}
+                                            onChange={(e) => handleRateUpdate(rate.id, Number(e.target.value))}
+                                            min={0}
+                                            step={0.001}
+                                            aria-label={`Fallback rate for ${rate.label || `${rate.provider} ${rate.kind}`}`}
+                                        />
+                                        <span className="text-[10px] text-gray-500">per {rate.unitLabel}</span>
                                     </div>
                                 </div>
-                            )}
+                            ))}
                         </div>
-
-                        <div className="mt-6 app-card p-5">
-                            <h3 className="text-sm font-semibold">Provider Fallback Rates</h3>
-                            <p className="mt-1 text-xs text-gray-400">Used when a model has no specific rate (average defaults).</p>
-                            <div className="mt-3 grid gap-2">
-                                {fallbackRates.map((rate) => (
-                                    <div key={rate.id} className="flex items-center justify-between gap-4 text-xs text-gray-300" title={rateTitle(rate)}>
-                                        <div className="flex-1">
-                                            <div className="font-semibold">{rate.label || `${rate.provider} ${rate.kind}`}</div>
-                                            <div className="text-[10px] text-gray-500">{rate.provider} · {rate.kind}</div>
-                                        </div>
-                                        <div className="flex items-center gap-2">
-                                            <input
-                                                className="app-input text-xs w-24"
-                                                type="number"
-                                                value={toDisplayCurrency(rate.unitCost)}
-                                                onChange={(e) => handleRateUpdate(rate.id, Number(e.target.value))}
-                                                disabled={!canEdit}
-                                                min={0}
-                                                step={0.001}
-                                                aria-label={`Fallback rate for ${rate.label || `${rate.provider} ${rate.kind}`}`}
-                                            />
-                                            <span className="text-[10px] text-gray-500">per {rate.unitLabel}</span>
-                                        </div>
-                                    </div>
-                                ))}
-                            </div>
-                            <div className="mt-4">
-                                <label htmlFor="pricing-invoice-notes" className="block text-xs text-gray-400 mb-1">Invoice Notes</label>
-                                <textarea
-                                    id="pricing-invoice-notes"
-                                    className="app-textarea text-xs"
-                                    rows={2}
-                                    value={settings.invoiceNotes || ''}
-                                    onChange={(e) => updateSettings({ invoiceNotes: e.target.value })}
-                                    disabled={!canEdit}
-                                />
-                            </div>
+                        <div className="mt-4">
+                            <label htmlFor="pricing-invoice-notes" className="block text-xs text-gray-400 mb-1">Invoice Notes</label>
+                            <textarea
+                                id="pricing-invoice-notes"
+                                className="app-textarea text-xs"
+                                rows={2}
+                                value={settings.invoiceNotes || ''}
+                                onChange={(e) => updateSettings({ invoiceNotes: e.target.value })}
+                            />
                         </div>
-                    </>
-                )}
+                </div>
             </div>
         </div>
     );

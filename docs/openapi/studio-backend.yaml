@@ -1564,7 +1564,7 @@ x-events:
   studioConnect.onActivity: { $ref: '#/components/schemas/ToolActivity' }
 components:
   securitySchemes:
-    session: { type: apiKey, in: cookie, name: studio_session }
+    session: { type: apiKey, in: cookie, name: studio_session_PORT, description: Its name ends with the port of the server }
     key: { type: apiKey, in: header, name: X-Studio-Key }
     agent: { type: http, scheme: bearer }
   responses:
@@ -1652,7 +1652,7 @@ components:
     WriterId: { enum: [claude-code, codex, antigravity] }
     Agent: { type: object, required: [id, label, installed, adapterAvailable], properties: { id: { $ref: '#/components/schemas/WriterId' }, label: { type: string }, installed: { type: boolean }, adapterAvailable: { type: boolean, description: Whether the program that talks to it is there too }, binary: { type: [string, 'null'] }, loginCommand: { type: string }, version: { type: [string, 'null'] }, login: { enum: [signed-in, likely, unknown] }, loginHint: { type: string }, running: { type: boolean } } }
     PaidJobId: { type: string, pattern: '^[A-Za-z0-9-]{8,64}$' }
-    PaidTask: { type: object, required: [taskId], properties: { taskId: { type: string, minLength: 1 }, provider: { type: string }, kind: { type: string }, label: { type: string }, startedAt: { type: string }, model: { type: string }, statusUrl: { type: string }, responseUrl: { type: string }, duration: { type: number }, draft: { type: boolean }, draftTaskId: { type: string }, estimatedCredits: { type: number } } }
+    PaidTask: { type: object, required: [taskId], properties: { taskId: { type: string, minLength: 1 }, provider: { type: string }, kind: { type: string }, label: { type: string }, startedAt: { type: string }, model: { type: string }, statusUrl: { type: string }, responseUrl: { type: string }, duration: { type: number }, draft: { type: boolean }, draftTaskId: { type: string }, estimatedCredits: { type: number }, shot: { type: number, description: The shot of the storyboard that it films } } }
     PaidJob:
       type: object
       required: [jobId, state]

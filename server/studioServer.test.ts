@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import https from 'node:https';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync, promises as fsPromises } from 'node:fs';
 import { once } from 'node:events';
 import { createServer as createHttpServer, request as httpRequest, type IncomingHttpHeaders } from 'node:http';
 import { createServer } from 'node:net';
@@ -305,7 +305,7 @@ describe('the server', () => {
     for (const origin of ['https://evil.example', 'null', `http://localhost:${port}`, 'http://127.0.0.1:8188', `${server.origin}.evil.example`]) assert.equal(await post({ ...good(), origin }), 403, `Origin: ${origin}`);
     for (const site of ['cross-site', 'same-site', 'none', '']) assert.equal(await post({ ...good(), 'sec-fetch-site': site }), 403, `Sec-Fetch-Site: ${site}`);
     for (const name of ['origin', 'sec-fetch-site', 'x-studio-request']) { const { [name as 'origin']: _left, ...rest } = good(); assert.equal(await post(rest), 403, `without ${name}`); }
-    for (const wrong of ['', 'studio_session=', 'studio_session=x', `${session.cookie}x`, session.cookie.replace('studio_session', 'other')]) assert.equal(await post({ ...good(), cookie: wrong }), 401, `Cookie: ${wrong}`);
+    for (const wrong of ['', `studio_session_${port}=`, `studio_session_${port}=x`, `${session.cookie}x`, session.cookie.replace('studio_session', 'other'), session.cookie.replace(port, '1')]) assert.equal(await post({ ...good(), cookie: wrong }), 401, `Cookie: ${wrong}`);
     // The browser gives the cookie to any program of 127.0.0.1: alone it is no session.
     for (const wrong of ['', 'x', session.cookie.split('=')[1]]) {
       assert.equal(await post({ ...good(), 'x-studio-key': wrong }), 401, `Key: ${wrong}`);
@@ -333,6 +333,8 @@ describe('the server', () => {
     assert.equal((await raw(server.origin, 'GET', '/api/v1/session?start=guess')).status, 403);
     let now = 0;
     const guards = createGuards('127.0.0.1:1', () => now);
+    // Two servers in one browser, which tells no port from another in its cookies (#175).
+    assert.notEqual(first.headers['set-cookie']![0].split('=')[0], guards.openSession(guards.startAddress().split('start=')[1]).cookie.split('=')[0]);
     const code = new URL(guards.startAddress()).searchParams.get('start')!;
     now = 31 * 60_000;
     assert.throws(() => guards.openSession(code), /used already, or is too old/);
@@ -443,6 +445,43 @@ describe('the server', () => {
     writeFileSync(join(films, 'third/deep/b.png'), PNG);
     symlinkSync(join(films, 'third'), join(folderPath, 'media/linked'));
     assert.equal((await get()).status, 403);
+  });
+
+  test('a project whose folder was moved or deleted while it was open is not made again (#175)', async () => {
+    const folderPath = await makeProject('Moved away');
+    const page = await open(server, session);
+    try {
+    await page.client.project!.loadProject({ folderPath, ask: true });
+    const project = { version: 3, turn: 1 };
+    await page.client.project!.saveProject({ folderPath, project });
+    renameSync(folderPath, `${folderPath} renamed`);
+    const task = { taskId: 't1', kind: 'video' as const, label: 'x', startedAt: '2026-12-29T10:00:00Z', duration: 5 };
+    await assert.rejects(page.client.project!.saveProject({ folderPath, project: { ...project, turn: 2 } }), /not there any more: .*Moved away.*nothing was saved/);
+    await assert.rejects(page.client.project!.writeTasks!({ folderPath, journal: { version: 1, shots: [], video: [task] } } as never), /not there any more/);
+    await assert.rejects(page.client.project!.writeProjectFile({ folderPath, relativePath: 'scripts/script.txt', data: 'x' }), /not there any more/);
+    await assert.rejects(page.client.project!.stagePull({ folderPath, relativePath: 'media/images/a.png', data: new Uint8Array(PNG) }), /not there any more/);
+    await assert.rejects(page.client.project!.applyPull({ folderPath, relativePaths: ['media/images/a.png'], stamp: 'one' } as never), /not there any more/);
+    for (const made of [await page.client.project!.exportFilm({ folderPath, project, settings: {}, jobId: 'x' } as never), await page.client.project!.exportStoryboardPdf({ folderPath, html: '<p>x</p>' } as never)]) assert.match(String((made as { error?: string }).error), /not there any more/);
+    assert.equal(existsSync(folderPath), false);
+    renameSync(`${folderPath} renamed`, folderPath);
+    // Moved while a write of it is on its way.
+    for (const write of [
+      () => page.client.project!.writeProjectFile({ folderPath, relativePath: '.aivp-lock.json', data: '{}' }),
+      () => page.client.project!.writeTasks!({ folderPath, journal: { version: 1, shots: [], video: [task] } } as never),
+    ]) {
+      const looks = fsPromises.stat;
+      let times = 0;
+      fsPromises.stat = (async (path: string, ...rest: never[]) => {
+        const found = await looks(path, ...rest);
+        if (path === folderPath && (times += 1) === 1) renameSync(folderPath, `${folderPath} renamed`);
+        return found;
+      }) as never;
+      try { await assert.rejects(write(), /not there any more|ENOENT/); } finally { fsPromises.stat = looks; }
+      assert.equal(existsSync(folderPath), false);
+      renameSync(`${folderPath} renamed`, folderPath);
+    }
+    await page.client.project!.saveProject({ folderPath, project: { ...project, turn: 3 } });
+    } finally { page.close(); }
   });
 
   test('a tab that lost its connection, or waits at a question, does not get a save for its own', async () => {

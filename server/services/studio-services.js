@@ -19,7 +19,7 @@ const { prepareVideoProxy, resolveSourcePath, setFileGuard, ffmpegBinaryPath } =
 const { isMockFile } = require('./mock/mock-media');
 const { resolveProjectTarget, replaceLink, openPlainFile } = require('./project-paths');
 const { createFileAccess, hostNameOf, isLoopback } = require('./file-access');
-const { createProgramConsent, createNetworkGate, createFileConsent } = require('./consent');
+const { oneByOne, showable, escaped, createProgramConsent, createNetworkGate, createFileConsent } = require('./consent');
 const { createOutputFolders, assertSameFolder, realFolderOf } = require('./output-folders');
 const { findLinks, computersOf, holdsProject, someLeaves, linksOutside } = require('./project-links');
 const { programEnv } = require('./agent-env');
@@ -71,6 +71,7 @@ const {
   assertMayReplaceProject,
   assertOwnName,
   isFileOfApp,
+  writeInCheckedFolder,
   assertFolderNotNewer,
   prepareProjectSave,
   inTurn,
@@ -286,6 +287,13 @@ const createStudioServices = ({ ipc, dataFolder, openRoots, documents, providerM
     saves.set(await canonical(folderPath), count);
     await saveSeen(sender, folderPath, count);
   };
+  /** A project whose folder was moved or deleted while it was open is not made again: only a part of it would be there (#175). */
+  const assertFolderThere = async (folderPath) => {
+    const isThere = await fs.stat(folderPath).then((found) => found.isDirectory(), (error) => { if (['ENOENT', 'ENOTDIR'].includes(error.code)) return false; throw error; });
+    if (!isThere) throw new Error(`The folder of this project is not there any more: ${folderPath}. It was moved, renamed or deleted, or its disk is not connected, so nothing was saved. Put it back and save again. "Save as" keeps what you have here in another folder, without the media that is gone.`);
+  };
+  /** Looks again: it can be moved while a write waits, and making a folder of it would make the project's again. */
+  const makeFolderOf = async (folderPath, folder) => { await assertFolderThere(folderPath); await fs.mkdir(folder, { recursive: true }); };
   const assertNotSavedElsewhere = async (sender, folderPath) => {
     if (!sender) return;
     const seen = seenSaves.get(sender.id ?? sender)?.get(await canonical(folderPath)) ?? 0;
@@ -327,8 +335,9 @@ const createStudioServices = ({ ipc, dataFolder, openRoots, documents, providerM
     const { target } = resolveProjectTarget(folderPath, PENDING_TASKS_NAME);
     fileAccess.assertWritable(target);
     await assertFolderNotNewer(folderPath);
+    await assertFolderThere(folderPath);
     await outputFolders.allowInside(folderPath, path.dirname(target), event.sender);
-    await fs.mkdir(path.dirname(target), { recursive: true });
+    await makeFolderOf(folderPath, path.dirname(target));
     // Whole or not at all: a file cut short by a crash would lose every task in it. A link in its place is replaced, not followed.
     const temp = `${target}.${randomUUID()}.tmp`;
     try {
@@ -378,6 +387,42 @@ const createStudioServices = ({ ipc, dataFolder, openRoots, documents, providerM
     const parent = path.dirname(file);
     return real ?? (parent === file ? file : path.join(await placeOf(parent), path.basename(file)));
   };
+  /**
+   * What each chat wrote, as it left it, and what the user said no to (#168). Its writes go one after another: asked
+   * all at once, they would get round the limit, and a no.
+   */
+  const chatWrites = new WeakMap();
+  const MAX_REFUSED = 3;
+  /** Whatever changes a file changes one of these. */
+  const stampOf = (real) => fs.lstat(real).then(({ dev, ino, size, mtimeMs }) => [dev, ino, size, mtimeMs].join(), (error) => { if (error.code === 'ENOENT') return ''; throw error; });
+  /** Writes a file for a chat. One that was there, and that it did not leave like that, is asked about. */
+  const writeForChat = async (real, data, { sender, by, chat, isStopped }) => {
+    if (!chatWrites.has(chat)) chatWrites.set(chat, { written: new Map(), refused: new Set(), queue: oneByOne() });
+    const { written, refused, queue } = chatWrites.get(chat);
+    // Where the disk does not tell them apart, "Notes.txt" is "notes.txt".
+    const key = process.platform === 'linux' ? real : real.toLowerCase();
+    await queue(async () => {
+      const assertRuns = () => { if (isStopped()) throw new Error('The conversation was stopped, so the file was not changed.'); };
+      assertRuns();
+      const before = await stampOf(real);
+      if (before && written.get(key) !== before) {
+        if (refused.has(key) || refused.size >= MAX_REFUSED) throw new Error('The user said no, so the file was not changed. Do not try again.');
+        const [name, whole] = [path.basename(real), real].map((text) => showable(escaped(text), 'so the file was not changed'));
+        const yes = await askUser(sender, {
+          buttons: ['Keep my file', 'Replace it'],
+          title: 'An agent wants to replace a file',
+          message: `Replace "${name}"?`,
+          detail: `What it has now is lost: the app keeps no copy. The agent did not make this file in this conversation, or it was changed after that.\n\n${whole}\n\nAsked by: ${by}`,
+        });
+        if (!yes) { refused.add(key); throw new Error('The user said no, so the file was not changed.'); }
+        assertRuns();
+      }
+      // Looked at again before the last step: the user may have saved it while they were asked, or while this was written.
+      const assertAsShown = async () => { if (await stampOf(real) !== before) throw new Error('The file changed meanwhile, so it was not replaced. Read it again first.'); };
+      await writeInCheckedFolder(real, data, { isNew: !before, assertAsShown });
+      written.set(key, await stampOf(real));
+    });
+  };
   localAgents.setFileRules({
     mayRead: async (file, { ownFolder, ...context }) => {
       if (typeof file !== 'string' || !path.isAbsolute(file)) throw new Error('A full file path is required.');
@@ -392,18 +437,18 @@ const createStudioServices = ({ ipc, dataFolder, openRoots, documents, providerM
       if (!isInRoots(real) || !fileAccess.isOpened(file)) await allowAgentFiles([{ path: file, real }], context);
       return real;
     },
-    mayWrite: async (file, { ownFolder, ...context }) => {
+    write: async (file, data, { ownFolder, ...context }) => {
       if (typeof file !== 'string' || !path.isAbsolute(file)) throw new Error('A full file path is required.');
       fileAccess.assertKnownComputer(file);
       const real = await realTargetOf(file).catch(() => null);
-      if (real && await isOfChat(real, ownFolder)) return real;
+      if (real && await isOfChat(real, ownFolder)) { await writeInCheckedFolder(real, data); return; }
       fileAccess.assertWritable(file);
       if (!real) throw new Error(isInRoots(await placeOf(path.resolve(file))) ? `This folder does not exist: ${path.dirname(file)}` : `${file} is outside the folders this server may use.`);
       fileAccess.assertWritable(real);
       if (isFileOfApp(path.basename(file))) throw new Error(`${path.basename(file)} is written by the app. Change the project with its tools (project_…).`);
       const folder = { path: path.dirname(file), real: path.dirname(real) };
       await allowAgentOutput(folder, context);
-      return real;
+      await writeForChat(real, data, context);
     },
   });
 
@@ -556,10 +601,12 @@ const createStudioServices = ({ ipc, dataFolder, openRoots, documents, providerM
 
   /** `isFilesOnly`: the project.json that names them comes in another request (#158). */
   const saveProject = (event, { folderPath, project, assets }, mediaTargets, mayWrite, isFilesOnly) => inTurn(folderPath, async () => {
+    await assertFolderThere(folderPath);
     await assertNotSavedElsewhere(event.sender, folderPath);
     await assertMediaInside(folderPath, mediaTargets);
     if (isFilesOnly) await assertMayReplaceProject(folderPath);
     else await prepareProjectSave(folderPath, project); // before its files
+    await assertFolderThere(folderPath);
     await ownFolders(folderPath);
 
     if (Array.isArray(assets)) {
@@ -570,7 +617,7 @@ const createStudioServices = ({ ipc, dataFolder, openRoots, documents, providerM
         fileAccess.assertWritable(targetPath);
         // The script is in project.json too: without this copy the project is still whole.
         if (!isMediaPath(normalized) && !(mayWrite.has(path.dirname(targetPath)) && await outputFolders.isAllowedInside(folderPath, path.dirname(targetPath)))) continue;
-        await fs.mkdir(path.dirname(targetPath), { recursive: true });
+        await makeFolderOf(folderPath, path.dirname(targetPath));
         await replaceLink(targetPath);
         // On the disk before the project.json that names it.
         await writeWhole(targetPath, typeof asset.data === 'string' ? Buffer.from(asset.data, asset.encoding || 'utf8') : asset.data instanceof Uint8Array ? asset.data : Buffer.from(asset.data));
@@ -586,6 +633,7 @@ const createStudioServices = ({ ipc, dataFolder, openRoots, documents, providerM
   const save = async (event, payload, isFilesOnly) => {
     const { folderPath, assets } = payload;
     fileAccess.assertWritable(projectFilePath(folderPath)); // before the disk is touched
+    await assertFolderThere(folderPath);
     // Its questions come before its turn: the others of this folder would wait for the user too.
     await assertNotSavedElsewhere(event.sender, folderPath); // nothing to ask then
     const targets = Array.isArray(assets) ? assets.map((asset) => resolveProjectTarget(folderPath, asset.relativePath)) : [];
@@ -672,6 +720,7 @@ const createStudioServices = ({ ipc, dataFolder, openRoots, documents, providerM
   ipc.handle('project:stagePull', async (event, { folderPath, relativePath, data }) => {
     const { target } = resolveProjectTarget(folderPath, relativePath);
     fileAccess.assertWritable(target);
+    await assertFolderThere(folderPath);
     await allowMedia(folderPath, [target], event.sender); // before the download goes on
     if (!(data instanceof Uint8Array)) throw new Error('A pulled file is written as bytes.');
     await stagePulledFile(folderPath, relativePath, data, await pullOf(event.sender, folderPath));
@@ -684,9 +733,11 @@ const createStudioServices = ({ ipc, dataFolder, openRoots, documents, providerM
     for (const relativePath of relativePaths) {
       for (const name of [relativePath, `conflicts/assets_${stamp}/${relativePath}`]) fileAccess.assertWritable(resolveProjectTarget(folderPath, name).target);
     }
+    await assertFolderThere(folderPath);
     const targets = relativePaths.flatMap((relativePath) => [relativePath, `conflicts/assets_${stamp}/${relativePath}`]).map((name) => resolveProjectTarget(folderPath, name).target);
     await allowMedia(folderPath, targets, event.sender);
     return inTurn(folderPath, async () => {
+      await assertFolderThere(folderPath);
       await assertNotSavedElsewhere(event.sender, folderPath);
       await assertMediaInside(folderPath, targets); // a folder may have changed during the question
       await prepareProjectSave(folderPath, pulled); // before its media are replaced
@@ -720,11 +771,13 @@ const createStudioServices = ({ ipc, dataFolder, openRoots, documents, providerM
       return { ok: true };
     }
     // Nothing is added to a project of a newer format, except what is exported (#96).
+    if (!isOutput) await assertFolderThere(folderPath);
     if (!isOutput && !normalizedRelativePath.startsWith('exports/')) await assertFolderNotNewer(folderPath);
     if (isOutput) await outputFolders.allow(folderPath, event.sender);
     // A media folder linked to another disk is a normal way to work (#20).
     await outputFolders.allowInside(folderPath, path.dirname(targetPath), event.sender);
-    await fs.mkdir(path.dirname(targetPath), { recursive: true });
+    if (isOutput) await fs.mkdir(path.dirname(targetPath), { recursive: true });
+    else await makeFolderOf(folderPath, path.dirname(targetPath));
     await replaceLink(targetPath);
     await writeWhole(targetPath, typeof data === 'string' ? Buffer.from(data, resolvedEncoding) : data);
     return { ok: true };
@@ -794,7 +847,7 @@ const createStudioServices = ({ ipc, dataFolder, openRoots, documents, providerM
     return openFolder(folderPath);
   });
 
-  const filmExports = registerFilmExportIpc(ipc, { dataFolder });
+  const filmExports = registerFilmExportIpc(ipc, { dataFolder, assertFolderThere });
   registerPricePagesIpc(ipc);
 
   ipc.handle('project:exportStoryboardPdf', async (event, { folderPath, defaultFileName, html }) => {
@@ -812,6 +865,7 @@ const createStudioServices = ({ ipc, dataFolder, openRoots, documents, providerM
 
       if (folderPath) {
         fileAccess.assertWritable(path.join(defaultDirectory, 'storyboard.pdf'));
+        await assertFolderThere(folderPath);
         await outputFolders.allowInside(folderPath, defaultDirectory, event.sender);
       }
       await fs.mkdir(defaultDirectory, { recursive: true });

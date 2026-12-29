@@ -342,7 +342,7 @@ const Header: React.FC<HeaderProps> = ({
                             disabled={!canUndo}
                             className="toolbar-button toolbar-button--icon"
                             aria-label="Undo"
-                            title="Undo (⌘Z)"
+                            title={/mac/i.test(navigator.platform) ? 'Undo (⌘Z)' : 'Undo (Ctrl+Z)'}
                         >
                             <UndoIcon className="w-[18px] h-[18px]" />
                         </button>
@@ -351,7 +351,7 @@ const Header: React.FC<HeaderProps> = ({
                             disabled={!canRedo}
                             className="toolbar-button toolbar-button--icon"
                             aria-label="Redo"
-                            title="Redo (⇧⌘Z)"
+                            title={/mac/i.test(navigator.platform) ? 'Redo (⇧⌘Z)' : 'Redo (Ctrl+Shift+Z)'}
                         >
                             <RedoIcon className="w-[18px] h-[18px]" />
                         </button>

@@ -52,6 +52,11 @@ export const autosaveTimerRef: { current: number | null } = { current: null };
 
 export const lastAutoSaveRef: { current: number } = { current: 0 };
 
+/** What was paid and is only in this page is saved in seconds (#167), but a save that fails is not tried again that soon. */
+const PAID_WAIT_MS = 3000;
+const lastFailedSaveRef = { current: 0 };
+const soonerIfPaid = (ms: number) => (paidMedia.isWaitingSince(lastFailedSaveRef.current) ? Math.min(ms, PAID_WAIT_MS) : ms);
+
 // Every save (manual, Save As, autosave, agents) runs through one queue and reads the latest
 // state when its turn comes: two saves at once raced on project.json.tmp and on new take names.
 export const saveRunnerRef = { current: createSerialRunner() };
@@ -306,7 +311,7 @@ export const runAutoSave = async () => {
     if (saveRunnerRef.current.isBusy()) {
         // Not every one of them does (the link of an upload): look again later.
         if (autosaveTimerRef.current) window.clearTimeout(autosaveTimerRef.current);
-        autosaveTimerRef.current = window.setTimeout(() => { void runAutoSave(); }, autosaveSettings.debounceMs);
+        autosaveTimerRef.current = window.setTimeout(() => { void runAutoSave(); }, soonerIfPaid(autosaveSettings.debounceMs));
         return;
     }
     if (projectSyncStatus.state === 'incoming') return;
@@ -314,10 +319,11 @@ export const runAutoSave = async () => {
     if (!resaveWantedRef.current && !changedSinceSave()) return;
     const now = Date.now();
     const sinceLast = now - lastAutoSaveRef.current;
-    if (sinceLast < autosaveSettings.minIntervalMs) {
+    const interval = soonerIfPaid(autosaveSettings.minIntervalMs);
+    if (sinceLast < interval) {
         // Too soon after the last autosave: try again when allowed instead of dropping the change.
         if (autosaveTimerRef.current) window.clearTimeout(autosaveTimerRef.current);
-        autosaveTimerRef.current = window.setTimeout(() => { void runAutoSave(); }, autosaveSettings.minIntervalMs - sinceLast);
+        autosaveTimerRef.current = window.setTimeout(() => { void runAutoSave(); }, interval - sinceLast);
         return;
     }
     const saveFolder = projectPath;
@@ -380,6 +386,7 @@ export const runAutoSave = async () => {
             // Not only in the console: everything since the last good save is at risk.
             if (session === getProjectSession()) {
                 lastSavedStateRef.current = null; // tried again
+                lastFailedSaveRef.current = Date.now();
                 lastAutoSaveRef.current = Date.now(); // but no sooner than after one that went well
                 setSaveIssue({ label: 'Auto-save failed', detail: `Auto-save failed: ${e instanceof Error ? e.message : String(e)}. Save manually (Ctrl+S) to see the error.` });
             }
@@ -415,7 +422,7 @@ export const scheduleAutoSave = () => {
     waitingSinceRef.current ??= Date.now();
     const left = waitingSinceRef.current + Math.max(debounceMs, minIntervalMs) - Date.now();
     // The settings when it runs, not when it was scheduled: auto-sync may have been turned off meanwhile.
-    autosaveTimerRef.current = window.setTimeout(() => { void runAutoSave(); }, Math.max(0, Math.min(debounceMs, left)));
+    autosaveTimerRef.current = window.setTimeout(() => { void runAutoSave(); }, Math.max(0, Math.min(soonerIfPaid(debounceMs), left)));
 };
 
 /** After any change of the project or of what can hold a save: the first look at an opened project is what was saved. */

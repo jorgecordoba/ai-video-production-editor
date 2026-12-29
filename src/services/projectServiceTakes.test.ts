@@ -774,3 +774,13 @@ test('opening a project brings the tasks a provider took right before the app cl
   assert.deepEqual(opened.videoRunwayPendingTasks?.map((entry) => entry.taskId), ['known', 'new']);
   assert.equal(opened.journalTaskCount, 1);
 });
+
+test('the task of a take comes back on its shot, or in the list when that shot is gone (#174)', async () => {
+  const task = (taskId: string, shot: number) => ({ taskId, shot, provider: 'fal', kind: 'video', label: 'fal · Kling', startedAt: '2026-12-29T10:00:00Z', duration: 5 });
+  saved['/takes'] = { version: 3, name: 'P', projectHub: { shotPrompts: [{ shot: 1, prompt: 'A lamp' }, { shot: 2, prompt: 'A boat' }] } };
+  (globalThis as any).window.studioBackend.paidJobs = { open: async () => [{ jobId: 'a', state: 'running', task: task('of-2', 2) }, { jobId: 'b', state: 'running', task: task('of-9', 9) }] };
+  const opened = await loadProjectFromFolder('/takes');
+  assert.deepEqual(opened.projectHub.shotPrompts.map((shot: any) => shot.runwayPendingTasks?.map(({ taskId }: any) => taskId)), [undefined, ['of-2']]);
+  assert.deepEqual(opened.videoRunwayPendingTasks?.map((entry) => entry.taskId), ['of-9']);
+  assert.equal(opened.journalTaskCount, 2);
+});

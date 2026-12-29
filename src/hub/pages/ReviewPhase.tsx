@@ -87,7 +87,7 @@ export const ReviewPhase = observer(function ReviewPhase() {
                         </p>
                         {continuityReviewedShots.length > 0 ? (
                             <p className="mt-2 text-xs text-cyan-100/80">
-                                Reviewed {continuityReviewedShots.length} shots.
+                                Reviewed {continuityReviewedShots.length} shot{continuityReviewedShots.length === 1 ? '' : 's'}.
                                 {continuityReviewStats.latestReviewedAt ? ` Last pass: ${new Date(continuityReviewStats.latestReviewedAt).toLocaleString()}.` : ''}
                             </p>
                         ) : (

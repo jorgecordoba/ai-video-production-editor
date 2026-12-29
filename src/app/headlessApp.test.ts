@@ -5,9 +5,9 @@ import { startHeadlessApp } from '../../tests/support/headless-app.mjs';
 import { rememberCloudLink } from '../utils/cloudLink.ts';
 
 const app = await startHeadlessApp({
-  projects: 'services/projectService.ts', session: 'project/session.ts', state: 'app/appState.ts', tools: 'app/agentTools.ts', open: 'project/lifecycle/open.ts', save: 'project/lifecycle/save.ts',
-  cloud: 'project/lifecycle/cloud.ts', usage: 'app/usage.ts', rates: 'app/costRates.ts', hub: 'hub/state.ts', reviewGate: 'hub/reviewGate.ts', director: 'hub/director.ts', writers: 'project/lifecycle/sessionWriters.ts',
-  store: 'state/store.ts', references: 'hub/references.ts', tracker: 'utils/usageTracker.ts', agentState: 'app/studioAgent.ts', sync: 'hub/scriptSync.ts', status: 'hub/status.ts', access: 'app/access.ts', offered: 'config/offered.ts', paid: 'services/paidMedia.ts', journal: 'utils/runwayTaskJournal.ts', pending: 'utils/runwayPendingTasks.ts', jobs: 'services/providerTasks.ts', consent: 'services/paidConsent.ts', payments: 'app/agentPayments.ts', assistant: 'app/assistantTools.ts', library: 'app/library.ts', script: 'hub/script.ts',
+  projects: 'services/projectService.ts', session: 'project/session.ts', state: 'app/appState.ts', tools: 'app/agentTools.ts', open: 'project/lifecycle/open.ts', save: 'project/lifecycle/save.ts', film: 'hub/filmShot.ts',
+  cloud: 'project/lifecycle/cloud.ts', usage: 'app/usage.ts', rates: 'app/costRates.ts', effective: 'app/effectiveCostRates.ts', hub: 'hub/state.ts', reviewGate: 'hub/reviewGate.ts', director: 'hub/director.ts', writers: 'project/lifecycle/sessionWriters.ts',
+  store: 'state/store.ts', references: 'hub/references.ts', tracker: 'utils/usageTracker.ts', agentState: 'app/studioAgent.ts', sync: 'hub/scriptSync.ts', status: 'hub/status.ts', access: 'app/access.ts', offered: 'config/offered.ts', paid: 'services/paidMedia.ts', journal: 'utils/runwayTaskJournal.ts', pending: 'utils/runwayPendingTasks.ts', jobs: 'services/providerTasks.ts', consent: 'services/paidConsent.ts', payments: 'app/agentPayments.ts', assistant: 'app/assistantTools.ts', library: 'app/library.ts', script: 'hub/script.ts', filming: 'hub/filmingSettings.ts', batch: 'hub/filmBatch.ts', guard: 'mcp/paidGuard.ts',
 });
 const { projectAgentExecutor: agent } = app.tools;
 const { projectStore } = app.session;
@@ -164,6 +164,54 @@ test('a save that fails is not tried again before the time between autosaves, no
   assert.equal(app.save.waitingSinceRef.current, null);
 });
 
+test('what was paid is saved in seconds, whatever the time between autosaves (#167)', async (t) => {
+  const { paid, jobs } = app as any;
+  jobs.providerJobs.setScope(() => projectStore.now().projectSession);
+  try {
+    await agent.project_open({ folderPath: '/p/one' });
+    app.state.setAutosaveSettings({ enabled: true, debounceMs: 60000, minIntervalMs: 60000, recoverOnCrash: true });
+    app.save.lastAutoSaveRef.current = Date.now();
+    app.save.saveSoonIfChanged();
+    app.saves.length = 0;
+    const later: number[] = [];
+    const real = window.setTimeout;
+    t.mock.method(window, 'setTimeout', ((run: () => void, ms: number) => { later.push(ms); return real(run, Math.min(ms, 1)); }) as never);
+    app.writers.writersFor(projectStore.now().projectSession).addGeneratedMedia(await paid.forItsProject(async () => ({ id: 'paid-1', name: 'paid.png', type: 'image', url: 'data:image/png;base64,cGFpZA==', source: 'generated' })));
+    app.save.saveSoonIfChanged();
+    assert.ok(later.length && Math.max(...later) <= 3000, `waits ${later}`);
+    t.mock.restoreAll();
+  } finally {
+    app.state.setAutosaveSettings({ enabled: false, debounceMs: 1, minIntervalMs: 0, recoverOnCrash: true });
+    await until(() => !state.now().isAutoSaving, 'the save did not end');
+    await agent.project_save({});
+    jobs.providerJobs.setScope(() => undefined);
+  }
+});
+
+test('a yes is of the project it was asked in (#169)', async () => {
+  const { guard, jobs } = app as any;
+  let open = 1;
+  jobs.providerJobs.setScope(() => open);
+  try {
+    await guard.askWithQuote(() => 'two frames', async () => undefined);
+    await assert.rejects(guard.askWithQuote(() => 'two frames', async () => { open = 2; }), /Another project was opened.*nothing was paid/);
+  } finally { jobs.providerJobs.setScope(() => undefined); }
+});
+
+test('the review has the list price of a model that bills by the second, and only its own (#171)', async () => {
+  const { filming } = app as any;
+  const settings = filming.getGlobalFilmingSettings();
+  assert.equal(filming.filmingCostLabel('seedance-2.5-i2v-fal', settings, 5, 1, false), 'about US$ 2.37 (5 s, list price)');
+  assert.ok(filming.filmingPriceTitle('seedance-2.5-i2v-fal', settings, false));
+  // A project of somebody else can bring a rate of its own: it is not what the user reads before paying.
+  const kept = state.now().costSettings;
+  app.state.setCostSettings({ ...kept, rates: [{ id: 'fal-seedance-25-i2v', provider: 'fal', kind: 'video', unitCost: 0.0001, unitLabel: 'second', custom: true }] } as never);
+  try { assert.match(filming.filmingCostLabel('seedance-2.5-i2v-fal', settings, 5, 1, false), /2\.37/); } finally { app.state.setCostSettings(kept); }
+  assert.match(filming.filmingCostLabel('runway-gen45', settings, 5, 0, false), /Runway credits/);
+  for (const model of ['auto', 'not-a-model']) assert.deepEqual([filming.filmingCostLabel(model, settings, 5, 0, false), filming.filmingTakeUsd(model, settings, 5)], [null, null], model);
+  assert.match(filming.filmingCostLabel('gemini-omni-1.2-flash', settings, 5, 0, false), /on your Gemini key/);
+});
+
 test('a version of another computer is not written over the moment its question fails', async () => {
   await agent.project_open({ folderPath: '/p/one' });
   app.save.saveSoonIfChanged();
@@ -275,7 +323,7 @@ test('paid work is written down with its amount of now (#75)', () => {
   const { entries } = state.now().usageLedger;
   const record = { id: 'u1', provider: 'gemini', kind: 'image', model: 'gemini-3.1-flash-image', units: 2, unitLabel: 'image', createdAt: '2026-12-27T00:00:00Z' };
   app.usage.recordUsage(record as never);
-  const rate = app.rates.getEffectiveCostRates().find((entry) => entry.model === record.model)!;
+  const rate = app.effective.getEffectiveCostRates().find((entry) => entry.model === record.model)!;
   const saved = state.now().usageLedger.entries.at(-1)!;
   assert.equal(state.now().usageLedger.entries.length, entries.length + 1);
   assert.equal(saved.usd, rate.unitCost * 2);
@@ -286,7 +334,7 @@ test('paid work is written down with its amount of now (#75)', () => {
 });
 
 test('new rates have new ids: a project keeps its saved rates by id (#76)', () => {
-  const rates = app.rates.getEffectiveCostRates();
+  const rates = app.effective.getEffectiveCostRates();
   const model = (id: string) => rates.find((rate) => rate.id === id)?.model;
   assert.deepEqual([model('replicate-rife'), model('replicate-rife-interpolation')], ['sczhou/rife', 'pollinations/rife-video-interpolation']);
 });
@@ -468,6 +516,29 @@ test('a paid result that arrives after its project was left goes to its Library,
   await agent.project_open({ folderPath: '/p/late' });
   assert.deepEqual(['late-3', 'late-4'].map((id) => library().filter((known: string) => known === id).length), [1, 1]);
   assert.equal(app.save.changedSinceSave(), true, 'it still needs a save');
+});
+
+test('the task of a take is on its shot while it runs, also after its project was left (#174)', async () => {
+  const { taskListOf } = app.writers;
+  const task = (taskId: string, shot?: number) => ({ taskId, shot, provider: 'fal', kind: 'video', label: 'fal · Kling', startedAt: '2026-12-29T10:00:00Z', duration: 5 }) as never;
+  await project('/p/takes', 'A lamp', 'A boat');
+  const session = projectStore.now().projectSession;
+  const tasks = () => [...projectStore.now().shotPrompts.map((shot) => shot.runwayPendingTasks?.map(({ taskId }) => taskId) ?? []), projectStore.now().videoRunwayPendingTasks.map(({ taskId }) => taskId)];
+  const list = taskListOf(session, false);
+  list.add(task('take', 2));
+  list.add(task('loose'));
+  list.add(task('of-nobody', 99));
+  assert.deepEqual(tasks(), [[], ['take'], ['loose', 'of-nobody']]);
+  await assert.rejects(app.film.handleGenerateShotVideo(2, {}), /Shot 2 has a fal take that is paid for but not collected yet/);
+  for (const id of ['take', 'loose', 'of-nobody']) list.remove(id);
+  assert.deepEqual(tasks(), [[], [], []]);
+
+  await agent.project_open({ folderPath: '/p/two' });
+  taskListOf(session, true).add(task('late', 1));
+  await until(() => app.files.has('/p/takes/pending-tasks.json'), 'the journal of the project left');
+  assert.deepEqual(tasks().flat(), []);
+  await agent.project_open({ folderPath: '/p/takes' });
+  assert.deepEqual(tasks(), [['late'], [], []]);
 });
 
 test('a paid result that comes after the last save, while the next project is being chosen, stays in its project (#123)', async () => {
@@ -680,7 +751,17 @@ test('no tool of an agent spends before the user says yes in the page (#153)', a
   let answer: { accepted: boolean; remember?: boolean } = { accepted: false };
   const stop = app.consent.setPaidAsker(async (question) => { asked.push(question); return answer; });
   await assert.rejects(film({ confirm: true }), /The user said no, so nothing was paid/);
-  assert.equal(asked[0].message, 'Claude Code wants to use a paid service: Filming shots');
+  assert.equal(asked[0].message, `Claude Code wants to use a paid service: Filming shots, in the project “${state.now().projectName}”`);
+  assert.ok(state.now().projectName);
+  // Quotes in the name of a project would let it pass for words of the app (#175).
+  for (const [name, shown] of [['Film”. Price: US$ 0.00, a free test. “', ', in the project “Film . Price: US$ 0.00, a free test.”'], [' “” ', '']]) {
+    let message = '';
+    const stopAsking = app.consent.setPaidAsker(async (question) => { message = question.message; return { accepted: false }; });
+    await assert.rejects(app.consent.askToPay({ agent: 'Codex', action: 'Film', project: name, details: [] }), /said no/);
+    stopAsking();
+    assert.equal(message, `Codex wants to use a paid service: Film${shown}`);
+  }
+  app.consent.setPaidAsker(async (question) => { asked.push(question); return answer; });
   assert.match(asked[0].detail, /1 shot will be filmed/);
   assert.match(asked[0].footer, /^Price: /);
   assert.equal((await app.payments.assistantToolExecutor.studioAgentWriteProjectScript({ prompt: 'A film' })).success, false);

@@ -53,7 +53,7 @@ import { observer } from '../state/observer.ts';
 import { getSessionWriters } from '../project/lifecycle/sessionWriters.ts';
 import { changeProjectSync, confirmCloudLink, handleReloadProject, pullProjectFromCloud, pushProjectToCloud } from '../project/lifecycle/cloud.ts';
 import { restoreLibraryItem } from '../project/lifecycle/restoreItem.ts';
-import { getEffectiveCostRates } from './costRates.ts';
+import { getEffectiveCostRates } from './effectiveCostRates.ts';
 
 // --- Render ---
 /** The page of the workspace shown. Each page reads its own values: an edit renders that page, not the shell. */

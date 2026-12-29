@@ -114,7 +114,7 @@ export const handleCollectRunwayTask = async (shotNumber: number, taskId: string
         deliverToShots((prev) => deliverRunwayResult(prev, taskId, shotNumber, (entry) => applyCollectedRunwayTask(entry, pending, item)).shots);
         unsavedDeliveries.recordTake(deliveredTo, [item.url], pending);
         ended(taskId);
-        pushUiStatus(`Shot ${asStarted(() => formatShotLabel(shot))}: Runway result collected as the newest take.`);
+        pushUiStatus(`Shot ${asStarted(() => formatShotLabel(shot))}: ${providerLabel(pending.provider)} result collected as the newest take.`);
     } catch (collectError) {
         const message = collectError instanceof Error ? collectError.message : String(collectError);
         if (collectError instanceof TaskStillRunningError) {
@@ -122,7 +122,7 @@ export const handleCollectRunwayTask = async (shotNumber: number, taskId: string
         } else {
             updatePendingTasks((prev) => removeRunwayPendingTask(prev, taskId));
             ended(taskId);
-            setError(`Could not collect the Runway task for Shot ${shotNumber}: ${message}`);
+            setError(`Could not collect the ${providerLabel(pending.provider)} task for Shot ${shotNumber}: ${message}`);
         }
     } finally {
         setCollectingRunwayTaskIds((prev) => prev.filter((id) => id !== taskId));
@@ -131,7 +131,8 @@ export const handleCollectRunwayTask = async (shotNumber: number, taskId: string
 
 export const handleForgetRunwayTask = (taskId: string) => {
     const updatePendingTasks = getUpdatePendingTasks();
-    if (!window.confirm('Stop tracking this Runway task? Runway bills it once started; if it finished, its result will not be added to the shot.')) return;
+    const name = providerLabel(getLatestShotsRef().current.flatMap((shot) => shot.runwayPendingTasks ?? []).find((task) => task.taskId === taskId)?.provider);
+    if (!window.confirm(`Stop tracking this ${name} task? ${name} bills it once started; if it finished, its result will not be added to the shot.`)) return;
     updatePendingTasks((prev) => removeRunwayPendingTask(prev, taskId));
     paidTaskEnder()(taskId);
 };

@@ -7,7 +7,7 @@ import type { ShotPrompt } from '../types.ts';
 import type { OpenReview } from './reviewGate.ts';
 
 const app = await startHeadlessApp({
-  session: 'project/session.ts', writers: 'project/lifecycle/sessionWriters.ts', state: 'hub/state.ts', automation: 'hub/automation.ts', filmShot: 'hub/filmShot.ts', tiles: 'hub/shotTiles.ts', batch: 'hub/filmBatch.ts', gate: 'hub/reviewGate.ts', shotImage: 'hub/shotImage.ts', appState: 'app/appState.ts',
+  session: 'project/session.ts', writers: 'project/lifecycle/sessionWriters.ts', state: 'hub/state.ts', automation: 'hub/automation.ts', filmShot: 'hub/filmShot.ts', jobs: 'services/providerTasks.ts', pending: 'utils/runwayPendingTasks.ts', journal: 'utils/runwayTaskJournal.ts', tiles: 'hub/shotTiles.ts', batch: 'hub/filmBatch.ts', gate: 'hub/reviewGate.ts', shotImage: 'hub/shotImage.ts', appState: 'app/appState.ts',
 });
 const { hub } = app.state;
 const { projectStore } = app.session;
@@ -67,6 +67,52 @@ test('filming asks before it pays, holds the shot while it asks, and lets it go 
   assert.deepEqual(app.requests, []);
   assert.equal(shots()[0].isFilming, false);
   assert.equal(shots()[0].videoUrl, undefined);
+});
+
+test('the task of a take stays on its shot until the take is there, and an Undo does not bring it back (#174)', async () => {
+  open(shot(1, { imageUrl: PIXEL }));
+  const session = projectStore.now().projectSession;
+  app.jobs.providerJobs.setScope(() => session); // as the page does, with the list
+  const list = app.writers.taskListOf(session, false);
+  const tasks = () => shots().flatMap((entry) => entry.runwayPendingTasks ?? []).map(({ taskId }) => taskId);
+  const stop = app.pending.trackProviderJobs({ add: list.add, remove: list.remove });
+  let atEnd: unknown;
+  const stopLooking = app.jobs.providerJobs.subscribe((event: { type: string }) => { if (event.type === 'ended') atEnd ??= [tasks(), shots()[0].videoUrl]; });
+  const at = 'https://queue.fal.run/fal-ai/x/requests/task-1';
+  let isDone = false;
+  let output: object = { video: { url: 'https://cdn.example.com/take.mp4' } };
+  app.answers.fetch = (url: string) => (isPicture(url) ? picture() : url.endsWith('/status') ? { status: isDone ? 'COMPLETED' : 'IN_PROGRESS' } : url === at ? output : { request_id: 'task-1', status_url: `${at}/status`, response_url: at });
+  try {
+    const filming = app.filmShot.handleGenerateShotVideo(1);
+    await until(() => tasks().length, 'the task is not on the shot');
+    app.session.setShotPrompts((all) => all.map((entry) => ({ ...entry, description: 'Edited while it was filmed' })));
+    isDone = true;
+    await filming;
+    assert.deepEqual(atEnd, [['task-1'], undefined], 'the provider ended, and the take is not on the shot yet');
+    assert.ok(shots()[0].videoUrl);
+    const unsaved = app.journal.unsavedDeliveries.current().takes;
+    assert.equal(unsaved.at(-1)?.task?.taskId, 'task-1', 'the journal can ask for it again');
+    assert.deepEqual([tasks(), app.pending.runwayTasksInFlight.has('task-1')], [[], false]);
+    const all = projectStore.now().shotPrompts;
+    app.session.setShotPromptsInWholeHistory((prev: ShotPrompt[]) => { assert.ok(prev.every((entry) => !entry.runwayPendingTasks?.length), 'an Undo brings it back'); return prev; });
+    assert.equal(projectStore.now().shotPrompts, all);
+
+    // The shot was gone before the provider took the task.
+    open(shot(1, { imageUrl: PIXEL }));
+    app.jobs.providerJobs.setScope(() => projectStore.now().projectSession);
+    const { fetch } = app.answers;
+    app.answers.fetch = (url: string) => { if (!isPicture(url) && !url.startsWith(at)) app.session.setShotPrompts(() => []); return fetch(url); };
+    await app.filmShot.handleGenerateShotVideo(1);
+    assert.deepEqual([projectStore.now().videoRunwayPendingTasks, projectStore.now().mediaItems.at(-1)?.type], [[], 'video']);
+    app.answers.fetch = fetch;
+
+    // One that failed leaves nothing.
+    open(shot(1, { imageUrl: PIXEL }));
+    app.jobs.providerJobs.setScope(() => projectStore.now().projectSession);
+    output = { detail: 'broken' };
+    await app.filmShot.handleGenerateShotVideo(1).catch(() => undefined);
+    assert.deepEqual([tasks(), app.pending.runwayTasksInFlight.has('task-1')], [[], false]);
+  } finally { stop(); stopLooking(); app.jobs.providerJobs.setScope(() => undefined); }
 });
 
 test('a take that arrives after another project was opened stays out of its Library (#112 review)', async () => {

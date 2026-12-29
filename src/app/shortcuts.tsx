@@ -24,6 +24,7 @@ import { changeTracks, getTimelineClips, getTimelineTracks } from '../project/se
 import { handleSaveProject } from '../project/lifecycle/save.ts';
 import { canAccessWorkspace, getCanOpenDesignSystem, getCanRedo, getCanUndo, getIsDesktopProjectApi, redo, undo } from './access.ts';
 import { observer } from '../state/observer.ts';
+import { setActivePhase } from '../hub/state.ts';
 
 export const isTypingTarget = (target: EventTarget | null) => {
     if (!target || !(target instanceof HTMLElement)) return false;
@@ -300,6 +301,8 @@ export const Shortcuts = observer(function Shortcuts() {
                     break;
                 case 'workspace_review':
                     if (canAccessWorkspace('REVIEW')) setActiveWorkspace('REVIEW');
+                    // The Director page is of the director profile; the review of the project is everybody's.
+                    else if (canAccessWorkspace('PROJECT')) { setActivePhase('review'); setActiveWorkspace('PROJECT'); }
                     break;
                 case 'workspace_requests':
                     if (canAccessWorkspace('REQUESTS')) setActiveWorkspace('REQUESTS');

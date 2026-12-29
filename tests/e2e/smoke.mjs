@@ -203,6 +203,25 @@ const checks = {
     assert.deepEqual(readProject(damaged), JSON.parse(good));
   },
 
+  'before a project is chosen the keyboard stays in its window (#166)': async () => {
+    const session = await startApp();
+    try {
+      const { page } = session;
+      const isInside = () => page.evaluate(() => Boolean(document.activeElement?.closest('[data-testid="project-gate"]')));
+      assert.ok(await isInside(), 'at the start');
+      for (let press = 0; press < 25; press += 1) {
+        await page.keyboard.press(press < 15 ? 'Tab' : 'Shift+Tab');
+        assert.ok(await page.evaluate(() => document.activeElement === document.body) || await isInside(), `press ${press}`);
+      }
+      await page.evaluate(() => document.activeElement?.blur()); // the first goes to nobody, the others to the window
+      for (const keys of ['Control+Shift+P', 'Control+Shift+I', 'Control+,']) await page.keyboard.press(keys);
+      await page.waitForTimeout(300);
+      assert.equal(await page.locator('.pricing-screen').count(), 0, 'the shortcuts of the page neither');
+      assert.equal(await page.getByRole('dialog').count(), 1);
+      assert.deepEqual(session.errors, []);
+    } finally { await session.close(); }
+  },
+
   'an address outside is refused and fails the run': async () => {
     const session = await startApp();
     try {

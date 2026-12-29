@@ -19,8 +19,11 @@ const PROVIDER_LABELS: Record<TaskProvider, string> = {
   replicate: 'Replicate',
 };
 
-/** "Runway", "fal", … (a task saved before providers were recorded is a Runway task). */
-export const providerLabel = (provider: TaskProvider | undefined) => PROVIDER_LABELS[provider || 'runway'] || String(provider);
+/** "Runway", "fal", … (a task saved before providers were recorded is a Runway task). A project file can hold anything there. */
+export const providerLabel = (provider: TaskProvider | undefined) => {
+  if (!provider) return PROVIDER_LABELS.runway;
+  return typeof provider === 'string' && Object.hasOwn(PROVIDER_LABELS, provider) ? PROVIDER_LABELS[provider] : 'unknown provider';
+};
 
 /** The app stopped waiting for a job that may still finish on the provider's side. */
 export class TaskStillRunningError extends Error {
@@ -81,9 +84,23 @@ export type ProviderJobEvent =
 const jobListeners = new Set<(event: ProviderJobEvent) => void>();
 let currentScope: () => number | undefined = () => undefined;
 let currentFolder: (scope?: number) => string | null = () => null;
+let nowhereToKeep: (scope?: number) => string | null = () => null;
+let currentShot: number | undefined;
+/** The shot of each task that films one. */
+const shotOfTask = new Map<string, number>();
+/** The takes being filmed, by project and shot, and what waits for each: the ids of its tasks. */
+const takes = new Map<string, string[]>();
+/** The tasks of those takes, and how each one ended, until the take is on its shot. */
+const held = new Map<string, ProviderJobEvent | null>();
+const takeOf = (shot: number, scope: number | undefined) => `${scope} ${shot}`;
 
 export const providerJobs = {
-  emit: ({ scope, ...event }: ProviderJobEvent) => { jobListeners.forEach((listener) => listener((scope === undefined ? event : { ...event, scope }) as ProviderJobEvent)); },
+  emit: ({ scope, ...given }: ProviderJobEvent) => {
+    const shot = given.type === 'started' ? given.task.shot ?? shotOfTask.get(given.task.taskId) : undefined;
+    const event = given.type === 'started' && shot !== undefined ? { ...given, task: { ...given.task, shot } } : given;
+    if (event.type === 'ended') shotOfTask.delete(event.taskId);
+    jobListeners.forEach((listener) => listener((scope === undefined ? event : { ...event, scope }) as ProviderJobEvent));
+  },
   subscribe: (listener: (event: ProviderJobEvent) => void) => { jobListeners.add(listener); return () => { jobListeners.delete(listener); }; },
   /**
    * The open project's session (App sets the getter). A service reads it when the user starts the
@@ -92,9 +109,60 @@ export const providerJobs = {
    */
   setScope: (getter: () => number | undefined) => { currentScope = getter; },
   scope: () => currentScope(),
+  /**
+   * Runs `start`, which films this shot (#174). As with the scope, a service reads `shot()` when it is called, before it
+   * waits for anything: `submitPaid` does it by itself, and one that uploads files first hands it over.
+   * `delivers` gets the tasks of a take that was made: they stay listed until its owner puts it on the shot (`letGo`).
+   */
+  forShot: async <T>(shot: number, start: () => Promise<T>, delivers?: string[]): Promise<T> => {
+    const tasks: string[] | undefined = delivers && [];
+    const before = currentShot;
+    const take = takeOf(shot, currentScope());
+    if (tasks) takes.set(take, tasks);
+    currentShot = shot;
+    let made: Promise<T>;
+    try { made = start(); } finally { currentShot = before; }
+    try {
+      const result = await made;
+      delivers?.push(...tasks!);
+      return result;
+    } catch (error) {
+      tasks?.forEach((taskId) => providerJobs.letGo(taskId, true));
+      throw error;
+    } finally { if (takes.get(take) === tasks) takes.delete(take); }
+  },
+  /**
+   * A task whose take is not on its shot yet: it stays listed although the provider ended (a review or another pass may
+   * come first), until `letGo`. Says so to whoever keeps the list.
+   */
+  holds: (event: ProviderJobEvent) => {
+    if (event.type !== 'ended' || !held.has(event.taskId)) return false;
+    if (event.kept) { held.delete(event.taskId); return false; }
+    held.set(event.taskId, event);
+    return true;
+  },
+  /** The take is on its shot, or there is none: `isLost` tells then that the task ended, if it did. */
+  letGo: (taskId: string, isLost = false) => {
+    const end = held.get(taskId);
+    held.delete(taskId);
+    shotOfTask.delete(taskId);
+    if (isLost && end) providerJobs.emit(end);
+  },
+  shot: () => currentShot,
+  /** The provider took this task, which films that shot. */
+  setTaskShot: (taskId: string, shot: number, scope: number | undefined) => {
+    shotOfTask.set(taskId, shot);
+    const tasks = takes.get(takeOf(shot, scope));
+    if (!tasks) return;
+    tasks.push(taskId);
+    held.set(taskId, null);
+  },
   /** The folder of the open project, or of the one of a scope, for the record of paid work (#118). App sets the getter. */
   setFolder: (getter: (scope?: number) => string | null) => { currentFolder = getter; },
   folder: (scope?: number) => currentFolder(scope),
+  /** Why the result of paid work could not be kept, or null (#166). App sets the getter. */
+  setNowhereToKeep: (getter: (scope?: number) => string | null) => { nowhereToKeep = getter; },
+  nowhereToKeep: (scope?: number) => nowhereToKeep(scope),
 };
 
 /** What a provider answered instead of doing it. Paid requests need its number apart from the words (paidSubmit.ts). */

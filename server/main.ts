@@ -68,29 +68,9 @@ const main = async () => {
     agents,
   }).catch((error) => { throw error.code === 'EADDRINUSE' ? new Error(`Port ${port} is in use. Is the app running already? Choose another one with --port.`) : error; });
 
-  const invite = () => {
-    const address = server.startAddress();
-    console.log(`\nOpen this address in your browser. It works once:\n  ${address}`);
-    return address;
-  };
-  console.log(`AI Video Studio is at ${server.origin}, ${listen ? 'from outside this container only if its port is published. Publish it on 127.0.0.1, as docker-compose.yml does' : 'only for this computer'}.\nProjects can be in: ${roots.map((folder) => resolve(folder)).join(', ')}`);
-  console.log(agents ? `Agents of this computer can use it at ${server.origin}/mcp (Settings → Claude & Codex).` : 'Agents of this computer are off.');
-  invite();
   const page = join(dataFolder, `start-${randomBytes(6).toString('hex')}.html`);
   const forgetPage = () => rmSync(page, { force: true });
-  if (!values['no-open'] && existsSync(join(__dirname, '..', 'dist', 'index.html'))) {
-    // Not the address itself: other users of this computer can see how a program was started.
-    writeFileSync(page, `<!doctype html><meta charset="utf-8"><title>AI Video Studio</title><meta http-equiv="refresh" content="0;url=${server.startAddress()}">`, { mode: 0o600, flag: 'wx' });
-    setTimeout(forgetPage, 60_000).unref();
-    void openWithSystem(page);
-    console.log('If the browser does not open the app by itself, use the address above.'); // one installed as a Snap cannot read that file
-  }
-  if (process.stdin.isTTY) {
-    console.log('Press Enter for another address, Ctrl+C to stop.');
-    process.stdin.on('data', invite);
-  }
-  // In a container nobody can press Enter: `docker compose kill -s USR2 studio`, and then its log.
-  if (process.platform !== 'win32') process.on('SIGUSR2', invite);
+  // Before anything is said: whoever reads the address can end the server at once.
   let isStopping = false;
   /** Everything that the server started ends with it (#160). */
   const stop = (code: number) => {
@@ -110,6 +90,28 @@ const main = async () => {
     console.error('The server stops, because of an error it does not know:', error);
     if (!isStopping) stop(1);
   });
+
+  const invite = () => {
+    const address = server.startAddress();
+    console.log(`\nOpen this address in your browser. It works once:\n  ${address}`);
+    return address;
+  };
+  console.log(`AI Video Studio is at ${server.origin}, ${listen ? 'from outside this container only if its port is published. Publish it on 127.0.0.1, as docker-compose.yml does' : 'only for this computer'}.\nProjects can be in: ${roots.map((folder) => resolve(folder)).join(', ')}`);
+  console.log(agents ? `Agents of this computer can use it at ${server.origin}/mcp (Settings → Claude & Codex).` : 'Agents of this computer are off.');
+  invite();
+  if (!values['no-open'] && existsSync(join(__dirname, '..', 'dist', 'index.html'))) {
+    // Not the address itself: other users of this computer can see how a program was started.
+    writeFileSync(page, `<!doctype html><meta charset="utf-8"><title>AI Video Studio</title><meta http-equiv="refresh" content="0;url=${server.startAddress()}">`, { mode: 0o600, flag: 'wx' });
+    setTimeout(forgetPage, 60_000).unref();
+    void openWithSystem(page);
+    console.log('If the browser does not open the app by itself, use the address above.'); // one installed as a Snap cannot read that file
+  }
+  if (process.stdin.isTTY) {
+    console.log('Press Enter for another address, Ctrl+C to stop.');
+    process.stdin.on('data', invite);
+  }
+  // In a container nobody can press Enter: `docker compose kill -s USR2 studio`, and then its log.
+  if (process.platform !== 'win32') process.on('SIGUSR2', invite);
 };
 
 process.on('unhandledRejection', (reason) => console.error('Unhandled rejection:', reason));

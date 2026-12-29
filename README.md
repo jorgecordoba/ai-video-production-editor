@@ -13,11 +13,6 @@
 </p>
 
 <p align="center">
-  <a href="https://youtu.be/p99IG1m5ybU"><img src="https://img.shields.io/badge/Watch-Getting%20started%20%284%20min%29-FF0000?style=for-the-badge&logo=youtube&logoColor=white" alt="Watch the getting-started tutorial" /></a>
-  <a href="https://youtu.be/-6jo636vRSw?si=v5XSwSIz4WfLtE9z"><img src="https://img.shields.io/badge/Watch-Launch%20trailer-FF0000?style=for-the-badge&logo=youtube&logoColor=white" alt="Watch the launch trailer" /></a>
-</p>
-
-<p align="center">
   <a href="https://github.com/jorgecordoba/ai-video-production-editor/stargazers"><img src="https://img.shields.io/github/stars/jorgecordoba/ai-video-production-editor?style=social" alt="GitHub stars" /></a>
   <a href="https://github.com/jorgecordoba/ai-video-production-editor/fork"><img src="https://img.shields.io/github/forks/jorgecordoba/ai-video-production-editor?style=social" alt="GitHub forks" /></a>
   <a href="https://github.com/jorgecordoba/ai-video-production-editor/releases"><img src="https://img.shields.io/github/v/release/jorgecordoba/ai-video-production-editor" alt="Latest release" /></a>
@@ -55,7 +50,7 @@ filmmakers and developers find it.
 <table>
   <tr>
     <td width="50%"><img src="docs/assets/screenshots/studio-storyboard.png" alt="Storyboard step with camera and lens presets" /><br /><sub><b>Storyboard.</b> Aspect ratio, camera body, lens and director persona per shot; model choice or Auto; Gemini continuity review and self-refine.</sub></td>
-    <td width="50%"><img src="docs/assets/screenshots/studio-video-gen.png" alt="Video generation workspace" /><br /><sub><b>Filming.</b> Seedance 2.5, Kling v3 / O3, Veo 3.1, WAN 2.7, LTX 2.3, PixVerse and more, with start/end frames, motion references and synced audio.</sub></td>
+    <td width="50%"><img src="docs/assets/screenshots/studio-filming.png" alt="Filming step: the shots with their frames, takes and model" /><br /><sub><b>Filming.</b> Seedance 2.5, Kling v3 / O3, Veo 3.1, WAN 2.7, LTX 2.3, PixVerse and more, with start/end frames, motion references and synced audio.</sub></td>
   </tr>
   <tr>
     <td><img src="docs/assets/screenshots/studio-moodboard.png" alt="Moodboard infinite canvas" /><br /><sub><b>Moodboard.</b> Infinite canvas with pan, pinch zoom, sticky notes, text, connectors, drag-and-drop and clipboard paste. Double-click anywhere to add.</sub></td>
@@ -160,7 +155,7 @@ Read the [First 10 minutes](docs/FIRST_10_MINUTES.md), the
 | Images | Seedream 5.5 / 5.0 Pro / 4.5, GPT Image 2.6 / 2, Soul 2, Nano Banana 2, Gemini 3 Pro, FLUX.3 / FLUX.3 Klein, Krea 3, Krea 2 Large / Turbo, Ideogram 4, Flux 1.1 Pro / 2, FLUX.2 dev, HiDream O1, Qwen Image 2.1, WAN 2.7, Z-Image, Grok Imagine |
 | Video | Seedance 2.5 / 2.0, Veo 3.1, Kling v3 Pro / O3 / 2.6, MiniMax H3 / H3 Turbo, FLUX.3 Video, Vidu Q3 Turbo, WAN 2.7 / 2.2, LTX 2.3, PixVerse C1, Happy Horse, Creatify Aurora, Grok Imagine |
 | Local (your GPU) | FLUX.3 Klein, Qwen Image 2.1 / Turbo, Z-Image Turbo, FLUX.2 Klein 4B, Wan 2.2 5B, LTX-2.3, LTX-2.5 via ComfyUI; any model in Draw Things; LLMs via Ollama / LM Studio |
-| Audio | ElevenLabs (v4), Gemini TTS, Lyria music |
+| Audio | ElevenLabs (v4), Gemini TTS, Runway speech |
 | Post | Runway Ruby (SDR→HDR), LTX ACES HDR upscale |
 | Providers | fal.ai, Replicate, Google Gemini, BytePlus ModelArk, MachGen, xAI, ElevenLabs, Runway, LTX, Brave Search, Unsplash; local: ComfyUI, Draw Things, Ollama, LM Studio |
 
@@ -171,13 +166,12 @@ open-weights models for images and video.
 
 ## Quick start
 
-**New here?** Follow the [First 10 Minutes Walkthrough](docs/FIRST_10_MINUTES.md) or watch the [4-minute setup video](https://youtu.be/p99IG1m5ybU).
+**New here?** Follow the [First 10 Minutes Walkthrough](docs/FIRST_10_MINUTES.md).
 
 With Node.js, or with nothing but [Docker](docs/DOCKER.md):
 
 ```bash
 npm install
-cp .env.example .env.local   # optional overrides
 npm start                    # builds it when needed and opens it in your browser, on this computer only
 ```
 
@@ -206,16 +200,19 @@ npm run check:public-release:strict
 To try everything without keys or money, start it with
 `PROVIDER_MODE=mock npm start` (see [docs/MOCK_MODE.md](docs/MOCK_MODE.md)).
 
-Screenshots in this README are generated with
-`node scripts/capture-screenshots.mjs` against the dev server.
+The screenshots of this README are taken from the built app in that mode, with
+`npm run capture:screenshots`.
 
-## Video tutorials
+## Videos of the original project
 
-Official channel: [youtube.com/@AIVideoProductionEditor](https://www.youtube.com/@AIVideoProductionEditor)
+They show the desktop app this one comes from. The steps of a film are the same; the start, the pages after the edit and
+many screens are not.
+
+Its channel: [youtube.com/@AIVideoProductionEditor](https://www.youtube.com/@AIVideoProductionEditor)
 
 <a href="https://youtu.be/p99IG1m5ybU"><img src="https://img.youtube.com/vi/p99IG1m5ybU/maxresdefault.jpg" alt="Free Open-Source AI Video Editor – Setup & First Project in 10 Minutes" width="560" /></a>
 
-- **[Setup & first project in 10 minutes](https://youtu.be/p99IG1m5ybU)** (start here): install, the
+- **[Setup & first project in 10 minutes](https://youtu.be/p99IG1m5ybU)**: install, the
   welcome guide and a provider key, the studio layout, a project folder, the
   Project Hub with the Rainline demo script, the seven production steps, edit and
   export. Made with the scripted pipeline in
@@ -262,8 +259,7 @@ desktop app (Electron) was removed in 2026-12: its last commit is tagged `electr
 ## Configuration and privacy
 
 - For step-by-step instructions on setting up credentials for Gemini, Replicate, FAL, xAI, ElevenLabs, and more, see the [BYOK Provider Setup Guide](docs/BYOK_PROVIDER_SETUP.md).
-- Provider keys are entered in the app and stored locally. `.env.local` is for
-  development only.
+- Provider keys are entered in the app and stored locally.
 - Never commit `.env`, certificates, private keys, release builds or provider
   credentials; `.env.example` holds placeholder names only.
 - There is no account, sign-in or billing: each provider bills your own key.

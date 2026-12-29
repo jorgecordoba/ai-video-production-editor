@@ -183,7 +183,7 @@ test('the project save asks before a linked folder, and each question has its ow
   // Read, not run.
   const main = fs.readFileSync(path.join(__dirname, 'studio-services.js'), 'utf8');
   const save = main.slice(main.indexOf('const saveProject = '), main.indexOf("ipc.handle('project:load'"));
-  assert.ok(save.indexOf('isAllowedInside') > 0 && save.indexOf('isAllowedInside') < save.indexOf('fs.mkdir(') && save.includes('maySaveInside'));
+  assert.ok(save.indexOf('isAllowedInside') > 0 && save.indexOf('isAllowedInside') < save.indexOf('makeFolderOf(') && save.includes('maySaveInside'));
   assert.match(main, /context\.isProject \? askAboutAgentProject : askAboutAgentOutput/);
 });
 

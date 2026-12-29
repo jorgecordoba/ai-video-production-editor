@@ -11,6 +11,7 @@ import { MODULES, packed, recordRequests, unpacked } from '../../tests/support/p
 const FIXTURE = new URL('../../tests/fixtures/provider-requests.json', import.meta.url);
 const app = await startHeadlessApp({
   ...MODULES, image: 'services/imageGenerationDispatch.ts', video: 'services/videoGenerationDispatch.ts', imageJob: 'workspaces/imageGen/imageJob.ts', videoJob: 'workspaces/videoGen/videoJob.ts',
+  tasks: 'services/providerTasks.ts', higgsfield: 'services/higgsfieldService.ts',
 });
 for (const name of ['log', 'info', 'warn', 'error'] as const) console[name] = () => {};
 const recorded = unpacked(JSON.parse(readFileSync(FIXTURE, 'utf8')));
@@ -64,4 +65,51 @@ test('an id that is a name of every object is not a model', async () => {
     await assert.rejects(app.image.generateImage({ model, prompt: 'A lamp', aspectRatio: '16:9', size: '1K', references: [image] }), /Unknown image model/, model);
   }
   assert.deepEqual(app.requests, []);
+});
+
+test('the task of a take names its shot, with every model that Filming can choose (#174)', async (t) => {
+  const picture = { base64: 'AA==', mimeType: 'image/png' };
+  const at = 'https://queue.fal.run/fal-ai/x/requests/task-1';
+  // Takes any request and any file, and then does not know the task: the wait ends at once.
+  t.mock.method(globalThis, 'fetch', async (address: string | Request, options?: RequestInit) => {
+    const url = String((address as Request)?.url ?? address);
+    if (/^(data|blob):/.test(url)) return new Response('x');
+    if ((options?.method ?? 'GET') === 'GET') return Response.json({ detail: 'not here' }, { status: 400 });
+    const isReplicate = url.includes('replicate');
+    return Response.json({
+      id: 'task-1', request_id: 'task-1', task_id: 'task-1', data: { id: 'task-1', download_url: 'https://files.example.com/a.png' }, status: isReplicate ? 'starting' : 'queued',
+      ...(url.includes('fal') ? { status_url: `${at}/status`, response_url: at } : {}), urls: { get: 'https://api.replicate.com/v1/predictions/task-1' },
+      upload_url: 'https://files.example.com/up', public_url: 'https://files.example.com/a.png', artifact_path: 'a.png',
+    });
+  });
+  const realTimeout = globalThis.setTimeout;
+  t.mock.method(globalThis, 'setTimeout', ((run: () => void) => realTimeout(run, 0)) as never);
+  let started: Array<{ taskId: string; shot?: number }> = [];
+  const stop = app.tasks.providerJobs.subscribe((event: { type: string; task: { taskId: string; shot?: number } }) => { if (event.type === 'started') started.push(event.task); });
+  const job = { prompt: 'A lamp', duration: 5, aspectRatio: '16:9', startImage: picture, references: [picture], videos: [picture], audios: [picture] };
+  const named: string[] = [];
+  const check = async (name: string, film: () => Promise<unknown>) => {
+    started = [];
+    const [first] = await Promise.allSettled([app.tasks.providerJobs.forShot(7, film)]);
+    if (!started.length) return first.status === 'rejected' ? String(first.reason?.message) : 'no task';
+    assert.deepEqual(started.map(({ shot }) => shot), [7], name);
+    named.push(name);
+    return null;
+  };
+  const without: string[] = [];
+  try {
+    for (const { id } of app.models.FILMING_VIDEO_MODEL_OPTIONS) {
+      if (id === 'auto' || id.startsWith('runway')) continue; // Runway keeps its own on the shot
+      const reason = await check(id, () => app.video.generateVideo({ ...job, model: id }));
+      if (reason && !/ removed .*Nothing was sent/.test(reason)) without.push(`${id}: ${reason}`);
+    }
+    assert.equal(await check('higgsfield', () => app.higgsfield.generateVideoWithHiggsfield('kling-v3-std-fal', 'A lamp', { image: picture, duration: 5 })), null);
+    assert.equal(app.tasks.providerJobs.shot(), undefined);
+    started = [];
+    await app.video.generateVideo({ ...job, model: 'kling-v3-pro-i2v-fal' }).catch(() => {});
+    assert.deepEqual(started.map(({ shot }) => shot), [undefined], 'the Video page films no shot');
+  } finally { stop(); }
+  // Google answers in the request itself, and a model of this computer costs nothing.
+  assert.deepEqual(without.filter((id) => !/^(veo-|gemini-omni|local-)/.test(id)), []);
+  assert.ok(named.length > 30, String(named.length));
 });

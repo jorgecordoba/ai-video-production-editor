@@ -24,11 +24,13 @@ const renderFatalError = (error: unknown) => {
     overlay.style.zIndex = '9999';
     overlay.style.whiteSpace = 'pre-wrap';
     overlay.style.overflow = 'auto';
-    document.body.innerHTML = '';
+    // Hidden, not removed: React still draws there, and its error would take the place of this one (#165).
+    for (const other of Array.from(document.body.children)) (other as HTMLElement).style.display = 'none';
     document.body.appendChild(overlay);
-  }
+  } else if (overlay.dataset.why === 'NoBackend') return; // the first one says what to do; the rest comes from it
 
   // The local server refused the page, or is not there: its words say what to do.
+  if (error instanceof Error) overlay.dataset.why = error.name;
   overlay.textContent = error instanceof Error && error.name === 'NoBackend' ? message : `Renderer error:\n${message}\n\n${stack}`.trim();
 };
 

@@ -227,9 +227,9 @@ const uploadAll = async (opts: Magi2Options, upload: (media: Magi2Media, name: s
 };
 
 /** Submit once; if the request itself fails in transit it is not resent (it may already be billed). */
-const submitOnce = <T,>(f: typeof fetch, url: string, init: RequestInit, host: Magi2Host, duration: number, scope: number | undefined, idOf: (answer: T) => string | undefined): Promise<T> => {
+const submitOnce = <T,>(f: typeof fetch, url: string, init: RequestInit, host: Magi2Host, duration: number, scope: number | undefined, shot: number | undefined, idOf: (answer: T) => string | undefined): Promise<T> => {
   const label = `MAGI-2 (${hostName(host)})`;
-  return submitPaid({ provider: 'magi2', kind: 'video', model: MAGI2_MODEL_ID, label, duration, scope }, async (sent) => {
+  return submitPaid({ provider: 'magi2', kind: 'video', model: MAGI2_MODEL_ID, label, duration, scope, shot }, async (sent) => {
     const response = await f(url, { ...init, headers: { ...init.headers as Record<string, string>, ...sent } });
     if (!response.ok) throw httpError(`${label} (${response.status}): ${await readError(response)}`, response.status);
     return await response.json() as T;
@@ -252,7 +252,7 @@ export const runMagi2 = async (prompt: string, opts: Magi2Options = {}, deps: De
   const pollMs = deps.pollMs ?? 4000;
   const timeoutMs = deps.timeoutMs ?? 30 * 60 * 1000;
   const host = resolveMagi2Host(opts.host);
-  const scope = providerJobs.scope();
+  const [scope, shot] = [providerJobs.scope(), providerJobs.shot()]; // before the uploads
   const mode = magi2Mode(opts);
   const duration = clampMagi2Duration(opts.duration);
   const status = (message: string) => deps.onStatus?.(message);
@@ -264,7 +264,7 @@ export const runMagi2 = async (prompt: string, opts: Magi2Options = {}, deps: De
     status('MAGI-2 (Sand AI): uploading references…');
     const uploaded = await uploadAll(opts, (media, name) => uploadSandAi(media, name, key, f));
     status(`MAGI-2 (Sand AI): submitting (${describeMagi2Cost(duration)})…`);
-    const created = await submitOnce<{ id?: string }>(f, SANDAI_TASKS, { method: 'POST', headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' }, body: JSON.stringify(buildSandAiBody(prompt, opts, uploaded)) }, 'sandai', duration, scope, (answer) => answer.id);
+    const created = await submitOnce<{ id?: string }>(f, SANDAI_TASKS, { method: 'POST', headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' }, body: JSON.stringify(buildSandAiBody(prompt, opts, uploaded)) }, 'sandai', duration, scope, shot, (answer) => answer.id);
     if (!created.id) throw new Error('Sand AI returned no task id.');
     const url = await waitForMagi2Job({ host, id: created.id, key, duration, f, sleep, pollMs, timeoutMs, status, scope });
     return { url, host, taskId: created.id, duration, mode };
@@ -276,7 +276,7 @@ export const runMagi2 = async (prompt: string, opts: Magi2Options = {}, deps: De
   const uploaded = await uploadAll(opts, (media, name) => uploadWaveSpeed(media, name, key, f));
   const request = buildWaveSpeedRequest(prompt, opts, uploaded);
   status(`MAGI-2 (WaveSpeed): submitting (${describeMagi2Cost(duration)})…`);
-  const created = await submitOnce<{ data?: { id?: string } }>(f, `${WAVESPEED_BASE}/${request.path}`, { method: 'POST', headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' }, body: JSON.stringify(request.body) }, 'wavespeed', duration, scope, (answer) => answer.data?.id);
+  const created = await submitOnce<{ data?: { id?: string } }>(f, `${WAVESPEED_BASE}/${request.path}`, { method: 'POST', headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' }, body: JSON.stringify(request.body) }, 'wavespeed', duration, scope, shot, (answer) => answer.data?.id);
   const id = created.data?.id;
   if (!id) throw new Error('WaveSpeed returned no prediction id.');
   const url = await waitForMagi2Job({ host: 'wavespeed', id, key, duration, f, sleep, pollMs, timeoutMs, status, scope });

@@ -232,6 +232,7 @@ export const askToPayFor: AskBeforePaid = (name, args, meta, { details, price = 
     agent: meta?.client || 'An agent',
     caller: meta?.caller,
     action: describeAgentTool(name),
+    project: app.now().projectName || projectStore.now().storyBible.title || undefined,
     details: (details?.length ? details : firstLines(argumentLines(args))).map(short),
     price,
     scope: String(getProjectSession()),

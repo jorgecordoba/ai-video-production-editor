@@ -40,7 +40,8 @@ What an old project holds of those parts is not shown, but every save keeps it.
 - The API keys stay in the server. The page never gets them back, and requests to the providers go out from your computer.
 - Several tabs can be open. A tab cannot save over what another one saved: it says so.
 - When the server is started again, a page that was open continues by itself and saves what was waiting. When it cannot, it says so, and keeps
-  your changes on the screen.
+  your changes on the screen. With `--no-open` or in Docker, open the new address that the server prints: the page that was open goes on too.
+- An agent of the chat asks before it replaces a file that it did not make.
 - "Saved" is shown only when the project is on the disk. The page asks before it closes with changes that are not saved.
 
 ### Timeline, export and DaVinci Resolve
@@ -53,6 +54,8 @@ What an old project holds of those parts is not shown, but every save keeps it.
 ### Money
 - **The app asks before an agent spends money.** When Claude Code, Codex or another agent uses a paid tool, a dialog shows what it wants
   to make and its price, if known: "Allow and pay" or "Do not pay". You can allow that agent for 30 minutes.
+- **What was paid is saved within seconds,** and nothing is paid with no project open to keep the result.
+- **The review before filming shows the price** also for models that bill by the second. With Auto in Film All the model is picked per shot, so there is no price before.
 - **A paid request without an answer is never sent again by itself.** It is listed as "A paid request needs a check": look at your
   provider's page, and then clear it.
 - **Prices** are read from the providers' pages at every start. The date is shown when you point at a price.
@@ -105,7 +108,7 @@ What an old project holds of those parts is not shown, but every save keeps it.
 - **Runway in Filming**, with a toolbar panel for the project defaults: aspect, resolution,
   keyframes or references, audio and draft.
 - **Seedance drafts:** film a 480p draft, then "Upscale to 1080p" turns it into a new 1080p take
-  (Runway allows this for 7 days). A draft that was already upscaled, even in an earlier session,
+  (Runway allows this for 14 days). A draft that was already upscaled, even in an earlier session,
   is not offered again.
 - Seedance Omni, MiniMax H3 and PixVerse now receive the shot's labelled concept references.
 - **Video model picker grouped by provider.** Models are grouped by the provider that actually
@@ -261,7 +264,7 @@ What an old project holds of those parts is not shown, but every save keeps it.
 - Status checks that fail for a temporary reason are retried. Errors that cannot recover stop
   the wait.
 - **No paying twice:**
-  - a shot whose take has not been collected yet cannot be filmed again;
+  - a shot whose take has not been collected yet is not filmed again without a question, whatever the provider;
   - "Re-Film" cannot start a second render of a shot that is being filmed;
   - a Seedance draft cannot be enhanced twice;
   - you are warned before deleting a shot that holds a paid task.
@@ -409,7 +412,7 @@ What an old project holds of those parts is not shown, but every save keeps it.
 
 ### Other
 - The app is in English everywhere, and numbers show a decimal point (fields still accept a comma).
-- Settings → About shows the version, the credit to the original project and the licence.
+- About (in the menu of the profile, top right, or Ctrl+Shift+I) shows the version, the credit to the original project and the licence.
 
 ## Behaviour changes
 - The editor is not usable until a project is open: the page reopens the last one or asks for one.
@@ -428,6 +431,10 @@ What an old project holds of those parts is not shown, but every save keeps it.
 - Tried automatically in Chromium on Linux. Windows, macOS and other browsers have had little or no testing. The Docker image is only tried in CI.
 - Most provider requests are checked against the forms the providers publish, not with paid runs. Try a cheap one first.
 - **Collect** for videos of the Video page is only in that page; the takes of Filming are collected in Filming.
+- Veo and Gemini Omni through the Gemini API have no Collect: if the page closes while one is made, the app says that a paid request needs a check, and the shot can be filmed again.
+- Use one server at a time with a project: two of them, or two computers, save over each other without a word ([#55](https://github.com/jorgecordoba/ai-video-production-editor/issues/55)).
+- A save with hundreds of megabytes of new media that is interrupted leaves some files twice in the project folder. The project is right.
+- A Library item cannot be deleted, only archived with its shot ([#173](https://github.com/jorgecordoba/ai-video-production-editor/issues/173)).
 - Agents are off in Docker. Antigravity has not been tested with a real `agy`.
 - Replicate models that are not official may fail ([#88](https://github.com/jorgecordoba/ai-video-production-editor/issues/88)).
 - The rough cut "for Premiere" is not a file Premiere reads ([#146](https://github.com/jorgecordoba/ai-video-production-editor/issues/146)). Use the files of Export.

@@ -2,11 +2,11 @@
 
 This guide explains the main studio UI components and the recommended path from a blank script idea to generated shots, edit assembly, and final render.
 
-Screenshots were captured from the local Pro-mode studio. Keep factual UI screenshots unedited so labels, model names, and states stay trustworthy. Use image-generation edits for genre boards, reference stills, concept art, and documentation cover art, not for screenshots that explain exact controls.
+Screenshots were taken from the app in Pro mode with `npm run capture:screenshots`. Keep factual UI screenshots unedited so labels, model names, and states stay trustworthy. Use image-generation edits for genre boards, reference stills, concept art, and documentation cover art, not for screenshots that explain exact controls.
 
 ## Component Map
 
-![Production Hub](assets/ui-guide/01-production-hub.png)
+![Production Hub](assets/screenshots/studio-script.png)
 
 ### Global Header
 
@@ -14,7 +14,7 @@ The header is the persistent control strip at the top of the studio.
 
 | Area | What it does |
 | --- | --- |
-| App identity | Shows the current product and keeps the user oriented in the desktop studio. |
+| App identity | Shows the current product and keeps the user oriented in the studio. |
 | Undo / Redo | Reverts or reapplies supported timeline and project actions. Disabled states are normal before edits exist. |
 | Mode selector | Switches between Simple, Standard, and Pro. Simple hides advanced workspaces; Pro exposes the full production pipeline. |
 | Project menu | Opens or links a local project folder. Use this before a serious project so assets and project JSON stay organized. |
@@ -26,7 +26,7 @@ The Studio Agent card summarizes the current app state so automation and support
 
 ### Workspace Switcher
 
-![Create Workspace Navigation](assets/ui-guide/02-create-workspace-navigation.png)
+![Create Workspace Navigation](assets/screenshots/studio-library.png)
 
 The switcher is split into workflow groups and workspace tabs.
 
@@ -63,7 +63,7 @@ Recommended phase order:
 
 ### Image Generation Workspace
 
-![Image Generation Workspace](assets/ui-guide/03-image-generation-workspace.png)
+![Image Generation Workspace](assets/screenshots/studio-image-gen.png)
 
 Image Gen creates stills and references before filming. The workspace is organized around tabs:
 
@@ -110,7 +110,7 @@ Use image-generation edits for creative derivatives such as "make this concept n
 
 ### Video Generation Workspace
 
-![Video Generation Workspace Model Routing](assets/ui-guide/04-video-generation-happy-horse.png)
+![Video Generation Workspace Model Routing](assets/screenshots/studio-video-gen.png)
 
 Video Gen converts prompts and optional frames into motion clips. The readiness panel is the most important component: it tells you what is missing before the generate button can run.
 
@@ -202,7 +202,6 @@ Minimum keys by workflow:
 | Flux, Kling, LTX, upscalers, Replicate-hosted models | Replicate |
 | Grok image/video | xAI |
 | Voiceover | ElevenLabs |
-| Music | Replicate (Lyria) |
 
 ### 2. Write Or Import The Script
 
@@ -290,7 +289,7 @@ In Export:
 ## Contributor Notes For Future Docs Screenshots
 
 1. Use Playwright or another deterministic browser capture tool for UI screenshots.
-2. Store documentation screenshots under `docs/assets/ui-guide/`.
+2. Take them again with `npm run capture:screenshots`; they go to `docs/assets/screenshots/`.
 3. Avoid screenshots that show real API key prefixes, local usernames beyond test accounts, client names, or private media.
 4. Keep screenshots factual. Do not AI-edit controls, model names, prices, warning states, or labels.
 5. Use image generation for supporting visual assets only: cover art, genre boards, neutral mock project media, and before/after creative examples.

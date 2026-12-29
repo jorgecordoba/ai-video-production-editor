@@ -3650,3 +3650,35 @@ The Release Reviewer used the application by itself (mock mode, no real agents, 
   - Smaller: a note of an export could stop any process of the user; a server that cannot stop ends by itself after a time limit.
 - **QA (Personal - QA, its own scripts, mock mode):** #156 to #159, #161 and #162 work. Found, and fixed: in a new project of the mock mode, a frame that was just made could not be filmed ("This file is not one of an open project"; older than this round), and stopping the server during an export left its temporary folder. After a `kill -9` FFmpeg goes on until the next start, which stops it: nothing is left running that could do it before.
 - **Tests:** 1775 unit tests, the six E2E runs and both hand-offs. The speed limits are passed or missed by 1 or 2 ms depending on how busy the computer is; measured in turns with `9df5aad`, both versions take the same.
+
+## 2026-12-29: release review, round 2 (#165 to #172)
+
+The Release Reviewer tried the application again, now making a whole film from an empty project: fine for a local test, not for a beta until these were fixed. The small rest is in #173.
+
+- **The browser opened again showed "removeChild" instead of what to do (#165).** The page that has no session hides what is behind instead of removing it, keeps its first message, and says how to get a new address where the server runs.
+- **Paid work without a place for its result (#166).** With no project open, or a read-only one, a paid request was sent and its result could not be kept. `submitPaid` refuses it before it is written down (`nowhereToKeep`). The window that asks for a project keeps the keyboard, shortcuts included.
+- **What was paid waited up to a minute for its save (#167).** It is saved about 3 seconds later, also images whose task ended and is on no list any more.
+- **An agent of the chat replaced files without a question (#168).** The app asks about a file that the agent did not make in that conversation, or that changed after it did. A no is kept, and after three it asks no more.
+- **A yes was used in another project (#169).** The question ends without paying when another project was opened meanwhile.
+- **Usage & Costs (#170).** The licence of 10 dollars that the app charged for itself is off, also in saved projects. No roles in that window: it is the user's own. Its text, and the review's, can be read in the light theme (lowest contrast measured again).
+- **No price before filming with models that bill by the second (#171).** The review and Film All show the provider's list price; Auto in Film All still has none, because each shot picks its model when it is filmed.
+- **README, notes, workflow (#172).** New screenshots from the built app in mock mode (`npm run capture:screenshots`), the videos named as those of the original project, no `.env.local`, 14 days for Seedance drafts, and a version with "-" is always a pre-release.
+- **Found while testing:** the server printed its address before it listened to the signals, so a terminal closed at that moment left it without cleaning up; `costRates.ts` and the state read each other when they started (`effectiveCostRates.ts` is apart now).
+- **From the reviews (all fixed):**
+  - *Security (Claude) and Security (Alt):* writes asked for all at once got round the limit of refusals, and a no; a project of somebody else could bring a rate of 0.0001 to the question about money; line breaks and long paths in a name changed what the question said; a yes after Stop still wrote; a new file could take the place of one that came meanwhile.
+  - *Neon:* the fast save left out Replicate and fal, whose results are only in the page once their task ends (HIGH); the shortcuts still worked behind the window that asks for a project; a read-only project that was left could still pay.
+
+### Second report of round 2 (#174, #175)
+
+- **A shot could be paid twice after a reload (#174, HIGH).** Only Runway takes were kept on their shot; those of the other providers were in the list of the Video page. `providerJobs.forShot` tells `submitPaid` which shot a request films, the task carries it (`RunwayPendingTask.shot`, also in the record of paid work), and `taskListOf` keeps it on that shot. A test goes through every model that Filming offers.
+- **#175:** a project folder that was moved is not made again by a save; the session cookie has the port of its server; voices work in the mock mode; the question about money names the project; a read-only project refuses an agent before the user is asked; a full disk during an export is said in words.
+- **Known limits, in the notes:** two servers on one project (#55), files left twice by an interrupted large save, no Collect for Google videos.
+- **QA (Personal - QA, its own scripts, mock mode) of #165 to #172:** all work, but #168 could not be tried in the mock mode, where agents are off (the tests with the fake agent cover it). It found the question to the user in a read-only project, fixed.
+- **From the reviews of #174 and #175 (all fixed):**
+  - *Security (Alt), HIGH:* the task left its shot when the provider ended, before the take was on it, so a reload during a continuity pass could lose a paid take, and an Undo brought a finished task back. `providerJobs.holds` and `letGo` keep it listed until `filmShot.ts` delivers, as with Runway, and it leaves the whole undo history.
+  - *Neon:* the second form of a request to Replicate lost its shot.
+  - *Both security reviews:* quotes in the name of a project could pass for words of the app in the question about money; exports and cloud pulls still made a moved folder again; the provider of a task in a project of somebody else was shown as it came.
+  - *Second look (three LOW or MEDIUM):* a take not saved yet keeps its task in the journal, so it can be asked for again; a second form to Replicate is not sent when another project was opened; the task of a shot that was gone before the provider took it leaves the list of the Video page.
+- **QA (Personal - QA, its own scripts, mock mode) of #174 and #175:** the takes come back on their shot after a reload, are paid once and survive Undo. It found that a project folder renamed while a write was on its way was made again; now it is looked at again right before a folder is made (`makeFolderOf`). A test of the storyboard PDF read the file while it was written: it waits for its end.
+- **Second QA run:** the renamed folder is refused each time; two servers in one browser keep their sessions; after A, B and A again the take of A is said to be running, then can be collected on its shot. The mock ElevenLabs preview had a text shorter than the page takes, so a voice could not be made: fixed.
+- **Tests:** 1788 unit tests, the six E2E groups and both hand-offs. Changing phase is 5 to 15 ms over its limit on this computer, and the same with `c18c00c` measured in turns.

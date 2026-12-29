@@ -90,12 +90,12 @@ const readMachgenTask = async (taskId: string): Promise<MachgenTaskStatus> => {
  * answer throws TaskStillRunningError with the task id (review 4, #15). `follow` says where the task
  * is listed meanwhile, and gives what is made of its end.
  */
-export const runMachgenTask = async <T,>(input: Record<string, unknown>, label: string, kind: 'image' | 'video', follow: (taskId: string, wait: () => Promise<MachgenTaskStatus>) => Promise<T>, scope = providerJobs.scope()): Promise<T> => {
+export const runMachgenTask = async <T,>(input: Record<string, unknown>, label: string, kind: 'image' | 'video', follow: (taskId: string, wait: () => Promise<MachgenTaskStatus>) => Promise<T>, scope = providerJobs.scope(), shot = providerJobs.shot()): Promise<T> => {
   assertProviderOn('machgen'); // Settings → Models
   const task = startTask({ label: `MachGen · ${label}`, kind, provider: 'machgen', estimatedMs: kind === 'video' ? 90 * 1000 : 15 * 1000, message: 'Queued…' });
   try {
     const headers = { ...authHeaders(), 'Content-Type': 'application/json' };
-    const taskId = await submitPaid({ provider: 'machgen', kind, model: typeof input.model === 'string' ? input.model : undefined, label: `MachGen · ${label}`, scope }, async (sent) => {
+    const taskId = await submitPaid({ provider: 'machgen', kind, model: typeof input.model === 'string' ? input.model : undefined, label: `MachGen · ${label}`, scope, shot }, async (sent) => {
       const submit = await fetch(`${BASE_URL}/api/v0/generate`, { method: 'POST', headers: { ...headers, ...sent }, body: JSON.stringify(input) });
       if (!submit.ok) throw httpError(`MachGen (${submit.status}): ${await readError(submit)}`, submit.status);
       const answer = (await submit.json()) as { task_id?: string };
@@ -159,6 +159,7 @@ export type MachgenVideoOptions = {
 
 export const generateVideoWithMachgen = async (model: MachgenVideoModelId, prompt: string, opts: MachgenVideoOptions = {}): Promise<MediaItem> => {
   const spec = MACHGEN_VIDEO_MODELS[model];
+  const [scope, shot] = [providerJobs.scope(), providerJobs.shot()]; // before the uploads
   const uploads: { startUrls?: string[]; referenceUrls?: string[] } = {};
   if (opts.startImage) {
     uploads.startUrls = [await uploadToMachgen(opts.startImage, 'start.png')];
@@ -175,7 +176,6 @@ export const generateVideoWithMachgen = async (model: MachgenVideoModelId, promp
   // one the app stops waiting for can be collected later from the Video tasks list (review 4, #15).
   const label = `${model} ${input.task_type}`;
   let announcedId: string | null = null;
-  const scope = providerJobs.scope();
   let state: MachgenTaskStatus;
   let url: string;
   try {
@@ -183,7 +183,7 @@ export const generateVideoWithMachgen = async (model: MachgenVideoModelId, promp
       announcedId = taskId;
       providerJobs.emit({ scope, type: 'started', task: { taskId, provider: 'machgen', model, kind: 'video', label: `MachGen · ${label}`, duration, startedAt: new Date().toISOString() } });
       return wait();
-    });
+    }, scope, shot);
     try {
       url = await downloadAsset(state, 'video');
     } catch (downloadError) {

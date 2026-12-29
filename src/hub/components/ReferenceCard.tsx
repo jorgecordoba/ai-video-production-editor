@@ -182,7 +182,7 @@ export const ReferenceCard: React.FC<{
                                 {onOpenSheet && <button type="button" className="app-menu-item" onClick={(e) => { closeMenu(e); onOpenSheet(reference.id); }}>Open sheet</button>}
                             </div>
                             <div className="app-menu__section app-menu__section--list">
-                                <button type="button" className="app-menu-item app-menu-item--danger" onClick={(e) => { closeMenu(e); if (window.confirm(`Remove "${reference.name || 'this reference'}"? This cannot be undone.`)) onRemove(reference.id); }}>Remove reference</button>
+                                <button type="button" className="app-menu-item app-menu-item--danger" onClick={(e) => { closeMenu(e); if (window.confirm(`Remove "${reference.name || 'this reference'}"? The shots that use it keep their pictures. Undo brings it back.`)) onRemove(reference.id); }}>Remove reference</button>
                             </div>
                         </div>
                     </details>

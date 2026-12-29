@@ -33,6 +33,7 @@ const ProjectGate: React.FC<Props> = ({ mode, recentProjects, busyLabel, error, 
   const [name, setName] = useState(defaultName || '');
   const [parent, setParent] = useState<string | null>(null);
   const nameRef = useRef<HTMLInputElement>(null);
+  const boxRef = useRef<HTMLDivElement>(null);
   const busy = Boolean(busyLabel);
   const folderName = projectFolderName(name);
   const target = parent && folderName ? joinProjectFolder(parent, folderName) : null;
@@ -41,18 +42,32 @@ const ProjectGate: React.FC<Props> = ({ mode, recentProjects, busyLabel, error, 
     if (mode !== 'start') nameRef.current?.focus();
   }, [mode]);
 
+  // The page behind stays out of reach of the keyboard: without a project, nothing done there could be kept (#166).
   useEffect(() => {
-    if (!onCancel) return undefined;
-    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape' && !busy) onCancel(); };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onCancel, busy]);
+    const box = boxRef.current;
+    if (!box) return undefined;
+    const holds = (target: Element | null) => Boolean(target && (box.contains(target) || target.closest('[data-testid="backend-question"]')));
+    const enter = () => { (box.querySelector<HTMLElement>('button:not(:disabled), input:not(:disabled)') ?? box).focus(); };
+    const keep = (event: FocusEvent) => { if (!holds(event.target as Element)) enter(); };
+    if (!holds(document.activeElement)) enter();
+    // With the focus nowhere (after the last Tab), a key would go to the page.
+    const onKey = (event: KeyboardEvent) => { if (!holds(event.target as Element)) { event.stopImmediatePropagation(); if (event.key !== 'Tab') enter(); } };
+    document.addEventListener('focusin', keep);
+    window.addEventListener('keydown', onKey, true);
+    return () => { document.removeEventListener('focusin', keep); window.removeEventListener('keydown', onKey, true); };
+  }, [mode, busy]);
+
+  /** The shortcuts of the page listen on the window: none of them acts behind this one. */
+  const onKeyDown = (event: React.KeyboardEvent) => {
+    event.stopPropagation();
+    if (event.key === 'Escape' && !busy) onCancel?.();
+  };
 
   const title = mode === 'saveAs' ? 'Save project as' : mode === 'new' ? 'New project' : 'Open or create a project';
   const createLabel = mode === 'saveAs' ? 'Save here' : 'Create project';
 
   return (
-    <div className="fixed inset-0 bg-black/85 backdrop-blur-sm flex items-center justify-center z-[300] p-4" role="dialog" aria-modal="true" aria-label={title} data-testid="project-gate">
+    <div ref={boxRef} tabIndex={-1} onKeyDown={onKeyDown} className="fixed inset-0 bg-black/85 backdrop-blur-sm flex items-center justify-center z-[300] p-4 outline-none" role="dialog" aria-modal="true" aria-label={title} data-testid="project-gate">
       <div className="app-modal w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden">
         <header className="flex justify-between items-start p-6 app-modal-header">
           <div>

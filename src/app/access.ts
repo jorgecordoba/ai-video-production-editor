@@ -17,14 +17,6 @@ export const getActiveProfile = derived(() => {
 
 export const getIsDirector = derived(() => getActiveProfile()?.role === 'director');
 
-export const getActiveRole = derived(() => getActiveProfile()?.role || 'artist');
-
-export const getCanViewPricing = derived(() => {
-    const { costSettings } = app.get();
-    const activeRole = getActiveRole();
-    return costSettings.visibility?.[activeRole] ?? true;
-});
-
 export const getCanOpenDesignSystem = derived(() => app.get().uiMode === 'pro');
 
 export const getShowLiveConversationTool = derived(() => offered.liveVoice && app.get().uiMode !== 'beginner');

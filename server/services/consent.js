@@ -148,4 +148,4 @@ const createFileConsent = ({ isOpened, ask, isDeep = false }) => {
   return Object.assign(consent, { allows, /** The next time it is asked about again. */ forget: (real) => { files.delete(real); folders.delete(real); } });
 };
 
-module.exports = { createProgramConsent, createNetworkGate, createFileConsent };
+module.exports = { oneByOne, showable, escaped, createProgramConsent, createNetworkGate, createFileConsent };
