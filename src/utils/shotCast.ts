@@ -179,7 +179,7 @@ export const isOffCastCharacter = (name: string | undefined, references: NamedRe
 export const withoutOffCastCharacters = <T extends { name?: string }>(items: T[] | undefined, references: NamedReference[], cast: string[]): T[] =>
   (items || []).filter((item) => !isOffCastCharacter(item.name, references, cast));
 
-/** Purposes the app writes on Context References it makes itself for a character (Concept match, Gemini context memory, which may add "Multimodal similarity N%."). */
+/** Purposes the app writes on Context References it makes itself for a character (Concept match, Gemini context memory, to which earlier versions added "Multimodal similarity N%."). */
 const AUTO_IDENTITY_PURPOSES = ['match character identity/wardrobe.', 'identity, wardrobe, and recurring facial features.'];
 
 /**

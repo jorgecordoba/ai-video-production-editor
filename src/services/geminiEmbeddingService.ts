@@ -958,7 +958,7 @@ export const suggestGeminiContextForShot = async (
   const suggestions: ShotContextReference[] = selected.map((entry) => ({
     id: `gemini-context-${options.shot.shot}-${entry.candidate.sourceKind}-${entry.candidate.id}`,
     name: entry.candidate.name,
-    purpose: `${entry.candidate.purpose} Multimodal similarity ${entry.score}%.`,
+    purpose: entry.candidate.purpose,
     tag: entry.candidate.tag,
     imageUrl: entry.candidate.imageUrl,
     sourceKind: entry.candidate.sourceKind,
@@ -1095,7 +1095,7 @@ export const suggestGeminiFilmingContextForShot = async (
     imageSuggestions: imageSelected.map((entry) => ({
       id: `gemini-filming-image-${options.shot.shot}-${entry.candidate.sourceKind}-${entry.candidate.id}`,
       name: entry.candidate.name,
-      purpose: `${entry.candidate.purpose} Multimodal similarity ${entry.score}%.`,
+      purpose: entry.candidate.purpose,
       tag: entry.candidate.tag,
       imageUrl: entry.candidate.imageUrl,
       sourceKind: entry.candidate.sourceKind,
@@ -1107,7 +1107,7 @@ export const suggestGeminiFilmingContextForShot = async (
       .map((entry) => ({
         id: `gemini-filming-video-${options.shot.shot}-${entry.candidate.sourceKind}-${entry.candidate.id}`,
         name: entry.candidate.name,
-        purpose: `${entry.candidate.purpose} Multimodal similarity ${entry.score}%.`,
+        purpose: entry.candidate.purpose,
         videoUrl: entry.candidate.videoUrl!,
         sourceKind: entry.candidate.sourceKind,
         similarityScore: entry.score,

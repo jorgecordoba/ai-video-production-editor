@@ -3748,3 +3748,12 @@ Eight things the user saw while trying the app.
 - **From Personal - UX Designer, all applied:** the preview has the background and edge of the cards (it was black, also for a sound on the light theme); fields and buttons of one height, with a field that can be seen on the light panel; the name next to its facts.
 - *Neon and Security (Claude):* no findings. *QA:* one field, tags go to the right item, margins at four widths in both themes. They looked before the designer's changes, which are only styles.
 - **Tests:** `theme.mjs` selects another item and back, and measures the margin.
+
+## 2026-12-29: the score of context memory stays out of the prompts (#193)
+
+First of the 22 bugs of the full interface review by Personal - UX Designer (#193-#214; the user gives a yes to each one).
+
+- Context memory wrote "Multimodal similarity 89%." into the `purpose` of each reference it suggested. The purpose goes into the prompt, so paid image models read it, often twice and at the start, and it was saved with the shot.
+- Now the score is only in `similarityScore`. `withoutSavedScores` (`src/utils/contextSuggestions.ts`) takes the text out of the shots of a project when it is loaded: the purposes of its references, the two prompts that continuity passes save and the text that "Reuse this prompt" copies. The rest of the text stays. Takes already made keep the record of what was really sent.
+- **Tests:** the review before an image in `mock.mjs` has no score, with an old saved reference too (it failed on the old code); a unit test for the cleaning.
+- **From the reviews (all fixed):** *Neon (MEDIUM):* "Reuse this prompt" of an old take brought the text back. *Security (Claude) (MEDIUM):* a long run of spaces in a project made the cleaning slow. *Security (Alt) (LOW):* an empty entry. *Neon (LOW):* the test did not look for the text that stays.

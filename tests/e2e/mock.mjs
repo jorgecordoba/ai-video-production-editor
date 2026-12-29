@@ -91,6 +91,7 @@ const checks = {
     // A take that cannot be read any more: a save asks what to do with it.
     const project = readProject(folder);
     project.projectHub.shotPrompts[0].pendingVideoVersions = [{ url: 'https://gone.example.com/take.mp4' }];
+    project.projectHub.shotPrompts[0].contextReferences = [{ id: 'old', name: 'Pier', purpose: 'Wet wood. Multimodal similarity 80%.', tag: 'other' }];
     writeFileSync(join(folder, 'project.json'), JSON.stringify(project));
     const session = await start();
     const { page } = session;
@@ -108,6 +109,11 @@ const checks = {
       await toStoryboard();
       await regenerate.click();
       await review.waitFor();
+      // What context memory picks is there, and its score is in no text, a saved one included (#193).
+      const dialog = page.getByRole('dialog', { name: /Review before generating/ });
+      assert.match(await dialog.innerText(), /suggested by Gemini context memory/);
+      assert.match(await page.getByTestId('filming-review.prompt').inputValue(), /Pier - Wet wood\./);
+      assert.doesNotMatch(`${await dialog.innerText()} ${await page.getByTestId('filming-review.prompt').inputValue()}`, /similarity/i);
       await page.keyboard.press('Control+Shift+2');
       await review.waitFor({ state: 'detached' });
 
