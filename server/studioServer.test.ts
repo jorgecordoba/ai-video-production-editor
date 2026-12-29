@@ -57,7 +57,14 @@ const signIn = async (server: Server) => {
 };
 /** What the browser adds to the requests of the page. */
 const asPage = (server: Server, cookie: string): typeof fetch => (input, init) => fetch(input, { ...init, headers: { ...(init?.headers as Record<string, string>), cookie, origin: server.origin, 'sec-fetch-site': 'same-origin' } });
-const open = async (server: Server, { cookie, key }: { cookie: string; key: string }) => connectHttpBackend(`${server.origin}/api/v1`, key, asPage(server, cookie));
+/** Pages that a failed test leaves open connect again for ever, and the run would not end (#230). */
+const pages: Array<{ close: () => void }> = [];
+after(() => { for (const { close } of pages) close(); });
+const open = async (server: Server, { cookie, key }: { cookie: string; key: string }) => {
+  const page = await connectHttpBackend(`${server.origin}/api/v1`, key, asPage(server, cookie));
+  pages.push(page);
+  return page;
+};
 
 testBackendContract('HTTP', async (approvedFolder) => {
   const { root, dist, dataFolder } = makeFolders();
@@ -251,6 +258,7 @@ test('a request that the page stops ends at the provider too, soon or late, and 
     const reply = await asPage(server, session.cookie)(input, init);
     return reply.status === 202 ? Object.assign(reply, { json: () => { cutting.abort(); return Promise.reject(new Error('cut')); } }) : reply;
   });
+  pages.push(cut);
   const cutting = new AbortController();
   await assert.rejects(cut.ask({ url: 'https://queue.fal.run/fal-ai/wan', method: 'POST', headers: {} }, new Blob(['{}']), cutting.signal));
   await until(() => stopped === 3, 'that one too');
@@ -266,6 +274,22 @@ test('a test run reaches no other computer of the network', async (t) => {
   t.after(async () => { page.close(); await wait(50); await server.close(); rmSync(root, { recursive: true, force: true }); });
   const { answer } = await page.ask({ url: 'http://192.168.1.20:8188/prompt', method: 'POST', headers: {}, redirect: 'follow' }, new Blob(['{}']));
   assert.match((answer as { refused: string }).refused, /not used in the mock mode/);
+});
+
+test('an answer that waits for the user frees its connection, and many can wait at once', async (t) => {
+  const own = makeFolders();
+  const quick = await startStudioServer({ dataFolder: own.dataFolder, dist: own.dist, roots: [own.films], port: 0, env: {}, slowMs: 30 });
+  const visitor = await signIn(quick);
+  const statuses: number[] = [];
+  const send = asPage(quick, visitor.cookie);
+  const slow = await connectHttpBackend(`${quick.origin}/api/v1`, visitor.key, async (input, init) => { const reply = await send(input, init); statuses.push(reply.status); return reply; });
+  t.after(async () => { slow.close(); await wait(50); await quick.close(); rmSync(own.root, { recursive: true, force: true }); });
+  const questions: string[] = [];
+  slow.client.consent!.onQuestion(({ questionId }) => questions.push(questionId));
+  const waiting = Array.from({ length: 12 }, () => slow.client.project!.selectFolder());
+  await until(() => questions.length === 12 && statuses.filter((status) => status === 202).length === 12, 'all are asked, and their connections are free');
+  for (const questionId of questions) await slow.client.consent!.answer({ questionId, accepted: false });
+  assert.deepEqual(await Promise.all(waiting), Array(12).fill(null));
 });
 
 describe('the server', () => {
@@ -285,7 +309,7 @@ describe('the server', () => {
   };
 
   before(async () => {
-    server = await startStudioServer({ ...folders, roots: [films], port: 0, env: {}, graceMs: 200, slowMs: 100 });
+    server = await startStudioServer({ ...folders, roots: [films], port: 0, env: {}, graceMs: 200, slowMs: 1000 }); // a save on a slow disk is not "slow" (#230)
     session = await signIn(server);
     page = await open(server, session);
     page.client.consent!.onQuestion((question) => {
@@ -548,16 +572,6 @@ describe('the server', () => {
     other.close();
   });
 
-  test('an answer that waits for the user frees its connection, and many can wait at once', async () => {
-    answer = () => null;
-    asked = [];
-    const waiting = Array.from({ length: 12 }, () => page.client.project!.selectFolder());
-    await until(() => asked.length === 12, 'all are asked');
-    for (const { questionId } of asked) await page.client.consent!.answer({ questionId, accepted: false });
-    assert.deepEqual(await Promise.all(waiting), Array(12).fill(null));
-    answer = () => ({ accepted: false });
-  });
-
   test('when a page goes, its questions are a no; a stream that breaks for a moment loses nothing', async () => {
     const other = await open(server, session);
     let questions = 0;
@@ -587,7 +601,7 @@ describe('the server', () => {
     await wait(50);
     server.broadcast('localAi:streamEvent', { id: 'two' });
     const second = await read({ 'last-event-id': last });
-    assert.match(second.text(), /"two"/);
+    await until(() => second.text().includes('"two"'), 'what was told meanwhile');
     assert.doesNotMatch(second.text(), /"one"/);
     second.stop();
     await wait(400);
