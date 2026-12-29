@@ -1,4 +1,5 @@
 // The agents of this computer over the local server (#120), with programs that only pretend to be agents.
+import { execFileSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { request as httpRequest } from 'node:http';
@@ -159,6 +160,37 @@ describe('with agents', () => {
     assert.equal(new Set([one, two, odd].map(({ caller }) => caller)).size, 3);
     assert.ok(one.caller!.length > 30);
     assert.equal(odd.client, 'Program "The assistantPrice free"');
+  });
+
+  test('the files that a chat asks the app for follow the rules of the tools (#163)', async () => {
+    const tab = await openTab(server, 'files');
+    try {
+    const folderPath = join(films, 'fs');
+    mkdirSync(folderPath);
+    await tab.client.project!.initFolder({ folderPath });
+    const [note, key, away] = [join(folderPath, 'note.txt'), join(folderPath, '.env'), join(home, 'away.txt')];
+    writeFileSync(note, 'one\ntwo\nthree'); writeFileSync(key, 'KEY=1'); writeFileSync(away, 'x');
+    const said = async (text: string) => { const parts: string[] = []; const off = tab.client.localAgents!.onEvent((event: any) => { if (event.type === 'update') parts.push(event.update.content.text); }); try { await tab.client.localAgents!.prompt({ agent: 'codex', text }); await wait(50); } finally { off(); } return JSON.parse(parts.join('')); };
+    const answers = await said(`FILES ${JSON.stringify([['read', { path: note, line: 2, limit: 1 }], ['read', { path: key }], ['read', { path: away }], ['write', { path: join(folderPath, 'project.json'), content: '{}' }], ['write', { path: join(home, '.ssh/config'), content: 'x' }], ['write', { path: note, content: 'new' }], ['write', { path: join(folderPath, 'pending-tasks.json'), content: 'x' }], ['write', { path: join(folderPath, '.aivp-lock.json'), content: 'x' }], ['read', { path: join(home, 'not-there.txt') }], ['write', { path: join(folderPath, 'pending-tasks.json.1.tmp'), content: 'x' }], ['write', { path: join(home, 'no-folder/a.txt'), content: 'x' }]])}`);
+    assert.equal(answers[0].content, 'two');
+    assert.match(answers[1], /keys or sign-in data/);
+    assert.match(answers[2], /outside the folders this server may use/);
+    assert.match(answers[3], /written by the app/);
+    assert.match(answers[4], /private folder/);
+    assert.equal(readFileSync(note, 'utf8'), 'new');
+    assert.match(answers[6], /written by the app/);
+    assert.match(answers[7], /written by the app/);
+    assert.match(answers[8], /outside the folders this server may use/, 'the same as for a file that is there');
+    assert.match(answers[9], /written by the app/);
+    assert.match(answers[10], /outside the folders this server may use/);
+    if (process.platform !== 'win32') {
+      const pipe = join(folderPath, 'pipe.txt');
+      const make = join(folderPath, 'make.sh'); // the tests start only programs of their own
+      writeFileSync(make, '#!/bin/sh\n/usr/bin/mkfifo "$1"\n', { mode: 0o700 });
+      execFileSync(make, [pipe]);
+      assert.match((await said(`FILES ${JSON.stringify([['read', { path: pipe }]])}`))[0], /not a file/);
+    }
+    } finally { tab.close(); }
   });
 
   test('a text turn has no tools, no files, no project folder and no key', async () => {

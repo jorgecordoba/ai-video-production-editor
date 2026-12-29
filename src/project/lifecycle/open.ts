@@ -349,13 +349,18 @@ export const saveBeforeLeaving = async (opts?: { throwOnError?: boolean }) => {
 
 export const mayLeaveReadOnly = () => !changedSinceSave() || window.confirm('This project is read-only: what you changed or generated in it is not saved. Lose it?');
 
+/**
+ * False when the open project is on the disk as it is here: a save would only make another tab that has it open unable to
+ * save its changes, and write one of an older format again (#161). Takes that wait to be copied are tried once more: their
+ * addresses expire.
+ */
+export const needsSaveBeforeLeaving = () => Boolean(app.now().pendingTakeCount) || resaveWantedRef.current || saveRunnerRef.current.isBusy() || changedSinceSave();
+
 export const leaveCurrentProject = async (): Promise<boolean> => {
     if (!confirmLeavingRunningWork()) return false;
     if (!getProjectPath()) return true;
     if (app.now().readOnlyVersion !== null) return mayLeaveReadOnly();
-    // Nothing to write: a save would only make another tab that has this project open unable to save its changes.
-    // Takes that wait to be copied are tried once more: their addresses expire.
-    if (!app.now().pendingTakeCount && !resaveWantedRef.current && !saveRunnerRef.current.isBusy() && !changedSinceSave()) return true;
+    if (!needsSaveBeforeLeaving()) return true;
     // The project being left: if another one is opened meanwhile (an agent), this leave is over.
     const folder = getProjectPath();
     let session = getProjectSession();

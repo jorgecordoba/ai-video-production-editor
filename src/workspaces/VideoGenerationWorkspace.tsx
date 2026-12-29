@@ -35,6 +35,12 @@ import { ASPECT_RATIOS, AUTO_CANDIDATES, MODEL_ASPECT_RATIOS, MODEL_OPTIONS, VID
 /** Auto's fallbacks here, in order; without a start frame the text-to-video model comes first. */
 const autoVideoFallbacksHere = (hasStartFrame: boolean): VideoModelId[] =>
   hasStartFrame ? ['seedance-25-i2v-fal', 'seedance-25-t2v-fal'] : ['seedance-25-t2v-fal', 'seedance-25-i2v-fal'];
+/** Without a choice of the user: the first of the usual models that can run here, so that the page does not offer one without a key (#159). */
+const startVideoModel = (): VideoModelId => {
+  const env = liveModelEnv();
+  if (resolveVideoModelHost('veo-fast', env).available) return 'veo-fast';
+  try { return autoVideoModelPool(AUTO_CANDIDATES, env, autoVideoFallbacksHere(false)).fallback; } catch { return 'veo-fast'; }
+};
 
 import { getProductionFormat, type ProductionFormatId } from '../data/productionFormats';
 import { adaptPromptForModel } from '../services/promptStyle';
@@ -289,7 +295,7 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
     [currentProjectName, currentProjectPath],
   );
   const storedUiPrefs = useMemo(() => readVideoWorkspaceUiPrefs(uiPrefsScope), [uiPrefsScope]);
-  const [modelId, setModelId] = useState<VideoModelId>(() => storedUiPrefs.modelId || 'veo-fast');
+  const [modelId, setModelId] = useState<VideoModelId>(() => storedUiPrefs.modelId || startVideoModel());
   const [prompt, setPrompt] = useState('');
   // Burst Frame (Phil Langer): prompt is sent verbatim, 5 s, audio off.
   const [burstMode, setBurstMode] = useState(false);
@@ -371,6 +377,13 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
   });
 
   const modelOption = useMemo(() => MODEL_OPTIONS.find((option) => option.id === modelId), [modelId]);
+  /** Why the chosen model cannot run here (no key, turned off), or null. */
+  const findEngineProblem = (): string | null => {
+    const env = runHostEnv(modelId);
+    if (modelId !== 'auto') { const host = resolveVideoModelHost(modelId, env); return host.available ? null : host.reason || 'it has no provider here'; }
+    try { autoVideoModelPool(AUTO_CANDIDATES, env, autoVideoFallbacksHere(true)); return null; } catch (error) { return error instanceof Error ? error.message : String(error); }
+  };
+  const engineProblem = findEngineProblem();
   const modelSpec = videoModelSpec(modelId);
   const settingsGroup = modelSpec?.settings;
   const isOmniFlash = settingsGroup === 'gemini-omni';
@@ -564,8 +577,8 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
 
     items.push({
       label: 'API',
-      detail: runwayApiReadiness(modelId)?.detail ?? (readyForGeneration ? 'Keys connected' : 'Connect API keys'),
-      state: runwayApiReadiness(modelId)?.state ?? (readyForGeneration ? 'ready' : 'needed'),
+      detail: runwayApiReadiness(modelId)?.detail ?? engineProblem ?? (readyForGeneration ? 'Keys connected' : 'Connect API keys'),
+      state: runwayApiReadiness(modelId)?.state ?? (readyForGeneration && !engineProblem ? 'ready' : 'needed'),
     });
 
     if (generationCostEstimate) {
@@ -585,6 +598,7 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
 
     return items;
   }, [
+    engineProblem,
     generationCostEstimate,
     hasAudioTrack,
     hasEndFrame,
@@ -721,22 +735,10 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
       return;
     }
     // Same check as the Video Engine picker: stop before anything is sent when the model cannot run.
-    {
-      const modelEnv = runHostEnv(modelId);
-      if (modelId === 'auto') {
-        try {
-          autoVideoModelPool(AUTO_CANDIDATES, modelEnv, autoVideoFallbacksHere(true));
-        } catch (error) {
-          setStatus(error instanceof Error ? error.message : String(error));
-          return;
-        }
-      } else {
-        const host = resolveVideoModelHost(modelId, modelEnv);
-        if (!host.available) {
-          setStatus(`${MODEL_OPTIONS.find((option) => option.id === modelId)?.label || modelId} cannot run: ${host.reason}. Nothing was sent.`);
-          return;
-        }
-      }
+    const problem = findEngineProblem();
+    if (problem) {
+      setStatus(modelId === 'auto' ? problem : `${MODEL_OPTIONS.find((option) => option.id === modelId)?.label || modelId} cannot run: ${problem}. Nothing was sent.`);
+      return;
     }
     // An audio track attached for another model would be ignored: refused before paying, like reference audio (#70).
     if (isOmniFlash && hasAudioTrack) {

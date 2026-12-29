@@ -12,14 +12,14 @@ import { filePathToUrl, serveFolder } from '../utils/fileUrl.ts';
 
 type Listener = (value: any) => void;
 export type HttpConnection = { client: StudioBackendClient; keys: KeyState; ask: AskRelay; comeBack: () => Promise<boolean>; close: () => void };
-const isBytes = (value: unknown): value is Uint8Array | ArrayBuffer => value instanceof Uint8Array || value instanceof ArrayBuffer;
+const isBytes = (value: unknown): value is Uint8Array | ArrayBuffer | Blob => value instanceof Uint8Array || value instanceof ArrayBuffer || value instanceof Blob;
 const wait = (ms: number) => new Promise<void>((resolve) => { setTimeout(resolve, ms); });
 
 /** The bytes as parts of their own: `data`, and `asset-n` for the files of a save. */
 const formOf = (payload: any) => {
   const form = new FormData();
   const { data, assets, ...rest } = payload;
-  const parts: Array<[string, Uint8Array | ArrayBuffer]> = [];
+  const parts: Array<[string, Uint8Array | ArrayBuffer | Blob]> = [];
   if (isBytes(data)) parts.push(['data', data]);
   form.set('request', JSON.stringify({
     ...rest,

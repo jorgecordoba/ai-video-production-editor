@@ -3,7 +3,8 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { assertBinaryTarget, readOwnFile, readProjectFile, writeProjectJsonAtomic, projectFilePath, projectBackupFilePath, PRE_V3_BACKUP_NAME, SUPPORTED_PROJECT_VERSION, assertMayReplaceProject, assertFolderNotNewer, assertOwnName, inTurn, prepareProjectSave, openProjectFile, repairProjectFile } = require('./project-file');
+const { assertBinaryTarget, readOwnFile, readProjectFile, writeProjectJsonAtomic, projectFilePath, projectBackupFilePath, PRE_V3_BACKUP_NAME, SUPPORTED_PROJECT_VERSION, assertMayReplaceProject, assertFolderNotNewer, assertOwnName, inTurn, prepareProjectSave, openProjectFile, repairProjectFile, writeWhole } = require('./project-file');
+const { messageOfError } = require('./disk-errors');
 
 const tempFolder = () => fs.mkdtempSync(path.join(os.tmpdir(), 'avpe-project-file-'));
 const readJson = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -303,4 +304,20 @@ test('a save waits until its bytes are on the disk, and a copy cut short never r
   await writeProjectJsonAtomic(folder, { version: 3, name: 'three' }, watched);
   assert.deepEqual(done, ['write project.json.tmp to the disk', 'to project.backup.json', 'write project.json.tmp to the disk', 'to project.json']);
   assert.deepEqual([nameIn(projectFilePath(folder)), nameIn(projectBackupFilePath(folder))], ['three', 'two']);
+});
+
+test('a disk that gets full leaves no file cut short, and says it in words (#158)', async (t) => {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'whole-'));
+  t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+  const target = path.join(folder, 'take.mp4');
+  const noSpace = { ...fs.promises, writeFile: async (file, data, options) => { await fs.promises.writeFile(file, data.subarray(0, 2), options); throw Object.assign(new Error('ENOSPC: no space left on device, write'), { code: 'ENOSPC', syscall: 'write' }); } };
+  const failure = await writeWhole(target, Buffer.from('whole'), noSpace).then(() => null, (error) => error);
+  assert.match(messageOfError(failure), /^The disk is full/);
+  assert.deepEqual(fs.readdirSync(folder), []);
+  await writeWhole(target, Buffer.from('whole'));
+  await assert.rejects(writeWhole(target, Buffer.from('other'), noSpace));
+  assert.equal(fs.readFileSync(target, 'utf8'), 'whole');
+  assert.deepEqual(fs.readdirSync(folder), ['take.mp4']);
+  assert.match(messageOfError(Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES', syscall: 'open', path: '/films/a.png' })), /permissions of the folder\. \(\/films\/a\.png\)/);
+  assert.equal(messageOfError(new Error('Something else')), 'Something else');
 });

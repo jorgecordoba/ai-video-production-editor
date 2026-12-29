@@ -2,10 +2,12 @@
  * The film as one MP4 (#108): the clips of the timeline, up to the end of the last one, with the sound of all of them.
  * Every cut falls on a whole picture of the film, so that no black one is left between two clips that touch.
  */
+const { messageOfError } = require('./disk-errors');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { spawn } = require('child_process');
+const { execFile, spawn } = require('child_process');
+const { randomUUID } = require('crypto');
 const { ffmpegBinaryPath, inspectVideoStream, resolveExportSourcePath, resolveSourcePath, needsLibvpxAlphaDecode, buildColorMetadataOptions, getFileGuard } = require('./ffmpeg-handler');
 const { onlyFile } = require('./media-facts');
 const { untilRendererResets } = require('./renderer-lifecycle');
@@ -154,8 +156,9 @@ const filmCommand = (plan, { width, height, rate }) => {
     return { inputs: inputs.flat(), graph: graph.join(';\n'), video: `film${pictures.length}`, seconds, frames };
 };
 
-const runFfmpeg = (args, { seconds, onProgress, signal }) => new Promise((resolve, reject) => {
+const runFfmpeg = (args, { seconds, onProgress, signal, onStart }) => new Promise((resolve, reject) => {
     const child = spawn(ffmpegBinaryPath, args, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+    if (child.pid) onStart?.(child.pid);
     let said = '';
     let line = '';
     const stop = () => child.kill('SIGKILL');
@@ -182,7 +185,7 @@ const runFfmpeg = (args, { seconds, onProgress, signal }) => new Promise((resolv
  * `settings`: filename, width, height, fps and quality (high, standard or small). It goes to the project's exports folder, under a
  * name nobody has, and only once it is whole.
  */
-const exportFilm = async (folderPath, project, settings = {}, { onProgress, signal, sender } = {}) => {
+const exportFilm = async (folderPath, project, settings = {}, { onProgress, signal, sender, notes } = {}) => {
     if (!folderPath) throw new Error('Save the project first: the film goes to its exports folder.');
     const guard = getFileGuard();
     const rate = exactRate(settings.fps);
@@ -204,8 +207,12 @@ const exportFilm = async (folderPath, project, settings = {}, { onProgress, sign
     await guard.allowInside?.(folderPath, folder, sender);
     await fs.promises.mkdir(folder, { recursive: true });
     const work = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'avpe-film-'));
+    works.add(work);
     const partial = path.join(folder, `.film-${process.pid}-${Date.now()}.partial.mp4`);
+    const note = notes && path.join(notes, `${randomUUID()}.json`);
+    const leaveNote = (more) => { if (note) fs.writeFileSync(note, JSON.stringify({ server: process.pid, partial, work, ...more }), { mode: 0o600 }); };
     try {
+        leaveNote();
         if (signal?.aborted) throw new Error(CANCELLED);
         // In a file: the filters of a long film do not fit in a command.
         const script = path.join(work, 'filters.txt');
@@ -218,23 +225,62 @@ const exportFilm = async (folderPath, project, settings = {}, { onProgress, sign
             '-r', rate.text, '-c:v', 'libx264', '-preset', quality.preset, '-crf', String(quality.crf), '-pix_fmt', 'yuv420p',
             ...buildColorMetadataOptions(plan.pictures.find((entry) => entry.info)?.info).flatMap((option) => option.split(' ')),
             '-c:a', 'aac', '-b:a', quality.audio, '-movflags', '+faststart', partial,
-        ], { seconds, onProgress, signal });
+        ], { seconds, onProgress, signal, onStart: (encoder) => { try { leaveNote({ encoder }); } catch (error) { console.warn('[export] no note of the encoder', error); } } });
         const outputPath = freePath(folder, fileStem(settings.filename));
         await fs.promises.rename(partial, outputPath);
         onProgress?.(100);
         return { outputPath, seconds, frames };
     } finally {
         partials.delete(partial);
+        works.delete(work);
+        if (note) await fs.promises.rm(note, { force: true });
         await fs.promises.rm(partial, { force: true });
         await fs.promises.rm(work, { recursive: true, force: true });
     }
 };
 
+/**
+ * A note of each export in the data folder, so that the next start can clean what a crash or a power cut left (#160):
+ * FFmpeg goes on without the server that started it.
+ */
+const isRunning = (pid) => { try { process.kill(pid, 0); return true; } catch (error) { return error.code === 'EPERM'; } };
+/** The command of a process, to be sure that it is still ours: the number may be of another one by now. */
+const commandOf = (pid) => new Promise((resolve) => {
+    if (process.platform === 'linux') { fs.readFile(`/proc/${pid}/cmdline`, 'utf8', (error, text) => resolve(error ? '' : text)); return; } // a container has no `ps`
+    const [program, args] = process.platform === 'win32'
+        ? ['powershell', ['-NoProfile', '-Command', `(Get-CimInstance Win32_Process -Filter "ProcessId=${pid}").CommandLine`]]
+        : ['ps', ['-ww', '-o', 'command=', '-p', String(pid)]];
+    execFile(program, args, { timeout: 10_000, windowsHide: true }, (error, stdout) => resolve(error ? '' : String(stdout)));
+});
+const cleanLeftExports = async (notes) => {
+    for (const name of await fs.promises.readdir(notes).catch(() => [])) {
+        const note = path.join(notes, name);
+        try {
+            const { server, encoder, partial, work } = JSON.parse(await fs.promises.readFile(note, 'utf8')) ?? {};
+            // Only what an export makes is stopped or deleted, whatever a note says.
+            const isOurs = path.isAbsolute(String(partial)) && /^\.film-\d+-\d+\.partial\.mp4$/.test(path.basename(String(partial)));
+            if (Number.isInteger(server) && server > 0 && server !== process.pid && isRunning(server) && (await commandOf(server)).includes('server')) continue; // another one, at work
+            if (isOurs && Number.isInteger(encoder) && encoder > 0 && (await commandOf(encoder)).includes(path.basename(partial))) {
+                try { process.kill(encoder, 'SIGKILL'); } catch (error) { if (error.code !== 'ESRCH') throw error; } // it ended by itself
+                await new Promise((resolve) => { setTimeout(resolve, 200); });
+            }
+            if (isOurs) await fs.promises.rm(partial, { force: true });
+            if (path.dirname(String(work)) === os.tmpdir() && /^avpe-film-[A-Za-z0-9]{6}$/.test(path.basename(work))) await fs.promises.rm(work, { recursive: true, force: true });
+        } catch (error) { if (!(error instanceof SyntaxError)) { console.warn('[export] what an export left could not be cleaned', error); continue; } }
+        await fs.promises.rm(note, { force: true });
+    }
+};
+
 /** Files that are not whole yet: gone too when the app closes meanwhile. */
 const partials = new Set();
+/** Their temporary folders. */
+const works = new Set();
 
 /** The exports that are running, by the id the page gives them. */
-const registerFilmExportIpc = (ipcMain) => {
+const registerFilmExportIpc = (ipcMain, { dataFolder } = {}) => {
+    const notes = dataFolder ? path.join(dataFolder, 'exports') : null;
+    if (notes) fs.mkdirSync(notes, { recursive: true, mode: 0o700 });
+    const cleaned = notes ? cleanLeftExports(notes) : Promise.resolve();
     const running = new Map();
     ipcMain.handle('project:exportFilm', async (event, { folderPath, project, settings, jobId } = {}) => {
         const id = String(jobId || '');
@@ -242,15 +288,17 @@ const registerFilmExportIpc = (ipcMain) => {
         const controller = new AbortController();
         running.set(id, controller);
         try {
+            await cleaned;
             // Nobody could stop it after the page is loaded again.
             const made = await untilRendererResets(event.sender, () => controller.abort(), () => exportFilm(folderPath, project, settings, {
+                notes,
                 signal: controller.signal,
                 sender: event.sender,
                 onProgress: (percent) => { if (!event.sender.isDestroyed()) event.sender.send('export:progress', { jobId: id, percent }); },
             }));
             return { ok: true, ...made };
         } catch (error) {
-            return { ok: false, cancelled: controller.signal.aborted, error: error instanceof Error ? error.message : String(error) };
+            return { ok: false, cancelled: controller.signal.aborted, error: messageOfError(error) };
         } finally {
             running.delete(id);
         }
@@ -263,9 +311,10 @@ const registerFilmExportIpc = (ipcMain) => {
     return {
         stopAll: () => {
             for (const controller of running.values()) controller.abort();
+            for (const work of works) try { fs.rmSync(work, { recursive: true, force: true }); } catch { /* the next start deletes it */ }
             for (const partial of partials) try { fs.rmSync(partial, { force: true }); } catch { /* in use: it stays, with its name */ }
         },
     };
 };
 
-module.exports = { exportFilm, registerFilmExportIpc, exactRate, frameWindow, fileStem };
+module.exports = { cleanLeftExports, exportFilm, registerFilmExportIpc, exactRate, frameWindow, fileStem };

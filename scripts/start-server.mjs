@@ -23,6 +23,8 @@ export const needsBuild = (root) => {
 
 const start = () => {
   const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+  const [major, minor] = process.versions.node.split('.').map(Number);
+  if (major < 22 || (major === 22 && minor < 18)) { console.error(`This app needs Node.js 22.18 or newer, and this is ${process.versions.node}. Get it from https://nodejs.org`); process.exit(1); }
   if (!existsSync(join(root, 'node_modules/vite'))) { console.error('First: npm install'); process.exit(1); }
   if (needsBuild(root)) {
     console.log('Building the app. The next start is faster.');

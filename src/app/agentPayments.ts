@@ -1,10 +1,14 @@
 import { getStudioAgentCapability } from '../services/studioAutomationService';
 import { askToPay } from '../services/paidConsent.ts';
-import { describeAgentTool, PROJECT_AGENT_TOOL_DECLARATIONS } from '../services/projectAgentTools';
+import { describeAgentTool, findReference, outfitsToRender, PROJECT_AGENT_TOOL_DECLARATIONS } from '../services/projectAgentTools';
 import { filmingBatchSummary } from '../utils/filmingReview';
 import { filmingLine, shotFilmingBlocker } from '../hub/filmBatch.ts';
-import { getModelsTool, getStoryboardOptionsTool } from '../hub/automation.ts';
-import { projectImagePrice } from '../hub/referenceModels.ts';
+import { findEnvironmentTargets, getModelsTool, getStoryboardOptionsTool } from '../hub/automation.ts';
+import { resolveAngleModel } from '../hub/angles.ts';
+import { chosenCreatureModels } from '../hub/characterSheets.ts';
+import { ANGLE_MODEL_OPTIONS, OUTFIT_MODEL_OPTIONS, outfitModelForImageModel, REFERENCE_MODEL_LABELS } from '../hub/models.ts';
+import { resolveOutfitModel } from '../hub/outfits.ts';
+import { getAgentConceptFallbackModel, isReferenceModelBaseImageOnly, projectImagePrice } from '../hub/referenceModels.ts';
 import { hub } from '../hub/state.ts';
 import { getProjectSession, projectStore } from '../project/session.ts';
 import { askWithQuote, checkedArgs } from '../mcp/paidGuard.ts';
@@ -32,6 +36,7 @@ export const FREE_TOOLS: ReadonlySet<string> = new Set([
 
 export const isPaidTool = (name: string, args: Record<string, unknown> = {}) => !FREE_TOOLS.has(name) && !(name === 'project_generate' && args.task === 'apply_director_treatment');
 
+const CREATURE_STEPS = ['claySheet', 'face', 'materials', 'combine'];
 const MOST_LINES = 12;
 const MOST_LETTERS = 300;
 const short = (text: string) => (text.length > MOST_LETTERS ? `${text.slice(0, MOST_LETTERS)}…` : text);
@@ -77,19 +82,89 @@ const stepsLeft = (taskId: string, except?: string) => (app.now().studioAgentTas
     .filter(({ status, capabilityId }) => status !== 'completed' && capabilityId !== except)
     .map(({ title, input }) => `- ${[title, ...argumentLines(input ?? {})].join(', ')}`);
 
+const text = (value: unknown) => (typeof value === 'string' && value.trim() ? value : undefined);
+const labelOf = (id: string) => getModelsTool().image.options.find((option) => option.id === id)?.label
+    ?? [...OUTFIT_MODEL_OPTIONS, ...ANGLE_MODEL_OPTIONS].find((option) => option.id === id)?.label ?? REFERENCE_MODEL_LABELS[id as never] ?? id;
+/** A name of the project inside a question: short, and in quotes, so that it cannot pass for a line of the app. */
+const quoted = (name: string) => { const flat = name.replace(/[\s"“”]+/g, ' ').trim(); return `“${flat.length > 40 ? `${flat.slice(0, 40)}…` : flat}”`; };
+/** Before the question: a model that does not exist would put words of the agent in it. */
+const assertModelIsKnown = (name: string, args: Record<string, unknown>) => {
+    const asked = text(args.model);
+    if (!asked) return;
+    const { image, video } = getModelsTool();
+    const known = isFilming(name, args) ? video.options.map(({ id }) => id)
+        : ['same', 'project', ...image.options.map(({ id }) => id), ...Object.keys(REFERENCE_MODEL_LABELS), ...[...OUTFIT_MODEL_OPTIONS, ...ANGLE_MODEL_OPTIONS].map(({ id }) => id as string)];
+    if (!known.includes(asked)) throw new Error(`${name}: there is no model "${asked.slice(0, 60)}". Nothing was paid. See project_list_models.`);
+};
+const CANNOT_RUN = 'a model that cannot run now';
+type ImageWork = { what: string; model: string; /** Unknown when the work itself decides how many. */ count?: number };
+/**
+ * The images of a tool that draws no shots, each with the model that really makes it: outfits, angles, sheets and
+ * creatures have their own, not the one of the concepts (#156). Undefined for any other tool.
+ */
+const imagesToMake = (name: string, args: Record<string, unknown>): ImageWork[] | undefined => {
+    const { references } = projectStore.now();
+    const { referenceImageModel, sheetImageModel } = hub.now();
+    const named = (type?: string) => findReference(references, { id: text(args.referenceId), name: text(args.referenceName), type });
+    if (name === 'project_generate_outfits' || name === 'project_plan_outfits') {
+        const chosen = name === 'project_generate_outfits' ? text(args.model) : undefined;
+        const model = chosen === 'same' ? outfitModelForImageModel(referenceImageModel) : chosen ?? resolveOutfitModel();
+        if (name === 'project_plan_outfits') return [{ what: `Up to ${Math.max(1, Math.min((args.count as number | undefined) ?? 4, 8))} outfits`, model }];
+        const outfits = outfitsToRender(named('character'), args);
+        return [{ what: `${outfits.length} outfit${outfits.length === 1 ? '' : 's'}${outfits.length ? `: ${outfits.map((outfit) => quoted(outfit.name)).join(', ')}` : ''}`, model, count: outfits.length }];
+    }
+    if (name === 'project_generate_reference_angle') return [{ what: '1 angle', model: resolveAngleModel(), count: 1 }];
+    if (name === 'studioAgentGenerateEnvironmentAngles' || args.task === 'environment_angles') {
+        let places: string[] = [];
+        try { places = findEnvironmentTargets(text(args.environmentName)).map((place) => quoted(place.name)); } catch { /* the tool says why */ }
+        return [{ what: `Several views of ${places.length} location${places.length === 1 ? '' : 's'}${places.length ? `: ${places.join(', ')}` : ''}`, model: resolveAngleModel() }];
+    }
+    if (name === 'project_generate_character_sheet') {
+        const chosen = text(args.model) ?? sheetImageModel;
+        return [{ what: '1 character sheet', model: chosen === 'project' ? referenceImageModel : chosen, count: 1 }];
+    }
+    if (name === 'project_creature_workshop') {
+        const models = chosenCreatureModels();
+        const steps = Array.isArray(args.steps) && args.steps.length ? args.steps as string[] : CREATURE_STEPS;
+        const materials = (Array.isArray(args.materials) ? args.materials : named('character')?.creature?.materials ?? []).length;
+        return steps.flatMap((step): ImageWork[] => {
+            if (step === 'materials') return materials ? [{ what: `${materials} material${materials === 1 ? '' : 's'}`, model: models.photo, count: materials }] : [];
+            const what = new Map([['clay', 'Clay bust'], ['claySheet', 'Clay turnaround'], ['face', 'Face'], ['combine', 'Combined picture']]).get(step);
+            return what ? [{ what, model: step === 'face' ? models.photo : step === 'combine' ? models.combine : models.clay ?? CANNOT_RUN, count: 1 }] : [];
+        });
+    }
+    if (name === 'studioAgentGenerateProjectConcepts' || args.task === 'concepts') {
+        const model = isReferenceModelBaseImageOnly(referenceImageModel) ? getAgentConceptFallbackModel() : referenceImageModel;
+        const left = references.slice(0, args.limit as number | undefined).filter((reference) => !reference.imageUrl);
+        return [references.length ? { what: `${left.length} concept image${left.length === 1 ? '' : 's'}`, model, count: left.length } : { what: 'A concept image for each character, place and object of the script', model }];
+    }
+    if (name === 'project_generate_reference_image') return [{ what: '1 reference image', model: text(args.model) ?? referenceImageModel, count: 1 }];
+    return undefined;
+};
+const imagesQuote = (args: Record<string, unknown>, images: ImageWork[]): PaidQuote => {
+    const aspect = getModelsTool().aspectRatio?.current ?? '16:9';
+    const each = images.map(({ model }) => projectImagePrice(model, aspect as never, 0)?.usd);
+    const isCounted = images.length > 0 && images.every(({ count }, index) => count !== undefined && typeof each[index] === 'number');
+    const total = images.reduce((sum, { count = 0 }, index) => sum + count * (each[index] ?? 0), 0);
+    return {
+        // The model first: a long name of the project cannot push it out of the question.
+        details: [...images.map(({ what, model }) => `Model: ${labelOf(model)}. ${what}`), ...firstLines(argumentLines(args).filter((line) => !line.startsWith('model: ')))],
+        price: isCounted ? `from US$ ${total.toFixed(2)} (reference images can add to it)` : images.length === 1 && each[0] ? `from US$ ${each[0].toFixed(3)} for each image` : null,
+    };
+};
+
 /** The shots, the model and the price, for the tools that say which ones they are. */
 const projectQuote = (name: string, args: Record<string, unknown>): PaidQuote => {
     if (isFilming(name, args)) {
         const summary = filmingBatchSummary(shotsToFilm(args).map((shot) => filmingLine(shot, args.model as string | undefined)), 0);
         return { details: [summary.headline, ...firstLines(summary.lines), ...(hub.now().useFilmingContinuityAutoRefine ? ['Continuity auto-refine is on: it can film each shot again, and each take is paid.'] : [])], price: summary.cost };
     }
-    const label = (id: string) => getModelsTool().image.options.find((option) => option.id === id)?.label ?? id;
     if (isDrawing(name, args)) {
         const { id, aspect, isRefined } = imageSettings(args);
         const shots = shotsToDraw(args);
         const each = projectImagePrice(id, aspect as never, 0)?.usd;
         return {
-            details: [`${shots.length} frame${shots.length === 1 ? '' : 's'}${shots.length ? `: shot ${firstLines(shots.map(({ shot }) => String(shot))).join(', ')}` : ''}`, `Model: ${label(id)}`],
+            details: [`${shots.length} frame${shots.length === 1 ? '' : 's'}${shots.length ? `: shot ${firstLines(shots.map(({ shot }) => String(shot))).join(', ')}` : ''}`, `Model: ${labelOf(id)}`],
             price: each ? `from US$ ${(each * shots.length).toFixed(2)} (US$ ${each.toFixed(3)} each; reference images can add to it)${isRefined ? '. Continuity auto-refine is on: up to 3 times that' : ''}` : null,
         };
     }
@@ -105,7 +180,8 @@ const projectQuote = (name: string, args: Record<string, unknown>): PaidQuote =>
         const task = findIncompleteStudioAgentTask();
         return { details: task ? [`The run "${short(task.title)}" goes on:`, ...stepsLeft(task.id)] : ['No run waits.'] };
     }
-    return { details: [...firstLines(argumentLines(args)), ...(!args.model && /image|angle|sheet|outfit|creature|concept|Generate/.test(`${name} ${args.task ?? ''}`) ? [`Image model in the app: ${label(getModelsTool().image.current)}`] : [])] };
+    const images = imagesToMake(name, args);
+    return images ? imagesQuote(args, images) : { details: firstLines(argumentLines(args)) };
 };
 
 /**
@@ -118,11 +194,22 @@ const approvedShots = (name: string, args: Record<string, unknown>) => {
     if (isFilming(name, args)) {
         const line = (shot: ShotPrompt | undefined, model?: string) => (shot ? JSON.stringify(filmingLine(shot, model)) : '');
         const lines = new Map(shotsOf(args, () => true).map((shot) => [shot.shot, line(shot, args.model as string | undefined)]));
-        return (number: number) => isHere() && lines.get(number) === line(projectStore.now().shotPrompts.find((shot) => shot.shot === number));
+        return (number: unknown) => isHere() && lines.get(number as number) === line(projectStore.now().shotPrompts.find((shot) => shot.shot === number));
     }
     if (isDrawing(name, args)) {
         const settings = JSON.stringify(imageSettings(args));
         return () => isHere() && JSON.stringify(imageSettings({})) === settings;
+    }
+    if (name === 'project_generate_outfits') {
+        // The tool sets the model that was asked for, so the one of the app is read each time.
+        const model = imagesToMake(name, args)![0].model;
+        const line = (id: unknown) => JSON.stringify(projectStore.now().references.flatMap((reference) => (reference.outfits ?? []).filter((outfit) => outfit.id === id).map(({ name: title, prompt, description }) => [title, prompt, description])));
+        const lines = new Map(projectStore.now().references.flatMap((reference) => (reference.outfits ?? []).map(({ id }) => [id as unknown, line(id)] as const)));
+        return (id: unknown) => isHere() && resolveOutfitModel() === model && lines.get(id) === line(id);
+    }
+    if (name === 'project_creature_workshop') {
+        const models = JSON.stringify(chosenCreatureModels());
+        return () => isHere() && JSON.stringify(chosenCreatureModels()) === models;
     }
     return undefined;
 };
@@ -155,6 +242,7 @@ export const askBeforePaidTool = async (name: string, given: Record<string, unkn
     if (!isPaidTool(name, given)) return given;
     const args = checkedArgs(name, parametersOf(name), given);
     if (args.limit !== undefined && !(Number.isInteger(args.limit) && (args.limit as number) > 0)) throw new Error(`${name}: "limit" must be a whole number from 1. Nothing was paid.`);
+    assertModelIsKnown(name, args);
     await askWithQuote(() => ({ ...projectQuote(name, args), basis: whatRuns(name, args) }), (quote) => askToPayFor(name, args, meta, quote));
     const isApproved = approvedShots(name, args);
     return isApproved ? { ...args, __isApproved: isApproved } : args;

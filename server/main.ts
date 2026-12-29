@@ -1,6 +1,7 @@
 /** Starts the local server: `node dist-server/main.js [--root FOLDER]… [--port N] [--no-open]`. */
 import { randomBytes } from 'node:crypto';
 import { existsSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdir } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { spawn } from 'node:child_process';
@@ -55,6 +56,7 @@ const main = async () => {
   const listen = process.env.STUDIO_LISTEN || undefined;
   if (listen && !isInContainer()) throw new Error('STUDIO_LISTEN is only for a container, whose port is published on 127.0.0.1.');
   if (process.env.STUDIO_BROWSER_SANDBOX === 'off' && !isInContainer()) throw new Error('STUDIO_BROWSER_SANDBOX=off is only for a container.');
+  await mkdir(dataFolder, { recursive: true, mode: 0o700 }).catch((error) => { throw new Error(`The app cannot keep its settings in ${dataFolder} (${error.code}). Choose another folder with --data.`); });
   const server = await startStudioServer({
     dataFolder,
     hostRoot: process.env.STUDIO_HOST_PROJECTS_ROOT || undefined,
@@ -90,11 +92,23 @@ const main = async () => {
   // In a container nobody can press Enter: `docker compose kill -s USR2 studio`, and then its log.
   if (process.platform !== 'win32') process.on('SIGUSR2', invite);
   let isStopping = false;
-  for (const signal of ['SIGINT', 'SIGTERM'] as const) process.on(signal, () => {
-    if (isStopping) process.exit(1);
+  /** Everything that the server started ends with it (#160). */
+  const stop = (code: number) => {
     isStopping = true;
     forgetPage();
-    void server.close().finally(() => process.exit(0));
+    // Whatever does not end does not keep the server half stopped.
+    setTimeout(() => process.exit(code || 1), code ? 10_000 : 30_000).unref();
+    void server.close().finally(() => process.exit(code));
+  };
+  // SIGHUP: the terminal was closed. It is then also the end of its output: writing to it fails, and must not stop the way out.
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP', ...(process.platform === 'win32' ? ['SIGBREAK' as const] : [])] as const) process.on(signal, () => {
+    if (!isStopping) stop(0);
+    else if (signal !== 'SIGHUP') process.exit(1); // asked twice
+  });
+  for (const output of [process.stdout, process.stderr]) output.on('error', () => undefined);
+  process.on('uncaughtException', (error) => {
+    console.error('The server stops, because of an error it does not know:', error);
+    if (!isStopping) stop(1);
   });
 };
 

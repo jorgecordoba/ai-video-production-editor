@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import { needsBuild } from '../scripts/start-server.mjs';
 
@@ -24,4 +26,15 @@ test('it builds when a build is missing or older than its sources', (t) => {
   assert.equal(needsBuild(root), false);
   rmSync(join(root, 'src/hub/a.ts'));
   assert.equal(needsBuild(root), true, 'a file was removed');
+});
+
+test('the server ends when its terminal is closed (#160)', { skip: process.platform === 'win32' }, async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'studio-hangup-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const server = spawn(process.execPath, ['--no-warnings', '--import', `data:text/javascript,globalThis.__dirname=${JSON.stringify(import.meta.dirname)}`, fileURLToPath(new URL('./main.ts', import.meta.url)), '--no-open', '--no-agents', '--port', '0', '--root', root, '--data', join(root, 'data')], { stdio: ['ignore', 'pipe', 'inherit'], env: { ...process.env, HOME: root } });
+  await new Promise<void>((resolve, reject) => { let text = ''; server.stdout.on('data', (part) => { text += part; if (text.includes('works once')) resolve(); }); server.once('exit', () => reject(new Error(`it did not start: ${text}`))); });
+  server.stdout.destroy(); // nobody reads it any more
+  const ended = new Promise((resolve) => { server.once('exit', (code, signal) => resolve([code, signal])); });
+  server.kill('SIGHUP');
+  assert.deepEqual(await ended, [0, null]);
 });

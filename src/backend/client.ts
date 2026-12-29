@@ -21,7 +21,7 @@ import type { MediaFacts } from '../utils/sequence.ts';
 type Unsubscribe = () => void;
 type Answer = { ok: boolean; error?: string };
 
-export type ProjectAssetFile = { relativePath: string; data: ArrayBuffer | Uint8Array | string; encoding?: 'utf8' };
+export type ProjectAssetFile = { relativePath: string; data: ArrayBuffer | Uint8Array | Blob | string; encoding?: 'utf8' };
 export type LoadedProjectFile = {
   /** Names the project in the addresses of its files, when they are served (`mediaRoot`). */
   projectId?: string;
@@ -62,6 +62,8 @@ export interface ProjectBackend {
   mediaFacts: (payload: { folderPath: string; path: string | null; url: string; kind: string }) => Promise<MediaFacts>;
   probeFolder: (payload: { folderPath: string }) => Promise<{ exists: boolean; folderExists?: boolean; empty?: boolean }>;
   initFolder: (payload: { folderPath: string }) => Promise<{ ok: boolean }>;
+  /** New media only, before the `saveProject` that names them: for a save too large for one request. */
+  saveFiles: (payload: { folderPath: string; assets: ProjectAssetFile[] }) => Promise<{ ok: boolean }>;
   saveProject: (payload: { folderPath: string; project: any; assets?: ProjectAssetFile[] }) => Promise<{ ok: boolean }>;
   loadProject: (payload: { folderPath: string; ask?: boolean }) => Promise<LoadedProjectFile>;
   statProject: (payload: { folderPath: string }) => Promise<{ exists: boolean; mtimeMs?: number; size?: number }>;

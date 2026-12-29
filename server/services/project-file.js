@@ -1,9 +1,11 @@
 // project.json on disk: atomic writes and the backup used when project.json cannot be read.
 const path = require('path');
-const { realpathSync } = require('fs');
+const { randomUUID } = require('crypto');
+const { constants, realpathSync } = require('fs');
 const fsPromises = require('fs/promises');
 const { replaceLink, resolveProjectTarget } = require('./project-paths');
 const { fold, realPathOf } = require('./file-access');
+const { messageOfError } = require('./disk-errors');
 
 const PROJECT_FILE_NAME = 'project.json';
 const PROJECT_FILE_BACKUP_NAME = 'project.backup.json';
@@ -57,6 +59,27 @@ const replaceFile = async (target, temp, data, fs = fsPromises) => {
   const folder = await fsPromises.open(path.dirname(target)).catch(() => null);
   await folder?.sync().catch(() => undefined);
   await folder?.close();
+};
+
+/** A file of the project: a disk that gets full leaves nothing cut short with its name (#158). */
+const writeWhole = (target, data, fs = fsPromises) => replaceFile(target, path.join(path.dirname(target), `.${randomUUID()}.part`), data, fs);
+
+/**
+ * The same in a folder whose links were followed and checked, for a program that could change that folder for a link
+ * meanwhile (#163). Linux writes through the open folder; elsewhere its name is looked at again before the last step.
+ */
+const writeInCheckedFolder = async (real, data) => {
+  const folder = path.dirname(real);
+  const assertSame = async (name) => { if (await fsPromises.realpath(name) !== folder) throw new Error('This folder was changed while the file was written. Try again.'); };
+  if (process.platform !== 'linux') return writeWhole(real, data, { ...fsPromises, rename: async (from, to) => { await assertSame(folder); await fsPromises.rename(from, to); } });
+  const open = await fsPromises.open(folder, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
+  try {
+    await assertSame(`/proc/self/fd/${open.fd}`);
+    await writeWhole(`/proc/self/fd/${open.fd}/${path.basename(real)}`, data);
+  } catch (error) {
+    if (error?.path) { error.path = real; delete error.dest; }
+    throw error;
+  } finally { await open.close(); }
 };
 
 /** By the text of the links, before following any: on Windows following one can contact another computer (#82). */
@@ -181,13 +204,20 @@ const UNREADABLE_NAME = 'project.unreadable.json';
 const PENDING_TASKS_NAME = 'pending-tasks.json';
 const KEPT_NAMES = [PROJECT_FILE_BACKUP_NAME, PROJECT_FILE_TEMP_NAME, PRE_V3_BACKUP_NAME, `${PRE_V3_BACKUP_NAME}.tmp`, UNREADABLE_NAME];
 
+const plainName = (name) => fold(name).toLowerCase().replace(/[. ]*(::?\$.*)?$/, '');
+/** For a program that writes files by itself: project.json, the lists of paid work, the lock and the copies are the app's (#163). */
+const isFileOfApp = (fileName) => {
+  const name = plainName(fileName);
+  return [PROJECT_FILE_NAME, ...KEPT_NAMES].includes(name) || /^(pending|runway)-tasks\.json/.test(name) || /~\d+\.jso$/.test(name) || /^\.(cancel-|tmp-base-|aivp-lock\.json$)/.test(name);
+};
+
 /**
  * The page, and the agents through it, write project.json and the pending tasks by their own name, and never the copies
  * the app keeps. In any folder, as one may be a link back to the project; Windows ignores dots and spaces at the end of
  * a name, and has a short one for each file (PROJEC~1.JSO).
  */
 const assertOwnName = (normalizedPath) => {
-  const name = fold(path.posix.basename(normalizedPath)).toLowerCase().replace(/[. ]*(::?\$.*)?$/, '');
+  const name = plainName(path.posix.basename(normalizedPath));
   const isOwn = name === PROJECT_FILE_NAME || name === PENDING_TASKS_NAME;
   if (KEPT_NAMES.includes(name) || /~\d+\.jso$/.test(name) || (isOwn && normalizedPath !== name)) throw new Error(`${normalizedPath} is a file of the app and is not written or deleted this way.`);
 };
@@ -208,7 +238,7 @@ const keepPreV3Backup = async (rootPath, known, fs = fsPromises) => {
   }
   // Missing, damaged, or no such copy: written aside first, so that a half-written copy never counts as the backup.
   try { await replaceFile(target, `${target}.tmp`, known.raw, fs); } catch (error) {
-    throw new Error(`The copy of the project before the new format (${PRE_V3_BACKUP_NAME}) could not be written, so nothing was saved: ${error instanceof Error ? error.message : String(error)}`);
+    throw new Error(`The copy of the project before the new format (${PRE_V3_BACKUP_NAME}) could not be written, so nothing was saved: ${messageOfError(error)}`);
   }
 };
 
@@ -289,7 +319,7 @@ const repairProjectFile = (folderPath, { project, recovered }) => inTurn(folderP
   return Boolean(recovered.damaged);
 });
 
-module.exports = {
+module.exports = { isFileOfApp, writeInCheckedFolder,
   PROJECT_FILE_NAME,
   PROJECT_FILE_BACKUP_NAME,
   PRE_V3_BACKUP_NAME,
@@ -298,6 +328,7 @@ module.exports = {
   assertMayReplaceProject,
   assertOwnName,
   assertFolderNotNewer,
+  writeWhole,
   prepareProjectSave,
   inTurn,
   writeProjectJsonNow,

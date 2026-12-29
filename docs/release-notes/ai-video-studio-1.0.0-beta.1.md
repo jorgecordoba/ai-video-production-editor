@@ -46,7 +46,7 @@ What an old project holds of those parts is not shown, but every save keeps it.
 ### Timeline, export and DaVinci Resolve
 - **A basic timeline:** three video and three audio tracks. Cut, trim, move, mute, volume and save a frame.
 - **Export:** one MP4, or a folder for DaVinci Resolve with FCPXML 1.10 or OpenTimelineIO and the list of its media. The player shows the same
-  pictures as the exports. Without DaVinci Resolve at hand, the files are checked with other readers.
+  pictures as the exports, for files that the browser can show. Without DaVinci Resolve at hand, the files are checked with other readers.
 - **No more black frames at cuts or at the end.** Clips are placed on whole output frames, and a clip whose file has less picture than its
   length on the timeline holds its last picture.
 
@@ -257,7 +257,7 @@ What an old project holds of those parts is not shown, but every save keeps it.
   - Pending tasks are written to the project folder (`pending-tasks.json`) as soon as the
     provider accepts them, even with autosave off, so they survive a crash. A project that was
     never saved has no folder yet, so this starts with its first save.
-  - Opening a project shows how many takes are pending.
+  - Filming shows how many takes are pending.
 - Status checks that fail for a temporary reason are retried. Errors that cannot recover stop
   the wait.
 - **No paying twice:**
@@ -422,6 +422,9 @@ What an old project holds of those parts is not shown, but every save keeps it.
 - MCP: the tool markers are `[COSTS CREDITS]` and `[DELETES]`. The tools of the pages that are gone are gone too.
 
 ## Known limitations
+- A file added from the browser can have 2 GB at most. A save with more than that in several files is fine.
+- The player shows what the browser can: ProRes and other camera formats stay black there, and the app says so when you import them. The exported film has their picture.
+- Paid work that has not been collected yet is listed in Filming and in Create → Video. Opening the project says nothing about it.
 - Tried automatically in Chromium on Linux. Windows, macOS and other browsers have had little or no testing. The Docker image is only tried in CI.
 - Most provider requests are checked against the forms the providers publish, not with paid runs. Try a cheap one first.
 - **Collect** for videos of the Video page is only in that page; the takes of Filming are collected in Filming.

@@ -5,7 +5,8 @@
 import { chmodSync, readFileSync, writeFileSync } from 'node:fs';
 
 /**
- * Runs in the agent. A prompt with "CALL [[name, args], …]" runs those tools and answers what they said, "WAIT" waits a
+ * Runs in the agent. A prompt with "CALL [[name, args], …]" runs those tools and answers what they said,
+ * "FILES [[read or write, params], …]" asks the editor for those files, "WAIT" waits a
  * minute, "WAIT 500" those ms before anything else, and "STUBBORN" minds nobody who asks it to stop. With a file
  * "slow-start" in the home folder it takes a while to begin.
  */
@@ -21,6 +22,7 @@ const agent = (LOG) => {
   note({ argv, pid: process.pid, cwd: process.cwd(), env: Object.keys(process.env) });
   if (argv[0] === 'mcp') return;
   const say = (message) => process.stdout.write(`${JSON.stringify({ jsonrpc: '2.0', ...message })}\n`);
+  const asked = new Map();
   let studio;
   const callTool = async (id, method, params) => {
     const headers = { 'Content-Type': 'application/json', 'Mcp-Session-Id': studio.session ?? '', ...Object.fromEntries(studio.headers.map(({ name, value }) => [name, value])) };
@@ -46,6 +48,12 @@ const agent = (LOG) => {
         for (const [name, args] of JSON.parse(calls)) said.push((await callTool(said.length + 1, 'tools/call', { name, arguments: args })).result.content[0].text);
         reply = said.join('\n');
       }
+      const [, files] = /FILES (\[\[.*\]\])/.exec(text) ?? [];
+      if (files) {
+        const said = [];
+        for (const [kind, params] of JSON.parse(files)) said.push(await new Promise((resolve) => { const id = `file-${said.length}`; asked.set(id, resolve); say({ id, method: `fs/${kind}_text_file`, params: { sessionId: 'fake-session', ...params } }); }));
+        reply = JSON.stringify(said);
+      }
       if (isStubborn || /WAIT(?! \d)/.test(text)) await pause(60_000);
       say({ method: 'session/update', params: { sessionId: 'fake-session', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: reply } } } });
       return { stopReason: 'end_turn' };
@@ -56,7 +64,8 @@ const agent = (LOG) => {
     const lines = (text + chunk).split('\n');
     text = lines.pop();
     for (const line of lines) {
-      const { id, method, params } = JSON.parse(line);
+      const { id, method, params, result: got, error: refused } = JSON.parse(line);
+      if (!method && asked.has(id)) { asked.get(id)(refused ? refused.message : got); continue; }
       if (method === 'session/cancel') { note({ cancelled: true }); if (isStubborn) continue; process.exit(0); }
       if (id !== undefined && method) Promise.resolve().then(() => answers[method](params)).then((result) => say({ id, result }), (error) => say({ id, error: { code: -1, message: String(error) } }));
     }

@@ -152,13 +152,21 @@ export const handleGenerateCharacterSheet = async (characterId: string) => {
  */
 export const creaturePhotoModel = () => (hasHiggsfieldApiKey() ? 'soul-2-hf' : 'seedream-v55-fal') as ReferenceImageModel;
 
+const clayModel = () => { const { clayImageModel, referenceImageModel } = hub.get(); return creatureClayModel(clayImageModel, referenceImageModel, hasHiggsfieldApiKey()); };
+
+/** The model of each creature step. No clay when its model cannot run: the other steps still can, and are paid. */
+export const chosenCreatureModels = () => {
+    let clay: string | null = null;
+    try { clay = clayModel(); } catch { /* the step says why */ }
+    return { clay, photo: creaturePhotoModel(), combine: 'seedream-v55-edit-fal' };
+};
+
 /** The model of each creature step, for agents; throws when the clay model cannot run (#9 of the fork). */
 export const creatureStepModels = () => {
-    const { clayImageModel, referenceImageModel } = hub.get();
-    const clay = creatureClayModel(clayImageModel, referenceImageModel, hasHiggsfieldApiKey());
+    const models = { ...chosenCreatureModels(), clay: clayModel() };
     // Provider and model switches (Settings → Models) too, before anything is paid.
-    assertImageModelCanRun(clay, clay);
-    return { clay, photo: creaturePhotoModel(), combine: 'seedream-v55-edit-fal' };
+    assertImageModelCanRun(models.clay, models.clay);
+    return models;
 };
 
 /** What one step will send, and the render of what was approved (#38). */

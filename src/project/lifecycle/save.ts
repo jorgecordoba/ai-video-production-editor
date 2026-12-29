@@ -97,18 +97,16 @@ export const currentSaveState = () => {
     return ({ ...getSaveState(), projectPath, projectName, collaboration: projectCollaboration });
 };
 
-export const changedSinceSave = () => !lastSavedStateRef.current || changedSinceSnapshot(lastSavedStateRef.current, currentSaveState()).length > 0;
-
-/** Waveforms do not count: they are only calculated again. */
-const isWorkChanged = () => !lastSavedStateRef.current || changedSinceSnapshot(lastSavedStateRef.current, currentSaveState()).some((key) => key !== 'waveformCache');
+/** Waveforms do not count: they are only calculated again, so nothing is written because of them alone (#161). */
+export const changedSinceSave = () => !lastSavedStateRef.current || changedSinceSnapshot(lastSavedStateRef.current, currentSaveState()).some((key) => key !== 'waveformCache');
 
 /** Something of the open project waits for a save. A read-only project cannot have one. */
-export const hasUnsavedWork = () => Boolean(app.now().projectPath) && app.now().readOnlyVersion === null && isWorkChanged();
+export const hasUnsavedWork = () => Boolean(app.now().projectPath) && app.now().readOnlyVersion === null && changedSinceSave();
 
 /** Whether the browser asks before the page goes: also for what no save can keep, and for a paid result with no task to collect. */
 export const losesWorkIfClosed = () => {
     if (paidMedia.runningCount()) return true;
-    if (app.now().projectPath) return isWorkChanged();
+    if (app.now().projectPath) return changedSinceSave();
     const { shotPrompts, mediaItems, references, storyBible } = projectStore.now();
     return shotPrompts.length + mediaItems.length + references.length > 0 || storyBible !== INITIAL_BIBLE; // an agent's project without a folder
 };

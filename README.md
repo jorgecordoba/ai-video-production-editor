@@ -1,12 +1,12 @@
 > **AI Video Studio** is an independent fork of AI Video Production Editor, based on AI Video Production Editor by Ludwig Maximillian Kienle
 > ([official project](https://github.com/LudwigKienle/ai-video-production-editor)). It is not the official release. Its releases:
-> [releases of this fork](https://github.com/jorgecordoba/ai-video-production-editor/releases/latest). See [NOTICE](NOTICE).
+> [releases of this fork](https://github.com/jorgecordoba/ai-video-production-editor/releases). See [NOTICE](NOTICE).
 >
 > Since 2026-12-27 the fork follows its own road and no longer merges the original project; the last commit taken from it is tagged
 > `upstream-last-sync`. Its history, licence (GPL-3.0-or-later) and credit stay. Where it is going:
 > [Web Studio migration plan](docs/plans/web-studio-migration-plan.md).
 
-<h1 align="center">AI Video Production Editor</h1>
+<h1 align="center">AI Video Studio</h1>
 
 <p align="center">
   <strong>An open-source, local-first film studio for AI video: script → director → storyboard → filming → edit → export, all on your own machine with your own API keys.</strong>
@@ -20,7 +20,7 @@
 <p align="center">
   <a href="https://github.com/jorgecordoba/ai-video-production-editor/stargazers"><img src="https://img.shields.io/github/stars/jorgecordoba/ai-video-production-editor?style=social" alt="GitHub stars" /></a>
   <a href="https://github.com/jorgecordoba/ai-video-production-editor/fork"><img src="https://img.shields.io/github/forks/jorgecordoba/ai-video-production-editor?style=social" alt="GitHub forks" /></a>
-  <a href="https://github.com/jorgecordoba/ai-video-production-editor/releases/latest"><img src="https://img.shields.io/github/v/release/jorgecordoba/ai-video-production-editor" alt="Latest release" /></a>
+  <a href="https://github.com/jorgecordoba/ai-video-production-editor/releases"><img src="https://img.shields.io/github/v/release/jorgecordoba/ai-video-production-editor" alt="Latest release" /></a>
   <a href="https://github.com/jorgecordoba/ai-video-production-editor/issues"><img src="https://img.shields.io/github/issues/jorgecordoba/ai-video-production-editor" alt="GitHub issues" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/jorgecordoba/ai-video-production-editor" alt="License" /></a>
 </p>
@@ -180,6 +180,8 @@ npm install
 cp .env.example .env.local   # optional overrides
 npm start                    # builds it when needed and opens it in your browser, on this computer only
 ```
+
+Projects can be anywhere in your home folder. For another place: `npm start -- --root FOLDER`.
 
 Requirements: Node.js 22.18+, npm 10+, Python 3 for the optional local
 audio tools. Its options (folders, port, agents): [the local server](server/README.md). More commands: [build guide](docs/BUILD_GUIDE.md).

@@ -70,13 +70,16 @@ const {
   PENDING_TASKS_NAME,
   assertMayReplaceProject,
   assertOwnName,
+  isFileOfApp,
   assertFolderNotNewer,
   prepareProjectSave,
   inTurn,
   writeProjectJsonNow,
   openProjectFile,
   repairProjectFile,
+  writeWhole,
 } = require('./project-file');
+const { messageOfError } = require('./disk-errors');
 const { applyPulledFiles, clearPulledFiles, fingerprintProjectFile, stagePulledFile } = require('./cloud-files');
 
 const createStudioServices = ({ ipc, dataFolder, openRoots, documents, providerMode, ask: askUser, pick, openPath, printPdf, version, windowOf, foldersOf, isInRoots = (_real) => true, around }) => {
@@ -334,7 +337,7 @@ const createStudioServices = ({ ipc, dataFolder, openRoots, documents, providerM
       for (let tries = 0; ; tries += 1) {
         let written = null;
         try { written = JSON.parse(text?.replace(/^\uFEFF/, '') ?? 'null'); } catch { /* cut short */ }
-        await fs.writeFile(temp, JSON.stringify(next(written)), 'utf8');
+        await fs.writeFile(temp, JSON.stringify(next(written)), { encoding: 'utf8', flush: true });
         const now = await textOfTasks(folderPath);
         if (now === text || tries === 9) break;
         text = now;
@@ -360,6 +363,50 @@ const createStudioServices = ({ ipc, dataFolder, openRoots, documents, providerM
   const setOpenProject = async (sender, folderPath) => { const real = await realFolderOf(path.resolve(folderPath)).catch(() => ''); if (sender) openProjects.set(sender, real); };
   studioMcp.setFileGuard(fileAccess, allowAgentFiles, allowAgentOutput, (sender, real) => openProjects.get(sender) === real);
 
+  const isBelowFolder = (file, folder) => Boolean(folder) && path.relative(folder, file) !== '' && !path.relative(folder, file).startsWith('..') && !path.isAbsolute(path.relative(folder, file));
+  /** `folder/name` with the links of the folder followed; the file itself may not be there yet. */
+  const realTargetOf = async (file) => path.join(await fs.realpath(path.dirname(file)), path.basename(file));
+  const isOfChat = async (real, ownFolder) => {
+    if (!isBelowFolder(real, await fs.realpath(ownFolder).catch(() => ''))) return false;
+    // Its programs can swap a folder there for a link at any moment, and only Linux lets the app notice in time.
+    if (process.platform !== 'linux') throw new Error('Use your own tools for the files of this folder.');
+    return true;
+  };
+  /** Where something that is not there would be: the nearest folder that is, with its links followed. */
+  const placeOf = async (file) => {
+    const real = await fs.realpath(file).catch(() => null);
+    const parent = path.dirname(file);
+    return real ?? (parent === file ? file : path.join(await placeOf(parent), path.basename(file)));
+  };
+  localAgents.setFileRules({
+    mayRead: async (file, { ownFolder, ...context }) => {
+      if (typeof file !== 'string' || !path.isAbsolute(file)) throw new Error('A full file path is required.');
+      fileAccess.assertKnownComputer(file); // following a path can already contact another computer
+      const real = await fs.realpath(file).catch(() => null);
+      if (real && await isOfChat(real, ownFolder)) return real;
+      fileAccess.assertReadable(file);
+      // The same answer outside the folders, whether the file is there or not.
+      if (!real && isInRoots(await placeOf(path.resolve(file)))) throw new Error(`There is no such file: ${file}`);
+      if (!real) throw new Error(`${file} is outside the folders this server may use.`);
+      fileAccess.assertReadable(real);
+      if (!isInRoots(real) || !fileAccess.isOpened(file)) await allowAgentFiles([{ path: file, real }], context);
+      return real;
+    },
+    mayWrite: async (file, { ownFolder, ...context }) => {
+      if (typeof file !== 'string' || !path.isAbsolute(file)) throw new Error('A full file path is required.');
+      fileAccess.assertKnownComputer(file);
+      const real = await realTargetOf(file).catch(() => null);
+      if (real && await isOfChat(real, ownFolder)) return real;
+      fileAccess.assertWritable(file);
+      if (!real) throw new Error(isInRoots(await placeOf(path.resolve(file))) ? `This folder does not exist: ${path.dirname(file)}` : `${file} is outside the folders this server may use.`);
+      fileAccess.assertWritable(real);
+      if (isFileOfApp(path.basename(file))) throw new Error(`${path.basename(file)} is written by the app. Change the project with its tools (project_…).`);
+      const folder = { path: path.dirname(file), real: path.dirname(real) };
+      await allowAgentOutput(folder, context);
+      return real;
+    },
+  });
+
   // Runway preset voice samples (UI previews, not project media): kept per user, outside projects.
   ipc.handle('voice:sampleCacheDir', async () => {
     try {
@@ -367,7 +414,7 @@ const createStudioServices = ({ ipc, dataFolder, openRoots, documents, providerM
       await fs.mkdir(dir, { recursive: true });
       return { ok: true, path: dir };
     } catch (error) {
-      return { ok: false, error: error instanceof Error ? error.message : String(error) };
+      return { ok: false, error: messageOfError(error) };
     }
   });
 
@@ -507,10 +554,12 @@ const createStudioServices = ({ ipc, dataFolder, openRoots, documents, providerM
     return { ok: true };
   });
 
-  const saveProject = (event, { folderPath, project, assets }, mediaTargets, mayWrite) => inTurn(folderPath, async () => {
+  /** `isFilesOnly`: the project.json that names them comes in another request (#158). */
+  const saveProject = (event, { folderPath, project, assets }, mediaTargets, mayWrite, isFilesOnly) => inTurn(folderPath, async () => {
     await assertNotSavedElsewhere(event.sender, folderPath);
     await assertMediaInside(folderPath, mediaTargets);
-    await prepareProjectSave(folderPath, project); // before its files
+    if (isFilesOnly) await assertMayReplaceProject(folderPath);
+    else await prepareProjectSave(folderPath, project); // before its files
     await ownFolders(folderPath);
 
     if (Array.isArray(assets)) {
@@ -523,20 +572,18 @@ const createStudioServices = ({ ipc, dataFolder, openRoots, documents, providerM
         if (!isMediaPath(normalized) && !(mayWrite.has(path.dirname(targetPath)) && await outputFolders.isAllowedInside(folderPath, path.dirname(targetPath)))) continue;
         await fs.mkdir(path.dirname(targetPath), { recursive: true });
         await replaceLink(targetPath);
-        if (typeof asset.data === 'string') {
-          await fs.writeFile(targetPath, asset.data, { encoding: asset.encoding || 'utf8', flush: true }); // before the project.json that names it
-        } else {
-          await fs.writeFile(targetPath, asset.data instanceof Uint8Array ? asset.data : Buffer.from(asset.data), { flush: true });
-        }
+        // On the disk before the project.json that names it.
+        await writeWhole(targetPath, typeof asset.data === 'string' ? Buffer.from(asset.data, asset.encoding || 'utf8') : asset.data instanceof Uint8Array ? asset.data : Buffer.from(asset.data));
       }
     }
+    if (isFilesOnly) return { ok: true };
 
     await writeProjectJsonNow(folderPath, project);
     await countSave(event.sender, folderPath);
     await setOpenProject(event.sender, folderPath);
     return { ok: true };
   });
-  ipc.handle('project:save', async (event, payload) => {
+  const save = async (event, payload, isFilesOnly) => {
     const { folderPath, assets } = payload;
     fileAccess.assertWritable(projectFilePath(folderPath)); // before the disk is touched
     // Its questions come before its turn: the others of this folder would wait for the user too.
@@ -548,8 +595,10 @@ const createStudioServices = ({ ipc, dataFolder, openRoots, documents, providerM
     for (const folder of new Set(targets.filter(({ normalized }) => !isMediaPath(normalized)).map(({ target }) => path.dirname(target)))) {
       if (await outputFolders.maySaveInside(folderPath, folder, event.sender)) mayWrite.add(folder);
     }
-    return saveProject(event, payload, mediaTargets, mayWrite);
-  });
+    return saveProject(event, payload, mediaTargets, mayWrite, isFilesOnly);
+  };
+  ipc.handle('project:save', (event, payload) => save(event, payload, false));
+  ipc.handle('project:saveFiles', (event, payload) => save(event, payload, true));
 
   /** `ask`: the user is opening it. The Library and the update check read projects too, and never ask. */
   ipc.handle('project:load', async (event, { folderPath, ask }) => {
@@ -677,7 +726,7 @@ const createStudioServices = ({ ipc, dataFolder, openRoots, documents, providerM
     await outputFolders.allowInside(folderPath, path.dirname(targetPath), event.sender);
     await fs.mkdir(path.dirname(targetPath), { recursive: true });
     await replaceLink(targetPath);
-    await fs.writeFile(targetPath, data, resolvedEncoding);
+    await writeWhole(targetPath, typeof data === 'string' ? Buffer.from(data, resolvedEncoding) : data);
     return { ok: true };
   });
 
@@ -745,7 +794,7 @@ const createStudioServices = ({ ipc, dataFolder, openRoots, documents, providerM
     return openFolder(folderPath);
   });
 
-  const filmExports = registerFilmExportIpc(ipc);
+  const filmExports = registerFilmExportIpc(ipc, { dataFolder });
   registerPricePagesIpc(ipc);
 
   ipc.handle('project:exportStoryboardPdf', async (event, { folderPath, defaultFileName, html }) => {
@@ -775,7 +824,7 @@ const createStudioServices = ({ ipc, dataFolder, openRoots, documents, providerM
       await fs.writeFile(file, pdf);
       return { ok: true, outputPath: file };
     } catch (error) {
-      const reason = error instanceof Error ? error.message : String(error);
+      const reason = messageOfError(error);
       return { ok: false, error: reason };
     }
   });

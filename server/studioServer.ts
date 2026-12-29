@@ -11,6 +11,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { serve, type ServerType } from '@hono/node-server';
 import { Hono, type Context } from 'hono';
 import { setBroadcast } from './services/broadcast.js';
+import { messageOfError } from './services/disk-errors.js';
 import { isLocalWebUrl } from './services/file-access.js';
 import { ffmpegBinaryPath } from './services/ffmpeg-handler.js';
 import localAgents from './services/local-agents.js';
@@ -73,7 +74,7 @@ export type ServerOptions = {
 };
 
 const errorAnswer = (status: number, message: string) => Response.json({ error: { message } }, { status });
-const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
+const messageOf = messageOfError;
 
 /** The body, refused as soon as it is longer than it may be. */
 const readBody = async (request: Request, most: number): Promise<Buffer> => {
@@ -262,6 +263,13 @@ export const startStudioServer = async ({ dataFolder, roots: rootFolders, port =
     mediaRoot: () => mediaRoot,
     inMode: providerMode.through,
     readFile: async (address) => {
+      // One that the mock mode made and no save has written yet: a new frame that is filmed at once.
+      const made = `${mediaRoot}/${MOCK_FOLDER}/files/`;
+      if (providerMode.mode !== 'live' && address.startsWith(made)) {
+        const { status, body } = await mockMedia(address.slice(made.length), new Headers());
+        if (status !== 200 || !body) throw new Refused(404, 'There is no such mock file.');
+        return Buffer.from(await new Response(body as ReadableStream<Uint8Array>).arrayBuffer());
+      }
       const file = asFile(address);
       if (file === address) throw new Refused(403, 'This file is not one of an open project.');
       return readWhole(await roots.assertInside(fileURLToPath(file)), services.assertReadable);

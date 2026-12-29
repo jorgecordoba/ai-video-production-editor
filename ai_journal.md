@@ -3630,3 +3630,23 @@ What the first release review of the whole migration found (`daec79f`: fine for 
   - *Second round:* the yes for 30 minutes was kept before checking that what was read was still what would run, so a change of model at that moment was paid unseen (HIGH, Neon). A batch approved in one project went on in another; approving an action that waited did not say which model or shots (Security Claude). Stopping the agent now closes its question.
 - **Tests:** 1763 unit tests, the six E2E runs, both hand-offs to the editor and the speed limits. New ones for each fault above; the one for the restart hangs with the old code.
 - **QA (Personal - QA, its own scripts, mock mode):** the five issues work. It found Settings → Cloud still there, although nobody can sign in; it is hidden now with the rest of Cloud Sync.
+
+## 2026-12-29: release review, round 1 (#156 to #163)
+
+The Release Reviewer used the application by itself (mock mode, no real agents, no paid calls): fine for a local test, not for a beta. All that it found is fixed; the small rest is in #164.
+
+- **The question about money named another model (#156).** Outfits, angles, sheets, creatures and concepts have their own models, and the question showed the one of the concepts. It now names the model that runs, how many images and the price, and work with several images stops when its model changes meanwhile.
+- **Importing several files added only the first; a script file replaced the script at once (#157).** The list of the browser is copied before its field is emptied. The app asks before it replaces a script and keeps the old one in Revisions. Text files in the old Windows encoding keep their accents.
+- **Large projects (#158).** A save over 256 MB goes in several requests, with project.json last (`project.saveFiles`); large files stay out of the page's memory; files over 2 GB are refused in words. Media is written aside and then put in its place, and a full disk is said in words.
+- **First use (#159).** The welcome can be read in the light theme and names pages that exist. The Video page starts with a model that has a key, and says when the chosen one cannot run.
+- **Closing the terminal left FFmpeg running (#160).** SIGHUP stops the server like Ctrl+C. What a crash left of an export is stopped and deleted at the next start (notes in `<data>/exports`).
+- **Leaving a project that nobody changed wrote it again (#161).** Agents that open another project save only when something changed; waveforms do not count.
+- **Videos the browser cannot show (#162)** are said at import. No copy to look at is made: a known limitation.
+- **Agents of the chat read and wrote any file through the app (#163).** The rules of the other tools hold for them now.
+- **From the reviews (all fixed):**
+  - *Neon, Security (Claude) and Security (Alt):* an agent could ask for another model for a reference image, and the question named the one of the app (HIGH). Without a clay model that can run, the other creature steps were paid without being named.
+  - *Security (Claude) and Security (Alt):* a long name in the project pushed the real model out of the question: the model comes first now, and names are short and quoted. A chat could write over the list of paid work, read from a pipe that never ends (four of them stopped all file work), or swap a folder for a link between the check and the write.
+  - *Security (Alt):* on Windows, a path of another computer was contacted before the rule that forbids it.
+  - Smaller: a note of an export could stop any process of the user; a server that cannot stop ends by itself after a time limit.
+- **QA (Personal - QA, its own scripts, mock mode):** #156 to #159, #161 and #162 work. Found, and fixed: in a new project of the mock mode, a frame that was just made could not be filmed ("This file is not one of an open project"; older than this round), and stopping the server during an export left its temporary folder. After a `kill -9` FFmpeg goes on until the next start, which stops it: nothing is left running that could do it before.
+- **Tests:** 1775 unit tests, the six E2E runs and both hand-offs. The speed limits are passed or missed by 1 or 2 ms depending on how busy the computer is; measured in turns with `9df5aad`, both versions take the same.

@@ -483,7 +483,7 @@ const Header: React.FC<HeaderProps> = ({
                                 <div className="app-menu__section app-menu__section--list">
                                     <button onClick={() => { onOpenSettings?.(); setShowProfileMenu(false); }} className="app-menu-item">
                                         <SettingsIcon className="w-4 h-4" /> <span>Settings & API Keys…</span>
-                                        <kbd className="app-menu-item__kbd">⌘,</kbd>
+                                        <kbd className="app-menu-item__kbd">{/Mac/.test(navigator.platform) ? '⌘,' : 'Ctrl+,'}</kbd>
                                     </button>
                                     <button onClick={() => { onOpenPricing?.(); setShowProfileMenu(false); }} className="app-menu-item">
                                         Usage & Costs

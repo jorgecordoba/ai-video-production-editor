@@ -1,6 +1,7 @@
 import { newerProjectVersion, SUPPORTED_PROJECT_VERSION } from '../utils/projectVersion.ts';
 import { backend, type ProjectBackend } from '../backend/client.ts';
 import { isPublicHttpsUrl } from '../utils/publicUrl.ts';
+import { MOST_FILE_BYTES, tooLargeMessage } from '../utils/fileLimits.ts';
 import { imageMime, mapAngleMeta, mapReferenceImages, mapShotImages, mapStoryBibleImages, type ProjectImagePlace } from '../utils/projectImages.ts';
 import { showable } from '../utils/showable.ts';
 import { dropEmptyEntries, listOf, withLists } from '../utils/savedLists.ts';
@@ -72,7 +73,7 @@ type ProjectSnapshot = {
 
 type ProjectAsset = {
   relativePath: string;
-  data: ArrayBuffer | string;
+  data: ArrayBuffer | Blob | string;
   encoding?: 'utf8';
 };
 
@@ -405,14 +406,23 @@ const download = async (url: string, { budget: shared, totalMs = DOWNLOAD_MS, im
   }
 };
 
+type FileContent = ArrayBuffer | Blob;
+const sizeOf = (data: FileContent) => (data instanceof Blob ? data.size : data.byteLength);
+/** Over this a file of the browser is not copied into the memory of the page. */
+const IN_MEMORY_BYTES = 32 * 1024 * 1024;
+/** What a save sends in one request. A larger one goes in several, the media before the project.json that names them (#158). */
+const MOST_IN_ONE_REQUEST = 256 * 1024 * 1024;
+
 const fetchAsset = async (source: string, api: ProjectBackend, limits: DownloadLimits = {}) => {
   // Library picks can be plain disk paths ("C:\\clips\\a.mp4"); fetch only reads URLs.
   const url = asFileUrl(source);
   if (isServedAddress(url)) throw new Error('This is an address of a project that is not open here now.'); // never a download (#111)
   if (URL.canParse(url) && /^https?:$/.test(new URL(url).protocol)) return download(url, limits);
   const inMemory = (data: Uint8Array) => {
+    if (data.byteLength > MOST_FILE_BYTES) throw new Error(tooLargeMessage('This file', data.byteLength));
     const extension = fileUrlExtension(url);
-    return { buffer: toArrayBuffer(data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength)), mime: Object.keys(MIME_EXTENSION).find((mime) => MIME_EXTENSION[mime] === (extension === 'jpeg' ? 'jpg' : extension)) || '' };
+    const buffer: FileContent = data.byteLength > IN_MEMORY_BYTES ? new Blob([data as Uint8Array<ArrayBuffer>]) : toArrayBuffer(data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength));
+    return { buffer, mime: Object.keys(MIME_EXTENSION).find((mime) => MIME_EXTENSION[mime] === (extension === 'jpeg' ? 'jpg' : extension)) || '' };
   };
   // A file of a project (Save as copies them, the Library imports them): the local server refuses
   // links that leave its folder (#78).
@@ -433,7 +443,9 @@ const fetchAsset = async (source: string, api: ProjectBackend, limits: DownloadL
       throw new Error(`Failed to fetch asset: ${response.status}`);
     }
     const blob = await response.blob();
-    const buffer = await blob.arrayBuffer();
+    if (blob.size > MOST_FILE_BYTES) throw new Error(tooLargeMessage('This file', blob.size));
+    // A large file stays where the browser has it (on the disk) until it is sent: only the small ones are read here.
+    const buffer: FileContent = blob.size > IN_MEMORY_BYTES ? blob : await blob.arrayBuffer();
     return { buffer, mime: blob.type };
   } catch (error) {
     if (onDisk) return readFromDisk();
@@ -813,7 +825,7 @@ export const collectMediaIntoProject = async ({ folderPath, item }: CollectProje
   if (!confirmOutsideFile(item.url)) throw new Error('The file was left where it is.');
   const api = ensureProjectApi();
   const { buffer, mime } = await fetchAsset(item.url, api);
-  return writeMediaIntoProject({ folderPath, item, bytes: new Uint8Array(buffer), mime });
+  return writeMediaIntoProject({ folderPath, item, bytes: new Uint8Array(buffer instanceof Blob ? await buffer.arrayBuffer() : buffer), mime });
 };
 
 /**
@@ -1095,7 +1107,7 @@ const saveSnapshot = async (folderPath: string, snapshot: ProjectSnapshot, nameO
   // expired provider URL, a revoked blob:) used to abort the whole save, new takes included.
   // Now each one is kept by its URL in project.json (the loader accepts URLs there) and retried
   // on the next save. The marker buffer stands in for its data until the assets are written.
-  const unreadableMarkers = new Map<ArrayBuffer, string>();
+  const unreadableMarkers = new Map<FileContent, string>();
   const unreadableAssets: UnreadableAsset[] = [];
   // URLs that could not be read in this save: a take never borrows their placeholder file (#29).
   const unreadableUrls = new Set<string>();
@@ -1105,7 +1117,7 @@ const saveSnapshot = async (folderPath: string, snapshot: ProjectSnapshot, nameO
     try {
       const asset = await fetchAsset(url, api, { budget, totalMs: imageOnly ? 60_000 : undefined, image: imageOnly });
       if (!imageOnly) return asset;
-      const mime = imageMime(asset.buffer);
+      const mime = imageMime(asset.buffer instanceof Blob ? await asset.buffer.slice(0, 16_384).arrayBuffer() : asset.buffer);
       if (!mime) throw new Error('This file is not an image.');
       return { ...asset, mime }; // names the file after what it is
     } catch (error) {
@@ -2115,7 +2127,7 @@ const saveSnapshot = async (folderPath: string, snapshot: ProjectSnapshot, nameO
   // would be (paths are unique per save, so an exact match is that file).
   const unreadablePaths = new Map<string, string>();
   const writtenAssets = assets.filter((asset) => {
-    const url = unreadableMarkers.get(asset.data as ArrayBuffer);
+    const url = unreadableMarkers.get(asset.data as FileContent);
     if (url === undefined) return true;
     unreadablePaths.set(asset.relativePath, url);
     return false;
@@ -2123,14 +2135,31 @@ const saveSnapshot = async (folderPath: string, snapshot: ProjectSnapshot, nameO
   const savedProjectFile = unreadablePaths.size ? replaceExactStrings(projectFile, unreadablePaths) : projectFile;
 
   try {
-    await api.saveProject({ folderPath, project: savedProjectFile, assets: writtenAssets });
+    // project.json goes last, alone or with the last files: until then the project on the disk is the one before (#158).
+    let rest: ProjectAsset[] = [];
+    let bytes = 0;
+    for (const asset of writtenAssets) {
+      const size = typeof asset.data === 'string' ? asset.data.length : sizeOf(asset.data as FileContent);
+      if (rest.length && bytes + size > MOST_IN_ONE_REQUEST && api.saveFiles) {
+        await api.saveFiles({ folderPath, assets: rest });
+        rest = [];
+        bytes = 0;
+      }
+      rest.push(asset);
+      bytes += size;
+    }
+    if (bytes > MOST_IN_ONE_REQUEST && api.saveFiles) {
+      await api.saveFiles({ folderPath, assets: rest });
+      rest = [];
+    }
+    await api.saveProject({ folderPath, project: savedProjectFile, assets: rest });
     projectFolders.add(takeFolderUrl);
   } catch (error) {
     // project.json was not written, but new take files may have been (review 6, L1). Each was
     // given a path that was free on disk, so a file there with the full size is the one just
     // written: remember it, or every retry would write the take again under the next number.
     if (api.statProjectPath && newTakeFiles.length) {
-      const sizeByPath = new Map(writtenAssets.map((asset) => [asset.relativePath, typeof asset.data === 'string' ? -1 : (asset.data as ArrayBuffer).byteLength]));
+      const sizeByPath = new Map(writtenAssets.map((asset) => [asset.relativePath, typeof asset.data === 'string' ? -1 : sizeOf(asset.data as FileContent)]));
       for (const [url, path] of newTakeFiles) {
         const size = sizeByPath.get(path);
         if (size === undefined || size < 0) continue;

@@ -14,6 +14,7 @@ import { connectHttpBackend, type HttpConnection } from '../src/backend/httpAdap
 import { installKeptKeys, moveKeysToServer } from '../src/backend/pageKeys.ts';
 import { KEY_OWNERS, PROVIDER_KEYS, type KeyOwner } from '../src/backend/providerKeys.ts';
 import { noteFileRead, relayedFetch } from '../src/backend/providerTransport.ts';
+import { writeId } from './services/mock/mock-media.js';
 import { startStudioServer } from './studioServer.ts';
 
 const keyOf = (owner: KeyOwner) => (owner === 'higgsfield' ? 'higgsfield-id:secret' : `the-real-${owner}-key`);
@@ -187,8 +188,8 @@ test('a request that is lost is not sent again by any tab nor after a restart, a
     const { cookie, key } = await new Promise<{ cookie: string; key: string }>((resolve) => { httpRequest(server.startAddress(), ({ headers }) => resolve({ cookie: headers['set-cookie']![0].split(';')[0], key: headers.location!.split('=')[1] })).end(); });
     const own: typeof fetch = (input, init) => fetch(input, { ...init, headers: { ...(init?.headers as Record<string, string>), cookie, origin: server.origin, 'sec-fetch-site': 'same-origin' } });
     const pages: HttpConnection[] = [];
-    const tab = async () => { const page = await connectHttpBackend(`${server.origin}/api/v1`, key, own); pages.push(page); return { page, jobs: page.client.paidJobs!, fetch: relayedFetch(page.ask, server.origin, own) }; };
-    return { tab, close: async () => { pages.forEach((page) => page.close()); await new Promise((resolve) => { setTimeout(resolve, 50); }); await server.close(); } };
+    const tab = async () => { const page = await connectHttpBackend(`${server.origin}/api/v1`, key, own); pages.push(page); return { page, jobs: page.client.paidJobs!, own, fetch: relayedFetch(page.ask, server.origin, own) }; };
+    return { tab, origin: server.origin, close: async () => { pages.forEach((page) => page.close()); await new Promise((resolve) => { setTimeout(resolve, 50); }); await server.close(); } };
   };
   const jobId = 'lost-job-0001';
   const post = (ask: typeof fetch) => ask(FAL, { method: 'POST', headers: { 'X-Studio-Paid-Job': jobId }, body: '{"prompt":"A cat [[mock:ambiguous]]"}' });
@@ -201,6 +202,13 @@ test('a request that is lost is not sent again by any tab nor after a restart, a
     await assert.rejects(post(one.fetch), /connection was lost/);
     assert.deepEqual(await listed(one.jobs), [`${jobId} unknown`], 'the server wrote it, whatever the page does');
     for (const { fetch: again } of [one, two]) await assert.rejects(post(again), /sent before, so it was not sent again/);
+    // What this mode made, used before any save wrote it in the project.
+    const frame = `${first.origin}/api/v1/projects/mock-media/files/${writeId({ kind: 'video', seconds: 20, width: 1280, height: 720, count: 1, outcome: 'ok', readyAt: 1, seed: 'abcd', model: 'take' })}/0.mp4`;
+    const base64 = Buffer.from(await (await one.own(frame)).arrayBuffer()).toString('base64');
+    noteFileRead(base64, frame);
+    assert.ok(base64.length > 100_000, 'too small to be sent by its address');
+    const filmed = await one.fetch(FAL, { method: 'POST', body: JSON.stringify({ prompt: 'It moves', image_url: `data:video/mp4;base64,${base64}` }) });
+    assert.match(JSON.stringify(await filmed.json()), /IN_QUEUE/);
   } finally { await first.close(); }
   // In the live mode, where anything that leaves is counted.
   for (let time = 0; time < 2; time += 1) {

@@ -50,7 +50,7 @@ import {
 } from './appState.ts';
 import { projectAutomation } from '../hub/automation.ts';
 import { saveProjectAt } from '../project/lifecycle/save.ts';
-import { closeAfterLeaving, handleLoadProject, openRequestsRef, saveBeforeLeaving } from '../project/lifecycle/open.ts';
+import { closeAfterLeaving, handleLoadProject, needsSaveBeforeLeaving, openRequestsRef, saveBeforeLeaving } from '../project/lifecycle/open.ts';
 import { nextPaint } from './appConfig.ts';
 import { getAllowedWorkspaces, getIsDirector } from './access.ts';
 import { getMediaById } from './timelineActions.ts';
@@ -115,14 +115,14 @@ export const projectAgentExecutor = createProjectAgentExecutor({
         return result;
     },
     openProject: (folderPath) => openRequestsRef.current.during(async (request) => {
-        if (projectAgentStateRef.current?.projectPath) await saveBeforeLeaving({ throwOnError: true });
+        if (projectAgentStateRef.current?.projectPath && needsSaveBeforeLeaving()) await saveBeforeLeaving({ throwOnError: true });
         await handleLoadProject(folderPath, false, { request });
         for (let attempt = 0; attempt < 40 && projectAgentStateRef.current?.projectPath !== folderPath; attempt += 1) await nextPaint();
         if (projectAgentStateRef.current?.projectPath !== folderPath) throw new Error(`Could not open ${folderPath}.`);
     }),
     newProject: () => openRequestsRef.current.during(async (request) => {
         // Save the open project first (closing cancels the autosave timer), then start empty.
-        if (projectAgentStateRef.current?.projectPath) await saveBeforeLeaving({ throwOnError: true });
+        if (projectAgentStateRef.current?.projectPath && needsSaveBeforeLeaving()) await saveBeforeLeaving({ throwOnError: true });
         // The close may be cancelled (running paid work, a failed save): then nothing is cleared.
         if (!(await closeAfterLeaving(request))) throw new Error('The open project was not closed (the user kept it open).');
         setStoryBible(INITIAL_BIBLE);

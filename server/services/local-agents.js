@@ -17,6 +17,10 @@ const studioMcp = require('./studio-mcp-server');
 const agentUtils = require('./agent-utils');
 const { agentEnv } = require('./agent-env');
 const { stopProcessTree, runShortCommand, treeSpawnOptions } = require('./process-tree');
+const { messageOfError } = require('./disk-errors');
+const { writeInCheckedFolder } = require('./project-file');
+const { openPlainFile } = require('./project-paths');
+const packageInfo = require('../../package.json');
 
 const execFileAsync = promisify(execFile);
 const HOME = os.homedir();
@@ -177,6 +181,33 @@ const ending = new Set();
 const nameOf = (sender) => sender?.id ?? sender;
 const keyOf = (agent, owner) => `${agent} ${nameOf(owner) ?? ''}`;
 
+const MOST_TEXT = 20 * 1024 * 1024;
+/** One at a time: many large ones together would fill the memory. */
+let lastRead = Promise.resolve();
+const readInTurn = (real) => { const read = lastRead.then(() => textOf(real)); lastRead = read.catch(() => undefined); return read; };
+/** The text of a file that the rules allowed: not of one put in its place since, nor of a pipe that never ends. */
+const textOf = async (real) => {
+  const { file, stats } = await openPlainFile(real);
+  try {
+    if (stats.size > MOST_TEXT) throw new Error('This file is too large to read as text.');
+    // It may grow meanwhile.
+    const bytes = Buffer.alloc(stats.size);
+    let read = 0;
+    for (let more = 1; more && read < bytes.length; read += more) more = (await file.read(bytes, read, bytes.length - read, read)).bytesRead;
+    return bytes.toString('utf8', 0, read);
+  } finally { await file.close(); }
+};
+/** What an agent asked for of a text: `line` counts from 1 (ACP). */
+const linesOf = (text, { line, limit } = {}) => {
+  if (!Number.isInteger(line) && !Number.isInteger(limit)) return text;
+  const from = Math.max(0, (line || 1) - 1);
+  return text.split('\n').slice(from, Number.isInteger(limit) ? from + Math.max(0, limit) : undefined).join('\n');
+};
+/** Which files a conversation may read and write through the app: the rules and questions of the tools (#163). Set by studio-services.js; until then, none. */
+const notYet = async () => { throw new Error('The app does not give files to agents yet.'); };
+let fileRules = { mayRead: notYet, mayWrite: notYet };
+const setFileRules = (rules) => { fileRules = rules; };
+
 class AcpConnection {
   // textOnly: a writer turn — no studio MCP, no client file access, every permission request
   // rejected (see agentUtils.textOnlySessionParams for what each agent can be isolated from), and
@@ -299,16 +330,26 @@ class AcpConnection {
       }
       case 'fs/read_text_file': {
         if (this.textOnly) return fail(-32000, 'File access is disabled for script writing.');
-        try { return reply({ content: fs.readFileSync(params.path, 'utf8') }); } catch (error) { return fail(-32000, error.message); }
+        try {
+          const real = await fileRules.mayRead(params.path, this.ruleContext());
+          return reply({ content: linesOf(await readInTurn(real), params) });
+        } catch (error) { return fail(-32000, messageOfError(error)); }
       }
       case 'fs/write_text_file': {
         if (this.textOnly) return fail(-32000, 'File access is disabled for script writing.');
-        try { fs.writeFileSync(params.path, params.content, 'utf8'); return reply(null); } catch (error) { return fail(-32000, error.message); }
+        try {
+          const target = await fileRules.mayWrite(params.path, this.ruleContext());
+          await writeInCheckedFolder(target, Buffer.from(String(params.content ?? ''), 'utf8'));
+          return reply(null);
+        } catch (error) { return fail(-32000, messageOfError(error)); }
       }
       default:
         if (id !== undefined) fail(-32601, `Unsupported client method: ${method}`);
     }
   }
+
+  /** Who asks, and the temporary folder of this conversation, which is its own. */
+  ruleContext() { return { sender: this.owner, by: `"${this.agent.label}" (chat)`, ownFolder: this.ownFolder }; }
 
   answerPermission(requestId, optionId) {
     const waiter = this.permissionWaiters.get(requestId);
@@ -322,7 +363,7 @@ class AcpConnection {
     await this.request('initialize', {
       protocolVersion: ACP_PROTOCOL_VERSION,
       clientCapabilities: { fs: { readTextFile: !this.textOnly, writeTextFile: !this.textOnly }, terminal: false },
-      clientInfo: { name: 'ai-video-production-editor', version: '1.0.0' },
+      clientInfo: { name: 'ai-video-production-editor', version: packageInfo.version },
     });
     const session = await this.request('session/new', {
       ...(this.textOnly ? agentUtils.textOnlySessionParams(this.id) : agentUtils.chatSessionParams(this.id)),
@@ -404,6 +445,7 @@ const ensureSession = async (id, { cwd, owner = null, check = () => undefined } 
   check();
   const own = !cwd && chatsFolder ? fs.mkdtempSync(path.join(chatsFolder, 'chat-')) : null;
   const folder = cwd || own || HOME;
+  connection.ownFolder = own;
   connection.start(folder);
   if (own) connection.proc.once('close', () => fs.rm(own, { recursive: true, force: true }, () => undefined));
   sessions.set(connection.key, connection);
@@ -500,7 +542,7 @@ const dispose = () => {
 onEvent((event, owner) => { if (typeof owner?.send !== 'function') broadcast('localAgents:event', event); else if (!owner.isDestroyed()) owner.send('localAgents:event', event); });
 
 module.exports = {
-  list, useChatsFolder, promptFrom, cancel, stop, answerPermission, openLogin, dispose, onEvent, parseVersion, compareVersions,
+  list, useChatsFolder, setFileRules, promptFrom, cancel, stop, answerPermission, openLogin, dispose, onEvent, parseVersion, compareVersions,
   // For agent-writer.js (text-only turns on their own short-lived sessions).
   AGENTS, AcpConnection, findBinary, resolveAdapter, pickCodexPath, pathWithExtras, antigravityTextOnlyArgs,
 };

@@ -176,6 +176,15 @@ kbd {
   background: var(--app-bg);
 }
 
+/* The welcome, in both themes (#159). */
+.welcome__text { color: var(--app-text); }
+.welcome__accent { color: rgb(var(--app-accent-rgb)); }
+.welcome__card { background: var(--app-card); border-color: var(--app-border); }
+.welcome__card:hover { border-color: var(--app-border-strong); }
+.welcome__bar { background: var(--app-border); }
+.welcome__ok { color: var(--app-success); }
+.welcome__warn { color: var(--app-warm); }
+
 .app-muted {
   color: var(--app-muted);
 }

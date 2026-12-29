@@ -49,7 +49,7 @@ type EditWorkspaceProps = {
   onDuplicate: () => void;
   onToggleClip: () => void;
   onAddGeneratedMedia: (item: MediaItem) => void;
-  onImportFiles: (files: FileList) => void | Promise<void>;
+  onImportFiles: (files: File[]) => void | Promise<void>;
   onImportOtio: (file: File) => Promise<string>;
   onOpenLibrary: () => void;
   onOpenExport: () => void;
@@ -77,7 +77,7 @@ const MediaList: React.FC<Pick<EditWorkspaceProps, 'mediaItems' | 'timelineClips
       <div className="nle-media__bar">
         <input type="search" className="app-input app-input--compact" placeholder="Search media" aria-label="Search media" value={query} onChange={(event) => setQuery(event.target.value)} />
         <button type="button" className="toolbar-button toolbar-button--icon" title="Import files into the project" aria-label="Import files" data-automation-id="edit.media.import" onClick={() => fileRef.current?.click()}><UploadIcon className="w-4 h-4" /></button>
-        <input ref={fileRef} type="file" multiple accept="video/*,audio/*,image/*,.mov,.mkv,.mxf" className="hidden" onChange={(event) => { if (event.target.files?.length) void onImportFiles(event.target.files); event.target.value = ''; }} />
+        <input ref={fileRef} type="file" multiple accept="video/*,audio/*,image/*,.mov,.mkv,.mxf" className="hidden" onChange={(event) => { const files = Array.from(event.target.files ?? []); event.target.value = ''; if (files.length) void onImportFiles(files); }} />
       </div>
       <div className="nle-media__kinds" role="radiogroup" aria-label="Kind of media">
         {MEDIA_KINDS.map((entry) => <button key={entry.id} type="button" role="radio" aria-checked={kind === entry.id} onClick={() => setKind(entry.id)}>{entry.label}</button>)}

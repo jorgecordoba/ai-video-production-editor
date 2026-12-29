@@ -1,14 +1,9 @@
 import mammoth from 'mammoth/mammoth.browser';
 import * as XLSX from '@e965/xlsx';
 import { parsePdfScript } from './pdfParsingService';
+import { decodeText } from '../utils/decodeText.ts';
 
-const readFileAsText = (file: File): Promise<string> =>
-    new Promise((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve((reader.result as string) || '');
-        reader.onerror = () => reject(new Error('Failed to read text file.'));
-        reader.readAsText(file);
-    });
+const readFileAsText = async (file: File): Promise<string> => decodeText(new Uint8Array(await readFileAsArrayBuffer(file)));
 
 const readFileAsArrayBuffer = (file: File): Promise<ArrayBuffer> =>
     new Promise((resolve, reject) => {
@@ -25,7 +20,10 @@ const getFileExtension = (name: string) => {
 
 const parseDocx = async (file: File) => {
     const arrayBuffer = await readFileAsArrayBuffer(file);
-    const result = await mammoth.extractRawText({ arrayBuffer });
+    const result = await mammoth.extractRawText({ arrayBuffer }).catch((error: unknown) => {
+        console.warn('Word file not read', error);
+        throw new Error(`${file.name} cannot be read as a Word file (.docx): it is damaged, or of another kind. Save it again from your text editor, or as .txt.`);
+    });
     return (result.value || '').trim();
 };
 

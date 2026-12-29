@@ -475,11 +475,30 @@ export const handleApplyScriptDoctor = async () => {
     }
 };
 
+/**
+ * Puts the text of a file in the place of the script. When there is one the user is asked, and it is kept in Revisions
+ * (#157). False when they said no.
+ */
+export const replaceScriptWithFile = (script: string, fileName: string): boolean => {
+    if (!script.trim()) throw new Error(`${fileName} has no text to read. The script was not changed.`);
+    const { storyBible } = projectStore.now();
+    const current = storyBible.script || '';
+    const title = storyBible.title?.trim() ? {} : { title: fileName.replace(/\.[^/.]+$/, '') };
+    if (!current.trim() || current === script) {
+        updateBible({ script, ...title });
+        return true;
+    }
+    if (!window.confirm(`Replace the script of this project with "${fileName}"?\n\nThe script you have now stays in Revisions.`)) return false;
+    updateBible({ script, ...title, scriptRevisions: addScriptRevision(storyBible.scriptRevisions, current, script).revisions });
+    return true;
+};
+
 export const handleScriptUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const { setError, setIsLoading } = messagesOfProject();
     const inProject = keepToProject();
     const file = e.target.files?.[0];
     if (!file) return;
+    e.target.value = ''; // the same file can be chosen again
     setIsLoading('Reading Script...');
     try {
         const lowerName = file.name.toLowerCase();
@@ -489,7 +508,7 @@ export const handleScriptUpload = async (e: React.ChangeEvent<HTMLInputElement>)
         else setIsLoading('Reading document...');
 
         const scriptContent = await inProject(parseScriptDocument(file));
-        updateBible({ script: scriptContent, title: file.name.replace(/\.[^/.]+$/, "") });
+        if (!replaceScriptWithFile(scriptContent, file.name)) return;
         fetchStyleSuggestions(scriptContent);
     } catch (err) { setError((err as Error).message); } finally { setIsLoading(false); }
 };
@@ -512,10 +531,7 @@ export const handleOneClickSceneWallPdfImport = async (e: React.ChangeEvent<HTML
     try {
         const scriptContent = await inProject(parsePdfScript(file));
         const sourceName = file.name;
-        updateBible({
-            script: scriptContent,
-            title: file.name.replace(/\.[^/.]+$/, ''),
-        });
+        if (!replaceScriptWithFile(scriptContent, sourceName)) return;
         fetchStyleSuggestions(scriptContent);
 
         await asStarted(() => runScriptBreakdown(scriptContent, {

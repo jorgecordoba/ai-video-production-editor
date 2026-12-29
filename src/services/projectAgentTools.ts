@@ -74,6 +74,12 @@ export const findReference = (references: ReferenceItem[], key: { id?: string; n
   references.find((ref) => (key.id && ref.id === key.id)
     || (key.name && sameName(ref.name, key.name) && (!key.type || ref.type === key.type)));
 
+/** The outfits that project_generate_outfits renders: the named ones, all, or those without an image. */
+export const outfitsToRender = (character: ReferenceItem | undefined, args: Record<string, unknown>) => {
+  const names = asStringArray(args.outfits);
+  return (character?.outfits || []).filter((outfit) => (names?.length ? names.some((name) => sameName(name, outfit.name)) : args.all === true || !outfit.imageUrl));
+};
+
 /** Create or update one reference; matched by id, else by type + name. */
 export const upsertReference = (references: ReferenceItem[], input: Record<string, unknown>, makeId: () => string) => {
   const type = asString(input.type) as ReferenceItem['type'] | undefined;
@@ -1213,11 +1219,11 @@ export const createProjectAgentExecutor = (ctx: ProjectAgentContext): Record<str
       const character = findReference(ctx.getState().references, { id: asString(args.referenceId), name: asString(args.referenceName), type: 'character' });
       if (!character) throw new Error('No character with that id or name.');
       if (!character.imageUrl) throw new Error(`${character.name} has no base reference image yet (project_generate_reference_image).`);
-      const names = asStringArray(args.outfits);
-      const targets = (character.outfits || []).filter((outfit) => (names?.length ? names.some((name) => sameName(name, outfit.name)) : args.all === true || !outfit.imageUrl));
+      const targets = outfitsToRender(character, args);
       if (targets.length === 0) throw new Error('No outfits to render (add them with project_upsert_outfits, or pass all: true).');
       const results = [];
       for (const outfit of targets) {
+        if (typeof args.__isApproved === 'function' && !args.__isApproved(outfit.id)) { results.push({ outfit: outfit.name, ok: false, error: CHANGED_SINCE_YES }); continue; }
         try {
           const { detail } = await (await ctx.automation('concept')).renderOutfit({ characterId: character.id, outfitId: outfit.id });
           await ctx.settle();
@@ -1492,6 +1498,10 @@ export const createProjectAgentExecutor = (ctx: ProjectAgentContext): Record<str
       const assertSameProject = () => {
         if (!isSameProject()) throw new Error('Another project was opened; the rest was not generated.');
       };
+      const assertApproved = () => {
+        assertSameProject();
+        if (typeof args.__isApproved === 'function' && !args.__isApproved(ref.id)) throw new Error(CHANGED_SINCE_YES);
+      };
       /** Only what changed, on the latest creature: edits made while a step ran stay. A new swatch goes on its material. */
       const save = (changes: Partial<CreatureWorkshop>, swatchOf?: string) => {
         assertSameProject();
@@ -1522,7 +1532,7 @@ export const createProjectAgentExecutor = (ctx: ProjectAgentContext): Record<str
       for (const step of steps) {
         if (step === 'materials') {
           for (const material of creature.materials || []) {
-            assertSameProject();
+            assertApproved();
             const updates = await automation.runCreatureStep({ referenceId: ref.id, creature, step: 'material', materialId: material.id });
             creature = { ...creature, ...updates };
             save(updates, material.id);
@@ -1531,7 +1541,7 @@ export const createProjectAgentExecutor = (ctx: ProjectAgentContext): Record<str
           continue;
         }
         if (!['clay', 'claySheet', 'face', 'combine'].includes(step)) continue;
-        assertSameProject();
+        assertApproved();
         const updates = await automation.runCreatureStep({ referenceId: ref.id, creature, step: step as 'clay' | 'claySheet' | 'face' | 'combine' });
         creature = { ...creature, ...updates };
         save(updates);

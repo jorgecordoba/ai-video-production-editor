@@ -85,7 +85,7 @@ interface AssetLibraryWorkspaceProps {
   /** Adds a generated image to the current project (the same path as every generated image). */
   onAddGeneratedMedia?: (item: MediaItem) => void;
   /** Imports files into the project media (same path as the Edit media bin). */
-  onImportFiles?: (files: FileList) => void | Promise<void>;
+  onImportFiles?: (files: File[]) => void | Promise<void>;
   /** At the end of its track, on the Edit page. False when no track takes it. */
   onAddToTimeline?: (mediaId: string) => boolean;
   /** A file of another project, copied into this one. False when it was left out. */
@@ -309,8 +309,10 @@ const AssetLibraryWorkspace: React.FC<AssetLibraryWorkspaceProps> = ({
   const [isImporting, setIsImporting] = useState(false);
   const [isDragOver, setIsDragOver] = useState(false);
 
-  const importFiles = async (files: FileList | null) => {
-    if (!onImportFiles || !files || files.length === 0) return;
+  const importFiles = async (list: FileList | null) => {
+    // A copy: the list of an input is emptied with it, and the import reads one file after another (#157).
+    const files = Array.from(list ?? []);
+    if (!onImportFiles || files.length === 0) return;
     setIsImporting(true);
     try {
       await onImportFiles(files);

@@ -13,6 +13,7 @@
  *
  * It holds no prompt, no key, no media and no text of a provider (some repeat part of the key in their errors).
  */
+const { messageOfError } = require('./disk-errors');
 const fs = require('fs/promises');
 const { constants } = require('fs');
 const path = require('path');
@@ -123,7 +124,7 @@ const createPaidJobs = ({ dataFolder, now = Date.now }) => {
       if (error?.code === 'EEXIST') return { isNew: false, job: await read(jobId) };
       live.delete(jobId);
       await fs.unlink(file).catch(() => undefined);
-      throw new Error(`The record of this paid request could not be written, so nothing was sent: ${error instanceof Error ? error.message : String(error)}`);
+      throw new Error(`The record of this paid request could not be written, so nothing was sent: ${messageOfError(error)}`);
     }
     return { isNew: true, job };
   };

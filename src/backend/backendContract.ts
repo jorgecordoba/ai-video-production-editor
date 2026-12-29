@@ -45,7 +45,7 @@ const assertMatches = (schema: Schema, value: unknown, what: string) => {
   assert.ok(check(value), `${what} is not what the contract says: ${ajv.errorsText(check.errors)}`);
 };
 
-const isBytes = (value: unknown) => value instanceof Uint8Array || value instanceof ArrayBuffer;
+const isBytes = (value: unknown) => value instanceof Uint8Array || value instanceof ArrayBuffer || value instanceof Blob;
 const jsonOf = (value: any): any => (Array.isArray(value) ? value.map(jsonOf) : value && typeof value === 'object'
   ? Object.fromEntries(Object.entries(value).filter(([, entry]) => entry !== undefined && !isBytes(entry)).map(([name, entry]) => [name, jsonOf(entry)])) : value);
 
@@ -154,6 +154,16 @@ export const testBackendContract = (name: string, start: (approvedFolder: string
     assert.deepEqual(await client.project.statProjectPath({ folderPath, relativePath: 'media/videos/ñ 1.bin' }), { exists: false });
     assert.equal(await client.project.fingerprintFile({ folderPath, relativePath: 'media/videos/ñ 1.bin' }), null);
     assert.equal(await read('media/videos/ñ 1.bin'), null);
+  });
+
+  contractTest('new files can go before the project that names them, and only the project counts as a save (#158)', async () => {
+    const folderPath = await makeProject();
+    const before = readFileSync(join(folderPath, 'project.json'), 'utf8');
+    assert.deepEqual(await client.project.saveFiles({ folderPath, assets: [{ relativePath: 'media/videos/large.bin', data: new Blob([new Uint8Array(PNG)]) }] }), { ok: true });
+    assert.deepEqual(readFileSync(join(folderPath, 'media/videos/large.bin')), PNG);
+    assert.equal(readFileSync(join(folderPath, 'project.json'), 'utf8'), before);
+    for (const relativePath of ['../out.bin', 'project.json']) await refused(client.project.saveFiles({ folderPath, assets: [{ relativePath, data: new Uint8Array(PNG) }] }), relativePath);
+    assert.equal((await client.project.saveProject({ folderPath, project: { version: 3, name: 'Film' }, assets: [] })).ok, true);
   });
 
   contractTest('nothing is read or written outside the folder of the project', async () => {

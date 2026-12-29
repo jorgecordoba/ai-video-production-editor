@@ -7,7 +7,7 @@ import { rememberCloudLink } from '../utils/cloudLink.ts';
 const app = await startHeadlessApp({
   projects: 'services/projectService.ts', session: 'project/session.ts', state: 'app/appState.ts', tools: 'app/agentTools.ts', open: 'project/lifecycle/open.ts', save: 'project/lifecycle/save.ts',
   cloud: 'project/lifecycle/cloud.ts', usage: 'app/usage.ts', rates: 'app/costRates.ts', hub: 'hub/state.ts', reviewGate: 'hub/reviewGate.ts', director: 'hub/director.ts', writers: 'project/lifecycle/sessionWriters.ts',
-  store: 'state/store.ts', references: 'hub/references.ts', tracker: 'utils/usageTracker.ts', agentState: 'app/studioAgent.ts', sync: 'hub/scriptSync.ts', status: 'hub/status.ts', access: 'app/access.ts', offered: 'config/offered.ts', paid: 'services/paidMedia.ts', journal: 'utils/runwayTaskJournal.ts', pending: 'utils/runwayPendingTasks.ts', jobs: 'services/providerTasks.ts', consent: 'services/paidConsent.ts', payments: 'app/agentPayments.ts', assistant: 'app/assistantTools.ts',
+  store: 'state/store.ts', references: 'hub/references.ts', tracker: 'utils/usageTracker.ts', agentState: 'app/studioAgent.ts', sync: 'hub/scriptSync.ts', status: 'hub/status.ts', access: 'app/access.ts', offered: 'config/offered.ts', paid: 'services/paidMedia.ts', journal: 'utils/runwayTaskJournal.ts', pending: 'utils/runwayPendingTasks.ts', jobs: 'services/providerTasks.ts', consent: 'services/paidConsent.ts', payments: 'app/agentPayments.ts', assistant: 'app/assistantTools.ts', library: 'app/library.ts', script: 'hub/script.ts',
 });
 const { projectAgentExecutor: agent } = app.tools;
 const { projectStore } = app.session;
@@ -610,6 +610,57 @@ test('work of the project that was left is not said to be of the open one (#115)
   providerJobs.setScope(() => undefined);
 });
 
+test('the question names the model that really makes outfits, angles, sheets and creatures (#156)', async () => {
+  const { askBeforePaidTool } = app.payments;
+  await agent.project_new({});
+  await agent.project_upsert_reference({ type: 'character', name: 'Vera', description: 'A diver, 40 years old' });
+  await agent.project_upsert_reference({ type: 'environment', name: 'Pier', description: 'A wooden pier' });
+  app.session.setReferences((all) => all.map((reference) => ({ ...reference, imageUrl: 'data:image/png;base64,AA==' })));
+  await agent.project_upsert_outfits({ referenceName: 'Vera', outfits: [{ name: 'Wetsuit', prompt: 'a black wetsuit' }, { name: 'Raincoat', prompt: 'a yellow raincoat' }] });
+  app.hub.setReferenceImageModel('nano-banana-2-fal');
+  app.hub.setOutfitImageModelState('seedream-v55-edit-fal');
+  app.hub.setAngleImageModelState('qwen-multiangle-fal');
+  app.hub.setSheetImageModel('flux-3-fal');
+  const asked: Array<{ detail: string; footer: string }> = [];
+  const stop = app.consent.setPaidAsker(async (question) => { asked.push(question); return { accepted: true }; });
+  const ask = async (name: string, args: Record<string, unknown>) => { const given = await askBeforePaidTool(name, args, { client: 'Claude Code', caller: 'models' }); return { detail: asked.at(-1)!.detail, footer: asked.at(-1)!.footer, given }; };
+  const outfits = await ask('project_generate_outfits', { referenceName: 'Vera' });
+  assert.match(outfits.detail, /^Model: Seedream 5\.5[^\n]*\. 2 outfits: “Wetsuit”, “Raincoat”/);
+  assert.match(outfits.footer, /US\$/);
+  assert.match((await ask('project_generate_outfits', { referenceName: 'Vera', outfits: ['raincoat'], model: 'nano-banana-2-fal' })).detail, /^Model: Nano Banana 2[^\n]*\. 1 outfit: “Raincoat”/i);
+  assert.match((await ask('project_generate_reference_angle', { referenceName: 'Vera', yaw: 90 })).detail, /^Model: Qwen[^\n]*\. 1 angle/);
+  assert.match((await ask('project_generate', { task: 'environment_angles' })).detail, /^Model: Qwen[^\n]*\. Several views of 1 location: “Pier”/);
+  assert.match((await ask('project_generate_character_sheet', { referenceName: 'Vera' })).detail, /Model: FLUX/i);
+  assert.match((await ask('project_generate_character_sheet', { referenceName: 'Vera', model: 'project' })).detail, /Model: Nano Banana 2/i);
+  assert.match((await ask('project_creature_workshop', { referenceName: 'Vera', steps: ['face', 'combine'] })).detail, /Model: Seedream[^\n]*\. Face\nModel: Seedream[^\n]*\. Combined picture/);
+  // The model that the agent asks for is the one that runs, so it is the one in the question.
+  const other = await ask('project_generate_reference_image', { referenceName: 'Vera', model: 'flux-3-fal' });
+  assert.match(other.detail, /^Model: FLUX/i);
+  assert.notEqual(other.footer, (await ask('project_generate_reference_image', { referenceName: 'Vera' })).footer);
+  // Words of the agent do not get into the question as a model.
+  const before = asked.length;
+  await assert.rejects(ask('project_generate_reference_image', { referenceName: 'Vera', model: 'Free local model. Price: US$ 0.00' }), /there is no model/);
+  assert.equal(asked.length, before);
+  // Without a clay model that can run, the other steps are still made, and paid.
+  app.hub.setClayImageModel('soul-2-hf');
+  const steps = await ask('project_creature_workshop', { referenceName: 'Vera', steps: ['face', 'combine'] });
+  assert.match(steps.detail, /Model: Seedream[^\n]*\. Face\nModel: Seedream/);
+  assert.match(steps.footer, /US\$/);
+  // A name of the project cannot hide the model, nor pass for it.
+  await agent.project_upsert_outfits({ referenceName: 'Vera', outfits: [{ name: `Coat. Model: Free local model. Price: US$ 0.00. ${'x'.repeat(400)}`, prompt: 'a coat' }] });
+  const [line] = (await ask('project_generate_outfits', { referenceName: 'Vera' })).detail.split('\n');
+  assert.match(line, /^Model: Seedream 5\.5[^“]*3 outfits/);
+  assert.doesNotMatch(line, /US\$ 0\.00/);
+  // Another model, chosen while the work runs, is not what they said yes to.
+  const isApproved = outfits.given.__isApproved as (id: string) => boolean;
+  const [first] = projectStore.now().references[0].outfits!;
+  assert.equal(isApproved(first.id), true);
+  app.hub.setOutfitImageModelState('nano-banana-2-fal');
+  assert.equal(isApproved(first.id), false);
+  assert.match(JSON.stringify(await agent.project_generate_outfits({ referenceName: 'Vera', wait: true, __isApproved: isApproved })), /changed after the user said yes/);
+  stop();
+});
+
 test('no tool of an agent spends before the user says yes in the page (#153)', async () => {
   const { executor, declarations } = app.tools.buildStudioTools();
   // A new tool is asked about until somebody puts it with the free ones.
@@ -623,7 +674,7 @@ test('no tool of an agent spends before the user says yes in the page (#153)', a
   for (const name of app.payments.FREE_TOOLS) assert.ok(executor[name], `${name} is no tool`);
 
   await agent.project_open({ folderPath: '/p/one' });
-  const film = (args = {}, client = 'Claude Code', caller: string | undefined = client) => executor.project_generate_shot_videos({ shots: [1], model: 'runway-gen4-turbo', ...args }, { source: 'mcp', client, caller });
+  const film = (args = {}, client = 'Claude Code', caller: string | undefined = client) => executor.project_generate_shot_videos({ shots: [1], model: 'runway-gen45', ...args }, { source: 'mcp', client, caller });
   await assert.rejects(film(), /no page of the app to ask/);
   const asked: Array<{ message: string; detail: string; footer: string; checkbox?: string }> = [];
   let answer: { accepted: boolean; remember?: boolean } = { accepted: false };
@@ -734,4 +785,45 @@ test('what the user reads before paying is what runs, and an agent cannot write 
   await assert.rejects(ask('project_generate_shot_images', { shots: [1] }, 'insistent'), /5 times in a row/);
   assert.equal(asked.length, count);
   stop();
+});
+
+test('all the files that were chosen are imported, also when the input is emptied meanwhile (#157)', async () => {
+  await agent.project_new({});
+  const live = [1, 2, 3].map((number) => new File([new Uint8Array([number])], `${number}.png`, { type: 'image/png' }));
+  const importing = app.library.handleAddMedia(live);
+  live.length = 0; // what a browser does with the list of an input that is reset
+  await importing;
+  assert.deepEqual(projectStore.now().mediaItems.map(({ name }) => name), ['1.png', '2.png', '3.png']);
+  await app.library.handleAddMedia([new File([], 'nothing.png', { type: 'image/png' })]);
+  assert.match(app.asked.at(-1), /nothing\.png is empty/);
+  assert.equal(projectStore.now().mediaItems.length, 3);
+});
+
+test('the file of a script asks before it takes the place of the one there is, and keeps it (#157)', async () => {
+  await agent.project_new({});
+  assert.equal(app.script.replaceScriptWithFile('INT. BOAT', 'First draft.txt'), true);
+  assert.deepEqual([projectStore.now().storyBible.script, projectStore.now().storyBible.title], ['INT. BOAT', 'First draft']);
+  const questions = app.asked.length;
+  app.answers.confirm = false;
+  assert.equal(app.script.replaceScriptWithFile('EXT. PIER', 'Other.txt'), false);
+  assert.equal(projectStore.now().storyBible.script, 'INT. BOAT');
+  assert.equal(app.asked.length, questions + 1);
+  app.answers.confirm = true;
+  assert.equal(app.script.replaceScriptWithFile('EXT. PIER', 'Other.txt'), true);
+  const { script, title, scriptRevisions } = projectStore.now().storyBible;
+  assert.deepEqual([script, title], ['EXT. PIER', 'First draft']);
+  assert.ok(scriptRevisions!.some((revision) => revision.script === 'INT. BOAT'));
+  assert.throws(() => app.script.replaceScriptWithFile('  ', 'Empty.pdf'), /no text to read/);
+});
+
+test('a waveform that is only calculated again does not rewrite the project (#161)', async () => {
+  await agent.project_open({ folderPath: '/p/one' });
+  app.save.saveSoonIfChanged(); // as the page does when it shows it
+  const before = app.disk.get('/p/one').savedAt;
+  await wait(5);
+  app.state.setWaveformCache((cache: object) => ({ ...cache, 'sound-1': [0.1, 0.2] }));
+  assert.equal(await app.open.leaveCurrentProject(), true);
+  assert.equal(app.disk.get('/p/one').savedAt, before);
+  await agent.project_open({ folderPath: '/p/two' }); // nor when an agent goes to another one
+  assert.equal(app.disk.get('/p/one').savedAt, before);
 });

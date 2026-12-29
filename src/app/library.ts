@@ -1,7 +1,8 @@
 import type { LibraryAsset } from '../hooks/useLibraryAssets';
 import type { MediaItem } from '../types';
 import { repointReviewShots } from '../utils/mergedShotReferences';
-import { generateWaveformData, getVideoDuration } from '../utils/helpers';
+import { generateWaveformData, getVideoDuration, readVideoFacts } from '../utils/helpers';
+import { MOST_FILE_BYTES, tooLargeMessage } from '../utils/fileLimits.ts';
 import { backend } from '../backend/client.ts';
 import {
     inferImportedMediaType,
@@ -96,11 +97,17 @@ export const buildMediaItemFromLibraryAsset = (asset: LibraryAsset, url: string)
     };
 };
 
-export const handleAddMedia = async (files: FileList) => {
+/** `chosen` may be the live list of an input, which is empty as soon as the input is: it is copied first (#157). */
+export const handleAddMedia = async (chosen: FileList | readonly File[]) => {
+    const files = Array.from(chosen);
+    const refused: string[] = [];
+    const unseen: string[] = [];
     const session = getProjectSession();
     const newItems: MediaItem[] = [];
     for (let i = 0; i < files.length; i++) {
         const file = files[i];
+        if (file.size === 0) { refused.push(`${file.name} is empty.`); continue; }
+        if (file.size > MOST_FILE_BYTES) { refused.push(tooLargeMessage(file.name, file.size)); continue; }
         const mediaId = `upload-${Date.now()}-${i}`;
         let type: 'video' | 'image' | 'audio' = inferImportedMediaType(file);
         // Unknown is not five seconds: it would be taken for the end of the file.
@@ -130,9 +137,12 @@ export const handleAddMedia = async (files: FileList) => {
 
             if (!duration) {
                 try {
-                    duration = await getVideoDuration(url);
+                    const facts = await readVideoFacts(url);
+                    duration = facts.duration;
+                    if (!facts.hasPicture) unseen.push(file.name);
                 } catch (e) {
                     console.error("Error getting video duration", e);
+                    unseen.push(file.name);
                 }
             }
         } else if (type === 'audio') {
@@ -159,7 +169,12 @@ export const handleAddMedia = async (files: FileList) => {
         registerMediaFile(mediaId, file);
     }
     if (session !== getProjectSession()) { alert('Another project was opened meanwhile: the files were not imported.'); return; }
-    setMediaItems(prev => [...prev, ...newItems]);
+    if (newItems.length) setMediaItems(prev => [...prev, ...newItems]);
+    const notes = [
+        refused.length ? `Not imported:\n${refused.join('\n')}` : '',
+        unseen.length ? `This browser cannot show the pictures of ${unseen.join(', ')} (ProRes, for example): the player stays black. If it is a video, the film can still be exported with it. To see it here, import an H.264 version (.mp4) instead.` : '',
+    ].filter(Boolean);
+    if (notes.length) alert(notes.join('\n\n'));
 };
 
 export const handleImportLibraryAsset = async (given: LibraryAsset, options: LibraryImportOptions = {}): Promise<MediaItem | null> => {

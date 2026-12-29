@@ -113,6 +113,31 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Done' }
         default: { $ref: '#/components/responses/Failed' }
+  /project/saveFiles:
+    post:
+      operationId: project.saveFiles
+      tags: [project]
+      summary: 'Writes new media only, before the saveProject that names them: for a save too large for one request'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SaveFiles' }
+          multipart/form-data:
+            schema:
+              type: object
+              description: '`request` is the JSON; the bytes of `assets[n]` are the part `asset-n`, and that entry has no `data`.'
+              required: [request]
+              properties:
+                request: { $ref: '#/components/schemas/SaveFiles' }
+              additionalProperties: { type: string, contentMediaType: application/octet-stream }
+      responses:
+        '200':
+          description: The answer
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Done' }
+        default: { $ref: '#/components/responses/Failed' }
   /project/saveProject:
     post:
       operationId: project.saveProject
@@ -1566,6 +1591,14 @@ components:
     Done: { type: object, required: [ok], properties: { ok: { type: boolean }, error: { type: [string, 'null'] } } }
     Stat: { type: object, required: [exists], properties: { exists: { type: boolean }, mtimeMs: { type: number }, size: { type: integer } } }
     Project: { type: object, additionalProperties: true, description: 'The content of project.json. Fields this version does not know are kept (#95)', properties: { version: { type: [number, string] }, name: { type: string } } }
+    SaveFiles:
+      type: object
+      required: [folderPath, assets]
+      properties:
+        folderPath: { $ref: '#/components/schemas/FolderPath' }
+        assets:
+          type: array
+          items: { type: object, required: [relativePath], properties: { relativePath: { $ref: '#/components/schemas/RelativePath' }, data: { type: string }, encoding: { const: utf8 } } }
     SaveProject:
       type: object
       required: [folderPath, project]

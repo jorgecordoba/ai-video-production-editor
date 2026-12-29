@@ -4,10 +4,10 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { execFileSync } = require('child_process');
+const { execFileSync, spawn } = require('child_process');
 const ffmpegStatic = require('ffmpeg-static');
 const { setFileGuard } = require('./ffmpeg-handler');
-const { exportFilm, exactRate, fileStem, registerFilmExportIpc } = require('./film-export');
+const { cleanLeftExports, exportFilm, exactRate, fileStem, registerFilmExportIpc } = require('./film-export');
 
 const options = { skip: !ffmpegStatic || !fs.existsSync(ffmpegStatic), timeout: 120000 };
 const RED = 81;
@@ -298,4 +298,31 @@ test('29.97 is thirty thousand over a thousand and one', () => {
     assert.equal(exactRate(23.976).frame, '1001/24000');
     assert.equal(exactRate(25).text, '25');
     assert.equal(exactRate('x').text, '24');
+});
+
+test('what the export of a server that crashed left is stopped and deleted (#160)', { skip: process.platform === 'win32' }, async () => {
+    const folder = makeFolder();
+    const notes = path.join(folder, 'notes');
+    const work = fs.mkdtempSync(path.join(os.tmpdir(), 'avpe-film-'));
+    const partial = path.join(folder, '.film-1-2.partial.mp4');
+    const mine = path.join(folder, 'mine.mp4');
+    fs.mkdirSync(notes);
+    for (const file of [partial, mine]) fs.writeFileSync(file, 'x');
+    const start = (...names) => spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)', ...names], { stdio: 'ignore' });
+    const encoder = start(partial);
+    const other = start('something else');
+    const gone = start('gone');
+    const ended = new Promise((resolve) => { encoder.once('exit', resolve); });
+    await new Promise((resolve) => { gone.once('exit', resolve); gone.kill('SIGKILL'); });
+    fs.writeFileSync(path.join(notes, 'a.json'), JSON.stringify({ server: gone.pid, encoder: encoder.pid, partial, work }));
+    // A number that is of another program by now, and a file that no export makes: both stay.
+    fs.writeFileSync(path.join(notes, 'b.json'), JSON.stringify({ server: gone.pid, encoder: other.pid, partial: mine, work: folder }));
+    // One that says nothing useful, and one whose empty name every command has.
+    fs.writeFileSync(path.join(notes, 'c.json'), 'null');
+    fs.writeFileSync(path.join(notes, 'd.json'), JSON.stringify({ server: 0, encoder: other.pid, partial: '' }));
+    await new Promise((resolve) => { setTimeout(resolve, 200); });
+    await cleanLeftExports(notes);
+    await ended;
+    assert.deepEqual([fs.existsSync(partial), fs.existsSync(work), fs.existsSync(mine), other.exitCode ?? other.signalCode, fs.readdirSync(notes)], [false, false, true, null, []]);
+    other.kill('SIGKILL');
 });

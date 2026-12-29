@@ -329,3 +329,16 @@ test('an older project opens: images inside project.json stay, dead and unsafe a
   await saveProjectToFolder('/i5', { ...snapshot({}), references: project.references, storyBible: project.storyBible } as any);
   assert.doesNotMatch(JSON.stringify(saved['/i5']), /data:image|blob:/);
 });
+
+test('a save too large for one request sends the files first, and project.json with none of them (#158)', async () => {
+  const api = (globalThis as any).window.studioBackend.project;
+  const sent: Array<[string, number]> = [];
+  const large = (size: number) => { const blob = new Blob([image(1)], { type: 'image/png' }); Object.defineProperty(blob, 'size', { value: size }); return blob; };
+  (globalThis as any).window.studioBackend = { project: new Proxy(api, { get: (target, key) => (key === 'saveFiles' ? async ({ assets }: any) => { sent.push(['files', assets.length]); return { ok: true }; } : key === 'saveProject' ? async ({ folderPath, project, assets }: any) => { sent.push(['project', assets.filter(({ data }: any) => data instanceof Blob).length]); saved[folderPath] = project; return { ok: true }; } : target[key]) }) };
+  const sizes = new Map([['blob:a', 200], ['blob:b', 200], ['blob:c', 200], ['blob:huge', 3000]].map(([url, mb]) => [url as string, (mb as number) * 1024 * 1024]));
+  globalThis.fetch = (async (url: string) => ({ ok: true, blob: async () => large(sizes.get(String(url))!) })) as any;
+  const result = await saveProjectToFolder('/big', snapshot({ characterSheetVersions: [...sizes.keys()] }));
+  assert.deepEqual(sent.map(([kind]) => kind).at(-1), 'project');
+  assert.equal(sent.filter(([kind]) => kind === 'files').length, 2, 'never more than 256 MB in one');
+  assert.deepEqual(result.unreadableAssets.map(({ url, reason }) => [url, /2\.0 GB at most/.test(reason)]), [['blob:huge', true]]);
+});
