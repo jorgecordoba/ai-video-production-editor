@@ -59,7 +59,7 @@ const openStoryBible = (saved: LoadedProject['storyBible'], initial: StoryBible)
   const bible = { ...saved } as StoryBible;
   for (const key of ['logline', 'plotBeats', 'script', 'productionGuidelines'] as const) if (typeof bible[key] !== 'string') bible[key] = '';
   bible.characters = listOf(bible.characters);
-  if (bible.title !== undefined && typeof bible.title !== 'string') bible.title = '';
+  for (const key of ['title', 'directorPersona', 'directorPersonaPrompt'] as const) if (bible[key] !== undefined && typeof bible[key] !== 'string') bible[key] = '';
   return bible;
 };
 

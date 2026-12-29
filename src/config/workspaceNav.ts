@@ -1,6 +1,6 @@
 import type React from 'react';
 import type { Workspace } from '../types';
-import { UIMode, getWorkspaceDisplayLabel, getWorkspaceGroupDisplayLabel } from './uiModes';
+import { UIMode, getWorkspaceDisplayLabel, getWorkspaceGroupDisplayLabel, isOpenedFromSettings } from './uiModes';
 import {
   ScriptIcon,
   BoxIcon,
@@ -126,6 +126,8 @@ export const resolveWorkspaceNav = ({
       const items = group.items
         .filter((item) => {
           if (allowed && !allowed.has(item.id)) return false;
+          // While it is open it has its place, so that the sidebar and the breadcrumb say where the user is.
+          if (isOpenedFromSettings(item.id, uiMode) && item.id !== activeWorkspace) return false;
           if (!showReview && item.id === 'REVIEW') return false;
           if (!showRequests && item.id === 'REQUESTS') return false;
           return true;

@@ -8,6 +8,38 @@ import { projectStore } from '../../../project/session.ts';
 import { DraftTextarea, DraftInput } from '../../components/DraftField.tsx';
 import { observer } from '../../../state/observer.ts';
 
+/** Where the project belongs. Not about personas: Simple shows it without them. */
+export const ProjectGroupFields = observer(function ProjectGroupFields() {
+    const { storyBible } = projectStore.get();
+    return (
+        <details className="script-more">
+            <summary>Project group and subgroup</summary>
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                <div>
+                    <label className="block text-xs font-bold text-gray-400 uppercase tracking-wider mb-1">Project Group</label>
+                    <DraftInput
+                        type="text"
+                        value={storyBible.projectGroup}
+                        onCommit={(text) => updateBible({ projectGroup: text })}
+                        className="w-full bg-gray-900 border border-gray-700 rounded-lg p-3 text-sm focus:ring-2 focus:ring-indigo-500 transition-shadow text-white"
+                        placeholder="Client / Show / Franchise"
+                    />
+                </div>
+                <div>
+                    <label className="block text-xs font-bold text-gray-400 uppercase tracking-wider mb-1">Subgroup</label>
+                    <DraftInput
+                        type="text"
+                        value={storyBible.projectSubgroup}
+                        onCommit={(text) => updateBible({ projectSubgroup: text })}
+                        className="w-full bg-gray-900 border border-gray-700 rounded-lg p-3 text-sm focus:ring-2 focus:ring-indigo-500 transition-shadow text-white"
+                        placeholder="Campaign / Season / Batch"
+                    />
+                </div>
+            </div>
+        </details>
+    );
+});
+
 /** Who writes: the persona, its stacks and the user's own ones. */
 export const ScriptPersonaSettings = observer(function ScriptPersonaSettings() {
     const { directorPersona, personaImportOpen, personaImportText, personaImportError, directorPersonaPromptOverride, cameraPresetId, lensPresetId, personaPresetLightingId, personaPresetName, personaPresetPersonaId, personaPresetCameraId, personaPresetLensId } = hub.get();
@@ -223,31 +255,7 @@ export const ScriptPersonaSettings = observer(function ScriptPersonaSettings() {
                             ))}
                         </div>
                     )}
-                    <details className="script-more">
-                        <summary>Project group and subgroup</summary>
-                        <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-                            <div>
-                                <label className="block text-xs font-bold text-gray-400 uppercase tracking-wider mb-1">Project Group</label>
-                                <DraftInput
-                                    type="text"
-                                    value={storyBible.projectGroup}
-                                    onCommit={(text) => updateBible({ projectGroup: text })}
-                                    className="w-full bg-gray-900 border border-gray-700 rounded-lg p-3 text-sm focus:ring-2 focus:ring-indigo-500 transition-shadow text-white"
-                                    placeholder="Client / Show / Franchise"
-                                />
-                            </div>
-                            <div>
-                                <label className="block text-xs font-bold text-gray-400 uppercase tracking-wider mb-1">Subgroup</label>
-                                <DraftInput
-                                    type="text"
-                                    value={storyBible.projectSubgroup}
-                                    onCommit={(text) => updateBible({ projectSubgroup: text })}
-                                    className="w-full bg-gray-900 border border-gray-700 rounded-lg p-3 text-sm focus:ring-2 focus:ring-indigo-500 transition-shadow text-white"
-                                    placeholder="Campaign / Season / Batch"
-                                />
-                            </div>
-                        </div>
-                    </details>
+                    <ProjectGroupFields />
                 </div>
             </details>
         </div>

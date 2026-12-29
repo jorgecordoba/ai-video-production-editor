@@ -18,7 +18,8 @@ type Props = {
   /** Extra line under the header (FireRed, ComfyUI …). */
   hint?: string;
   moodboardCount: number;
-  onOpenMoodboard: () => void;
+  /** Not given: the moodboard has no place here. */
+  onOpenMoodboard?: () => void;
 };
 
 const isImageFile = (file: File) => file.type.startsWith('image/') || /\.(png|jpe?g|webp|gif|bmp|tiff?)$/i.test(file.name);
@@ -232,12 +233,14 @@ export const ReferenceTray: React.FC<Props> = ({
         </div>
       )}
 
-      <div className="flex items-center justify-between text-[11px] text-gray-500">
-        <span>{moodboardCount} moodboard image{moodboardCount === 1 ? '' : 's'}</span>
-        <button type="button" className="underline hover:text-gray-300" onClick={onOpenMoodboard} data-automation-id="image-gen.references.open-moodboard">
-          Edit moodboard
-        </button>
-      </div>
+      {onOpenMoodboard && (
+        <div className="flex items-center justify-between text-[11px] text-gray-500">
+          <span>{moodboardCount} moodboard image{moodboardCount === 1 ? '' : 's'}</span>
+          <button type="button" className="underline hover:text-gray-300" onClick={onOpenMoodboard} data-automation-id="image-gen.references.open-moodboard">
+            Edit moodboard
+          </button>
+        </div>
+      )}
     </div>
   );
 };

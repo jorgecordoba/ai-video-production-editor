@@ -58,6 +58,19 @@ const BEGINNER_LABELS: Partial<Record<Workspace, string>> = {
     EXPORT: 'Download',
 };
 
+/** The bar of the last pages has short names; in Simple they are those of the sidebar (#216). */
+const PAGE_BAR_LABELS: Record<UIMode, Partial<Record<Workspace, string>>> = {
+    beginner: { ASSET_LIBRARY: 'Upload', EDIT: 'Edit', EXPORT: 'Download' },
+    pro: { ASSET_LIBRARY: 'Media', EDIT: 'Edit', EXPORT: 'Deliver' },
+};
+
+export const getPageBarLabel = (workspace: Workspace, mode: UIMode): string => PAGE_BAR_LABELS[mode][workspace] ?? workspace;
+
+/** Pages that Simple opens from Settings, not from the sidebar (#216). */
+const OPENED_FROM_SETTINGS: Partial<Record<UIMode, Workspace[]>> = { beginner: ['LOCAL_AI'] };
+
+export const isOpenedFromSettings = (workspace: Workspace, mode: UIMode): boolean => Boolean(OPENED_FROM_SETTINGS[mode]?.includes(workspace));
+
 const BEGINNER_GROUP_LABELS: Record<string, string> = {
     PROJECTS: 'Start',
     CREATE: 'Create',

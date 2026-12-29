@@ -7,7 +7,7 @@ import { rememberCloudLink } from '../utils/cloudLink.ts';
 const app = await startHeadlessApp({
   projects: 'services/projectService.ts', session: 'project/session.ts', state: 'app/appState.ts', tools: 'app/agentTools.ts', open: 'project/lifecycle/open.ts', save: 'project/lifecycle/save.ts', film: 'hub/filmShot.ts',
   cloud: 'project/lifecycle/cloud.ts', usage: 'app/usage.ts', rates: 'app/costRates.ts', effective: 'app/effectiveCostRates.ts', hub: 'hub/state.ts', reviewGate: 'hub/reviewGate.ts', director: 'hub/director.ts', writers: 'project/lifecycle/sessionWriters.ts',
-  store: 'state/store.ts', references: 'hub/references.ts', tracker: 'utils/usageTracker.ts', agentState: 'app/studioAgent.ts', sync: 'hub/scriptSync.ts', status: 'hub/status.ts', access: 'app/access.ts', offered: 'config/offered.ts', paid: 'services/paidMedia.ts', journal: 'utils/runwayTaskJournal.ts', pending: 'utils/runwayPendingTasks.ts', jobs: 'services/providerTasks.ts', consent: 'services/paidConsent.ts', payments: 'app/agentPayments.ts', assistant: 'app/assistantTools.ts', library: 'app/library.ts', script: 'hub/script.ts', filming: 'hub/filmingSettings.ts', batch: 'hub/filmBatch.ts', guard: 'mcp/paidGuard.ts', progress: 'hub/progress.ts',
+  store: 'state/store.ts', references: 'hub/references.ts', tracker: 'utils/usageTracker.ts', agentState: 'app/studioAgent.ts', sync: 'hub/scriptSync.ts', status: 'hub/status.ts', access: 'app/access.ts', offered: 'config/offered.ts', paid: 'services/paidMedia.ts', journal: 'utils/runwayTaskJournal.ts', pending: 'utils/runwayPendingTasks.ts', jobs: 'services/providerTasks.ts', consent: 'services/paidConsent.ts', payments: 'app/agentPayments.ts', assistant: 'app/assistantTools.ts', library: 'app/library.ts', script: 'hub/script.ts', filming: 'hub/filmingSettings.ts', batch: 'hub/filmBatch.ts', guard: 'mcp/paidGuard.ts', progress: 'hub/progress.ts', phase: 'hub/phase.ts', personas: 'hub/personas.ts', memory: 'services/geminiEmbeddingService.ts',
 });
 const { projectAgentExecutor: agent } = app.tools;
 const { projectStore } = app.session;
@@ -980,4 +980,58 @@ test('Project Hub asks for the script first, and the references of Concept count
   await agent.project_update_story({ script: 'INT. SHIP - NIGHT' });
   app.session.setReferences([{ id: 'mara', type: 'character', name: 'Mara', description: '', imageUrl: 'data:image/png;base64,AA==' }]);
   assert.deepEqual([step('script').complete, step('references').complete, step('references').detail], [true, true, '1 reference image(s) available.']);
+});
+
+test('Simple has four steps, keeps the others under More steps, and hides nothing that is in use (#216)', async (t) => {
+  const ids = (list: Array<{ id: string }>) => list.map(({ id }) => id);
+  const { phase, progress, personas, hub, access } = app;
+  t.after(() => { app.state.setUiMode('pro'); hub.setActivePhase('script'); hub.setDirectorPersona('none'); });
+  await agent.project_new({});
+  hub.setActivePhase('filming');
+
+  app.state.setUiMode('pro');
+  assert.deepEqual(ids(phase.getPhases()), ['script', 'worldbuilding', 'concept', 'storyboard', 'filming', 'review', 'marketing']);
+  assert.deepEqual([phase.getOptionalPhases().length, progress.getNextPhase()?.id, personas.getShowPersonas()], [0, 'review', true]);
+  assert.ok(ids(access.getWorkspaceNav().items).includes('LOCAL_AI'));
+
+  app.state.setUiMode('beginner');
+  assert.deepEqual(ids(phase.getPhases()), ['script', 'concept', 'storyboard', 'filming']);
+  assert.deepEqual(ids(phase.getOptionalPhases()), ['worldbuilding', 'review', 'marketing']);
+  assert.deepEqual([progress.getNextPhase(), progress.getMoreStepsOpen(), personas.getShowPersonas()], [null, false, false]);
+  // An optional step that is open has its place between the others.
+  hub.setActivePhase('worldbuilding');
+  assert.deepEqual([ids(phase.getStepsInOrder())[progress.getCurrentPhaseIndex() - 1], progress.getNextPhase()?.id], ['script', 'concept']);
+
+  // What the project already has is seen.
+  app.session.setStoryBible((bible: object) => ({ ...bible, worldbuilding: { premise: 'The sea rose.' } }));
+  assert.equal(progress.getMoreStepsOpen(), true);
+  hub.setMoreStepsOpen(false);
+  assert.equal(progress.getMoreStepsOpen(), false, 'the user closed it');
+  await agent.project_upsert_shots({ shots: [{ description: 'The quay' }] });
+  assert.equal(personas.getShowPersonas(), false);
+  app.session.setShotPrompts((shots: object[]) => shots.map((shot) => ({ ...shot, directorPersonaOverride: 'custom' })));
+  assert.equal(personas.getShowPersonas(), true);
+
+  // Local AI is not in the sidebar, but it can be opened, and then it is there.
+  assert.ok(!ids(access.getWorkspaceNav().items).includes('LOCAL_AI') && access.canAccessWorkspace('LOCAL_AI'));
+  const before = app.state.app.now().activeWorkspace;
+  app.state.setActiveWorkspace('LOCAL_AI');
+  assert.equal(access.getWorkspaceNav().activeItem?.id, 'LOCAL_AI');
+  app.state.setActiveWorkspace(before);
+
+  await agent.project_new({});
+  const uses = (change: object) => { app.session.setStoryBible((bible: object) => ({ ...bible, ...change })); return personas.getShowPersonas(); };
+  assert.equal(uses({ directorPersonaPresets: [{ id: 'a', label: { toString: 1 } }], directorPersonas: [null, { id: 'a', label: { toString: 1 }, prompt: 'p' }], directorPersonaPrompt: 'An old text' }), false, 'nothing that can be used');
+  assert.equal(uses({ directorPersonaPresets: 'bad', directorPersonas: [{ id: { toString: 1 }, label: 'Other', prompt: 'p' }, { id: 5, label: 'Mine', prompt: 'Cold light' }] }), true);
+  assert.equal(uses({ directorPersonas: undefined, directorPersona: 'custom' }), true, 'before the page copies it');
+  assert.equal(uses({ directorPersona: 'none' }), false);
+  hub.setShotPersonaFilter('custom');
+  assert.equal(personas.getShowPersonas(), true, 'the filter that hides shots can be cleared');
+  hub.setShotPersonaFilter('all');
+  assert.equal(hub.hub.now().moreStepsOpen, null, 'another project decides by itself');
+});
+
+test('context memory reads the text of the custom persona only while that one is chosen (#216)', () => {
+  const text = (directorPersona: string) => app.memory.buildProjectContextText({ title: 'Harbour', directorPersonaPrompt: 'Cold light', directorPersona });
+  assert.deepEqual([text('none'), text('custom')], ['Project: Harbour', 'Project: Harbour\nDirector intent: Cold light']);
 });

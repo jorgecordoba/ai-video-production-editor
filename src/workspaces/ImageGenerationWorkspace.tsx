@@ -80,6 +80,8 @@ interface ImageGenerationWorkspaceProps {
   runwayPendingTasks?: RunwayPendingTask[];
   onRunwayPendingTasksChange?: (update: (prev: RunwayPendingTask[]) => RunwayPendingTask[]) => void;
   isProjectSessionCurrent?: () => boolean;
+  /** Simple mode: only what makes an image, and whatever is already in use (#216). */
+  simple?: boolean;
 }
 
 
@@ -705,6 +707,7 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
   runwayPendingTasks,
   onRunwayPendingTasksChange,
   isProjectSessionCurrent,
+  simple = false,
 }) => {
   const uiPrefsScope = useMemo(
     () => buildWorkspaceUiPrefsScope(currentProjectPath, currentProjectName),
@@ -939,6 +942,27 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
   const supportsLora = LORA_SUPPORTED_MODELS.has(modelId);
   const hasMoodboard = moodboard.length > 0;
   const isComfyUi = modelId === 'comfyui';
+  // What Simple leaves out is there while it is in use: what runs, and what it made, can always be reached (#216).
+  const inUse = {
+    generate: true,
+    moodboard: hasMoodboard,
+    relight: relightIsRunning || Boolean(relightSourceUrl || relightStatus),
+    photoreal: isPhotorealChecking || Boolean(photorealSourceUrl || photorealResult || photorealStatus),
+    director: isDirecting || Boolean(directorScript.trim() || directorTreatment || directorStatus),
+  };
+  const showsTab = (id: typeof activeTab) => !simple || inUse[id] || id === activeTab;
+  const showsLibraryAction = (id: typeof libraryAction) => !simple || id === 'reference' || id === libraryAction || showsTab(id);
+  useEffect(() => {
+    if (!simple) return;
+    if (!inUse[activeTab]) setActiveTab('generate');
+    if (libraryAction !== 'reference' && !inUse[libraryAction]) setLibraryAction('reference');
+  }, [simple]);
+  // A LoRA stays in view after its field was emptied, until Pro or another page.
+  const loraInUse = trainerIsRunning || Boolean(loraUrl.trim() || trainerStatus);
+  const [keepsLora, setKeepsLora] = useState(false);
+  useEffect(() => { if (!simple) setKeepsLora(false); else if (loraInUse) setKeepsLora(true); }, [simple, loraInUse]);
+  const showsLora = supportsLora && (!simple || loraInUse || keepsLora);
+  const modelOptions = useMemo(() => (simple && !isComfyUi ? MODEL_OPTIONS.filter(({ id }) => id !== 'comfyui') : MODEL_OPTIONS), [simple, isComfyUi]);
   const activeReferenceSource = isComfyUi
     ? contextReferences
     : contextReferences.length > 0
@@ -2661,6 +2685,7 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
     if (!item) throw new Error(`Media item ${String(mediaId)} not found.`);
     return { url: item.imageVersions?.[item.selectedVersionIndex ?? -1] || item.url, name: item.name };
   };
+  const moreTools = ([['relight', 'Relight'], ['photoreal', 'Photoreal check'], ['director', 'Director']] as const).filter(([id]) => showsTab(id));
   useLivePage('image_gen', {
     settings: {
       activeTab: { value: activeTab, set: setActiveTab, type: str, options: ['generate', 'moodboard', 'relight', 'photoreal', 'director'] },
@@ -2836,35 +2861,40 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
   return (
     <div className="studio-workspace p-6 h-full overflow-auto">
       <div className="max-w-6xl mx-auto space-y-6">
-        <div className="flex flex-wrap items-center justify-between gap-2" data-automation-id="image-gen.tabs">
-          <div className="flex items-center gap-1 rounded-xl border border-white/8 bg-black/20 p-1">
-            {([['generate', 'Generate'], ['moodboard', 'Moodboard']] as const).map(([id, label]) => (
-              <button
-                key={id}
-                type="button"
-                className={`app-button text-sm ${activeTab === id ? 'workspace-tab--active' : 'app-tertiary'}`}
-                onClick={() => setActiveTab(id)}
-                data-automation-id={`image-gen.tab.${id}`}
-              >
-                {label}{id === 'moodboard' && moodboard.length > 0 ? ` (${moodboard.length})` : ''}
-              </button>
-            ))}
+        {/* One tab alone says nothing. */}
+        {(!simple || showsTab('moodboard') || moreTools.length > 0) && (
+          <div className="flex flex-wrap items-center justify-between gap-2" data-automation-id="image-gen.tabs">
+            <div className="flex items-center gap-1 rounded-xl border border-white/8 bg-black/20 p-1">
+              {([['generate', 'Generate'], ['moodboard', 'Moodboard']] as const).filter(([id]) => showsTab(id)).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  className={`app-button text-sm ${activeTab === id ? 'workspace-tab--active' : 'app-tertiary'}`}
+                  onClick={() => setActiveTab(id)}
+                  data-automation-id={`image-gen.tab.${id}`}
+                >
+                  {label}{id === 'moodboard' && moodboard.length > 0 ? ` (${moodboard.length})` : ''}
+                </button>
+              ))}
+            </div>
+            {moreTools.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5 text-xs text-gray-400" data-automation-id="image-gen.more-tools">
+                <span className="mr-1 text-[10px] uppercase tracking-[0.14em] text-gray-500">More tools</span>
+                {moreTools.map(([id, label]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    className={`rounded-full border px-2.5 py-1 transition-colors ${activeTab === id ? 'border-indigo-400/60 bg-indigo-500/10 text-indigo-200' : 'border-white/10 hover:border-white/25 hover:text-gray-200'}`}
+                    onClick={() => setActiveTab(id)}
+                    data-automation-id={`image-gen.tab.${id}`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
-          <div className="flex flex-wrap items-center gap-1.5 text-xs text-gray-400" data-automation-id="image-gen.more-tools">
-            <span className="mr-1 text-[10px] uppercase tracking-[0.14em] text-gray-500">More tools</span>
-            {([['relight', 'Relight'], ['photoreal', 'Photoreal check'], ['director', 'Director']] as const).map(([id, label]) => (
-              <button
-                key={id}
-                type="button"
-                className={`rounded-full border px-2.5 py-1 transition-colors ${activeTab === id ? 'border-indigo-400/60 bg-indigo-500/10 text-indigo-200' : 'border-white/10 hover:border-white/25 hover:text-gray-200'}`}
-                onClick={() => setActiveTab(id)}
-                data-automation-id={`image-gen.tab.${id}`}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-        </div>
+        )}
 
         <div className="grid gap-6 lg:grid-cols-[1.2fr_0.8fr]">
           {activeTab === 'director' ? (
@@ -2974,7 +3004,7 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
                           )}
                         </div>
                         <ImageModelPicker
-                          options={MODEL_OPTIONS}
+                          options={modelOptions}
                           value={modelId}
                           onChange={handleModelChange}
                           referenceLimits={MODEL_REFERENCE_LIMITS}
@@ -3071,10 +3101,10 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
                           hint={isComfyUi
                             ? 'The first reference is used as the init image.'
                             : modelId === 'firered'
-                              ? 'FireRed needs at least one reference or moodboard image.'
+                              ? `FireRed needs at least one reference${showsTab('moodboard') ? ' or moodboard' : ''} image.`
                               : undefined}
                           moodboardCount={moodboard.length}
-                          onOpenMoodboard={() => setActiveTab('moodboard')}
+                          onOpenMoodboard={showsTab('moodboard') ? () => setActiveTab('moodboard') : undefined}
                         />
                       </div>
 
@@ -3170,7 +3200,7 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
                         <svg className="w-3 h-3 transition-transform group-open:rotate-90" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" /></svg>
                         <span className="whitespace-nowrap" data-automation-id="image-gen.more-options">More options</span>
                         <span className="min-w-0 truncate text-[10px] text-gray-600 normal-case tracking-normal">
-                          Smart router, look notes, LoRA, ComfyUI
+                          {['Smart router', 'look notes', ...(!simple || showsLora ? ['LoRA'] : []), ...(!simple || isComfyUi ? ['ComfyUI'] : [])].join(', ')}
                         </span>
                       </summary>
                       <div className="mt-3 space-y-5 animate-in fade-in slide-in-from-top-2 duration-300">
@@ -3255,7 +3285,7 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
                           />
                         </div>
 
-                        {supportsLora && (
+                        {showsLora && (
                           <div className="app-panel p-4 space-y-3">
                             <div className="text-xs uppercase tracking-[0.2em] text-gray-400">Custom LoRA (Z-Image)</div>
                             <input
@@ -4728,36 +4758,15 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
                 <section className="app-panel p-5 space-y-3">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-xs uppercase tracking-[0.2em] text-gray-400">Library assets</span>
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        className={`app-button text-xs ${libraryAction === 'reference' ? 'app-primary' : 'app-secondary'}`}
-                        onClick={() => setLibraryAction('reference')}
-                      >
-                        Use as Reference
-                      </button>
-                      <button
-                        type="button"
-                        className={`app-button text-xs ${libraryAction === 'moodboard' ? 'app-primary' : 'app-secondary'}`}
-                        onClick={() => setLibraryAction('moodboard')}
-                      >
-                        Use as Moodboard
-                      </button>
-                      <button
-                        type="button"
-                        className={`app-button text-xs ${libraryAction === 'relight' ? 'app-primary' : 'app-secondary'}`}
-                        onClick={() => setLibraryAction('relight')}
-                      >
-                        Use as Relight
-                      </button>
-                      <button
-                        type="button"
-                        className={`app-button text-xs ${libraryAction === 'photoreal' ? 'app-primary' : 'app-secondary'}`}
-                        onClick={() => setLibraryAction('photoreal')}
-                      >
-                        Use for Check
-                      </button>
-                    </div>
+                    {(['moodboard', 'relight', 'photoreal'] as const).some(showsLibraryAction) && (
+                      <div className="flex items-center gap-2">
+                        {([['reference', 'Use as Reference'], ['moodboard', 'Use as Moodboard'], ['relight', 'Use as Relight'], ['photoreal', 'Use for Check']] as const).filter(([id]) => showsLibraryAction(id)).map(([id, label]) => (
+                          <button key={id} type="button" className={`app-button text-xs ${libraryAction === id ? 'app-primary' : 'app-secondary'}`} onClick={() => setLibraryAction(id)}>
+                            {label}
+                          </button>
+                        ))}
+                      </div>
+                    )}
                   </div>
                   <input
                     value={librarySearch}

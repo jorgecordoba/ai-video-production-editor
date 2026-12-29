@@ -13,7 +13,7 @@ import { getEffectiveSceneNumber, getFilmingVisibleShots, selectScene } from '..
 import { getShotsOutOfSync, openSync } from '../../scriptSync.ts';
 import { FILMING_VIDEO_MODEL_OPTIONS } from '../../models.ts';
 import { projectStore } from '../../../project/session.ts';
-import { getDirectorPersonaMeta } from '../../personas.ts';
+import { getDirectorPersonaMeta, getShowPersonas } from '../../personas.ts';
 import { observer } from '../../../state/observer.ts';
 
 /** The title, the model and the settings of the takes. */
@@ -31,18 +31,20 @@ export const FilmingPhaseBar = observer(function FilmingPhaseBar() {
                 <div className="phase-bar__title">
                     <h2 className="text-2xl font-bold text-white">Principal Photography</h2>
                     <p className="text-gray-400 text-sm mt-1">Turn your storyboard visuals into high-quality video clips using Veo, Grok (text), Seedance, Wan, Kling, or LTX.</p>
-                    <div className="mt-2 flex items-center gap-2 text-[10px] text-gray-500 uppercase tracking-wider">
-                        <span>Director</span>
-                        <span className="text-xs font-bold text-indigo-300 bg-gray-800/80 px-2 py-1 rounded normal-case tracking-normal">
-                            {directorPersonaMeta.label}
-                        </span>
-                        <button
-                            onClick={() => setActivePhase('director')}
-                            className="text-[10px] text-indigo-300 hover:text-white normal-case tracking-normal"
-                        >
-                            Edit
-                        </button>
-                    </div>
+                    {getShowPersonas() && (
+                        <div className="mt-2 flex items-center gap-2 text-[10px] text-gray-500 uppercase tracking-wider">
+                            <span>Director</span>
+                            <span className="text-xs font-bold text-indigo-300 bg-gray-800/80 px-2 py-1 rounded normal-case tracking-normal">
+                                {directorPersonaMeta.label}
+                            </span>
+                            <button
+                                onClick={() => setActivePhase('director')}
+                                className="text-[10px] text-indigo-300 hover:text-white normal-case tracking-normal"
+                            >
+                                Edit
+                            </button>
+                        </div>
+                    )}
                 </div>
                 <div className="phase-bar__actions">
                     <button

@@ -1,6 +1,6 @@
 import type { ProductionPhase } from './types.ts';
 import { derived } from '../state/store.ts';
-import { ALL_PHASES, getPhaseMeta } from './phases.ts';
+import { ALL_PHASES, ESSENTIAL_PHASES, getPhaseMeta } from './phases.ts';
 import { getSceneWallFeatureAvailable } from '../app/access.ts';
 import { app } from '../app/appState.ts';
 import { projectStore } from '../project/session.ts';
@@ -84,10 +84,26 @@ export const getActiveShotActivity = derived<number | null>(() => {
     return null;
 });
 
-export const getPhases = derived(() => {
+const getAllSteps = derived(() => {
     const phaseCatalog = getPhaseCatalog();
     const allowedPhaseIds = getAllowedPhaseIds();
     return phaseCatalog.filter((phase) => allowedPhaseIds.includes(phase.id) && phase.kind === 'step');
+});
+
+/** The numbered steps: all of them in Pro, the ones every film needs in Simple. */
+export const getPhases = derived(() => (app.get().uiMode === 'pro' ? getAllSteps() : getAllSteps().filter((phase) => ESSENTIAL_PHASES.has(phase.id))));
+
+/** What Simple keeps under "More steps". Empty in Pro. */
+export const getOptionalPhases = derived(() => {
+    const numbered = getPhases();
+    return getAllSteps().filter((phase) => !numbered.includes(phase));
+});
+
+/** The way through the project: the numbered steps, and the optional one that is open. */
+export const getStepsInOrder = derived(() => {
+    const { activePhase } = hub.get();
+    const numbered = getPhases();
+    return getAllSteps().filter((phase) => numbered.includes(phase) || phase.id === activePhase);
 });
 
 export const getActivePhaseMeta = derived(() => getPhaseMeta(hub.get().activePhase));

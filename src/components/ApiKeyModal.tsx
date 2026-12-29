@@ -8,7 +8,7 @@ import ProviderModeSettings from './ProviderModeSettings';
 import { saveKey } from '../backend/pageKeys.ts';
 import { KEPT_KEY } from '../backend/providerKeys.ts';
 import { storedKey } from '../utils/providerMode';
-import { LockIcon, CheckCircleIcon, KeyboardIcon, SettingsIcon, FolderIcon, SparklesIcon, InfoIcon } from './icons';
+import { BrainCircuitIcon, LockIcon, CheckCircleIcon, KeyboardIcon, SettingsIcon, FolderIcon, SparklesIcon, InfoIcon } from './icons';
 import { ShortcutAction, ShortcutMap, StudioAgentApprovalMode, StudioAgentControlMode, Workspace } from '../types';
 import { DEFAULT_SHORTCUTS, SHORTCUT_DEFINITIONS } from '../utils/shortcuts';
 import { offered } from '../config/offered.ts';
@@ -44,6 +44,8 @@ type StartupPreferences = {
 interface ApiKeyModalProps {
     onKeySelected: () => void;
     onClose?: () => void;
+    /** Given when the Local AI page is not in the sidebar (#216). */
+    onOpenLocalAi?: () => void;
     shortcuts?: ShortcutMap;
     onUpdateShortcuts?: (shortcuts: ShortcutMap) => void;
     autosaveSettings?: AutosaveSettings;
@@ -63,6 +65,7 @@ const modelTogglesHint = () => {
 const ApiKeyModal: React.FC<ApiKeyModalProps> = ({
     onKeySelected,
     onClose,
+    onOpenLocalAi,
     shortcuts,
     onUpdateShortcuts,
     autosaveSettings,
@@ -323,7 +326,7 @@ const ApiKeyModal: React.FC<ApiKeyModalProps> = ({
 
     useModelTogglesVersion(); // the Models nav hint follows the switches
     const [retiredKeys, setRetiredKeys] = useState<string[]>(() => savedRetiredKeys());
-    type SettingsSection = 'providers' | 'models' | 'agents' | 'connect' | 'cloud' | 'shortcuts' | 'startup' | 'autosave';
+    type SettingsSection = 'providers' | 'models' | 'local-ai' | 'agents' | 'connect' | 'cloud' | 'shortcuts' | 'startup' | 'autosave';
     const [section, setSection] = useState<SettingsSection>('providers');
     // What waits for Save must not be lost by a stray Escape (#198). The other sections save by themselves.
     const hasUnsaved = () => keyFields.some(([storageKey, value]) => isChanged(storageKey, value))
@@ -462,6 +465,7 @@ const ApiKeyModal: React.FC<ApiKeyModalProps> = ({
     const nav: Array<{ id: SettingsSection; label: string; hint: string; icon: React.FC<{ className?: string }> }> = [
         { id: 'providers', label: 'AI providers', hint: `${connectedCount} of ${providers.length} connected`, icon: SparklesIcon },
         { id: 'models', label: 'Models', hint: modelTogglesHint(), icon: SettingsIcon },
+        ...(onOpenLocalAi ? [{ id: 'local-ai' as const, label: 'Local AI', hint: 'models on this computer', icon: BrainCircuitIcon }] : []),
         { id: 'agents', label: 'Local agents', hint: localAgents.some((a) => a.installed) ? localAgents.filter((a) => a.installed).map((a) => a.label).join(', ') : 'Claude Code, Codex', icon: KeyboardIcon },
         { id: 'connect', label: 'Claude & Codex', hint: 'control this project from outside', icon: SparklesIcon },
         ...(offered.cloudSync ? [{ id: 'cloud' as const, label: 'Cloud', hint: dropboxConnected || googleDriveConnected ? 'connected' : 'Dropbox, Google Drive', icon: FolderIcon }] : []),
@@ -516,6 +520,20 @@ const ApiKeyModal: React.FC<ApiKeyModalProps> = ({
                                         <button type="button" className="edit-text-btn" onClick={() => { removeRetiredKeys(); setRetiredKeys([]); }}>Remove them</button>
                                     </div>
                                 )}
+                            </div>
+                        )}
+
+                        {section === 'local-ai' && onOpenLocalAi && (
+                            <div className="pk-stack">
+                                <div className="settings__head">
+                                    <h3>Local AI</h3>
+                                    <p className="pk-hint">Run open models for text, images and video on this computer, with no key and no cost per image. It needs a good graphics card for images and video.</p>
+                                </div>
+                                <div className="pk-card">
+                                    <span className="pk-hint"><strong>Text:</strong> Ollama or LM Studio, for the script and the assistant.</span>
+                                    <span className="pk-hint"><strong>Images and video:</strong> ComfyUI, or Draw Things for images on a Mac.</span>
+                                    <div><button type="button" className="edit-text-btn edit-text-btn--outline" onClick={() => { if (canLeave()) onOpenLocalAi(); }} data-testid="settings-open-local-ai">Open Local AI</button></div>
+                                </div>
                             </div>
                         )}
 

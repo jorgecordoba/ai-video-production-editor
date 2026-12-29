@@ -12,7 +12,7 @@ import { aspectRatioToCss, isPortraitAspect } from '../../prompts/style.ts';
 import { CameraAngleControl } from '../../components/CameraAngleControl.tsx';
 import { formatCameraAngleHintFromAngles } from '../../prompts/references.ts';
 import { getSessionWriters } from '../../../project/lifecycle/sessionWriters.ts';
-import { getDirectorPersonas } from '../../personas.ts';
+import { getDirectorPersonas, getShowPersonas } from '../../personas.ts';
 import { observer } from '../../../state/observer.ts';
 
 /** The picture of a shot: its sketch board, its frame and what can be done over it. */
@@ -98,9 +98,11 @@ export const ShotCardFrame = observer(function ShotCardFrame({ shot }: {
                         <div className="bg-black/60 backdrop-blur-md text-white text-xs font-black px-2.5 py-1 rounded-md border border-white/10">
                             SHOT {formatShotLabel(shot)}
                         </div>
-                        <div className="bg-black/60 backdrop-blur-md text-[10px] text-gray-200 px-2.5 py-1 rounded-md border border-white/10">
-                            Director: {(directorPersonas.find((p) => p.id === (shot.directorPersonaOverride || directorPersona)) || directorPersonas[0]).label}
-                        </div>
+                        {getShowPersonas() && (
+                            <div className="bg-black/60 backdrop-blur-md text-[10px] text-gray-200 px-2.5 py-1 rounded-md border border-white/10">
+                                Director: {(directorPersonas.find((p) => p.id === (shot.directorPersonaOverride || directorPersona)) || directorPersonas[0]).label}
+                            </div>
+                        )}
                         <button
                             onClick={() => setActiveAngleShotId(prev => prev === shot.shot ? null : shot.shot)}
                             disabled={shot.isGenerating}

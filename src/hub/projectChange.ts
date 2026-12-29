@@ -27,6 +27,7 @@ export const closeHubWindows = () => {
  * follow the story (HubRuntime.tsx), and the models are the user's.
  */
 const OF_ONE_PROJECT = [
+    'moreStepsOpen',
     'error', 'isLoading', 'scriptGenerationPrompt', 'reviewFeedback', 'selectedScriptText', 'editInstruction', 'plotSuggestions', 'styleSuggestions',
     'scriptReport', 'scriptDoctorPreview', 'scriptDoctorStatus', 'isApplyingScriptDoctor',
     'moodboardLinkSummary', 'moodboardLinkProgress', 'moodboardLinkReport', 'libraryAssets', 'libraryStatus', 'libraryError', 'librarySearch',

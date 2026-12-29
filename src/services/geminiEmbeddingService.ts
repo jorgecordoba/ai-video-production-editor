@@ -151,7 +151,7 @@ const getAiClient = () => new GoogleGenAI({ apiKey: getApiKey() });
 export const isGeminiEmbedding2Configured = () =>
   Boolean(process.env.API_KEY || localStorage.getItem('gemini_api_key'));
 
-const buildProjectContextText = (storyBible: StoryBible) =>
+export const buildProjectContextText = (storyBible: StoryBible) =>
   [
     storyBible.title ? `Project: ${storyBible.title}` : '',
     storyBible.logline ? `Logline: ${truncate(normalizeText(storyBible.logline), 240)}` : '',
@@ -159,7 +159,8 @@ const buildProjectContextText = (storyBible: StoryBible) =>
       ? `Production guidelines: ${truncate(normalizeText(storyBible.productionGuidelines), 320)}`
       : '',
     storyBible.selectedStyle ? `Style: ${storyBible.selectedStyle}` : '',
-    storyBible.directorPersonaPrompt
+    // The text of the custom persona: kept when another one is chosen, and then not in use.
+    storyBible.directorPersona === 'custom' && storyBible.directorPersonaPrompt
       ? `Director intent: ${truncate(normalizeText(storyBible.directorPersonaPrompt), 240)}`
       : '',
   ]

@@ -56,20 +56,23 @@ export const buildDirectorPersonaPrompt = (personas: DirectorPersona[], id?: str
 export const normalizePersonaId = (value?: string) =>
 value?.trim().toLowerCase().replace(/\s+/g, '_').replace(/-+/g, '_') || '';
 
+/** A project can come from anyone: an object here cannot even be made a text. */
+const textOf = (value: unknown) => (typeof value === 'string' || typeof value === 'number' ? String(value).trim() : '');
+
 export const normalizeCustomPersonas = (value: any): DirectorPersona[] => {
     const rawList = Array.isArray(value) ? value : value ? [value] : [];
     const result: DirectorPersona[] = [];
     rawList.forEach((item) => {
         if (!item || typeof item !== 'object') return;
-        const label = String(item.label || item.name || '').trim();
-        const prompt = String(item.prompt || '').trim();
+        const label = textOf(item.label || item.name);
+        const prompt = textOf(item.prompt);
         if (!label || !prompt) return;
-        const id = normalizePersonaId(item.id || label);
+        const id = normalizePersonaId(textOf(item.id) || label);
         if (!id || id === 'none' || id === 'custom') return;
         result.push({
             id,
             label,
-            summary: String(item.summary || 'Custom persona').trim(),
+            summary: textOf(item.summary) || 'Custom persona',
             prompt,
         });
     });

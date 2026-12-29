@@ -3784,9 +3784,13 @@ body[data-theme="light"] .studio-workspace select, body[data-theme="light"] .pro
 .project-hub__format-hint { color: var(--app-muted); font-size: 0.72rem; line-height: 1.45; }
 .project-hub__phases { display: grid; gap: 0.15rem; margin: 0; padding: 0; list-style: none; }
 .project-hub__phase { position: relative; display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; align-items: center; gap: 0.5rem; width: 100%; min-height: 2.5rem; padding: 0.35rem 0.5rem; border: 0; border-radius: 0.55rem; background: transparent; color: var(--app-text); text-align: left; cursor: pointer; transition: background 100ms ease; }
+.project-hub__more { display: block; width: 100%; min-height: 2.25rem; padding: 0.35rem 0.6rem; border: 0; border-radius: 0.55rem; background: transparent; color: var(--app-muted); font-size: 0.78rem; font-weight: 600; text-align: left; cursor: pointer; }
+.project-hub__more:hover { background: var(--shell-hover); color: var(--app-text); }
+.project-hub__more small { margin-left: 0.25rem; font-weight: 400; opacity: 0.85; }
 .project-hub__phase:hover { background: var(--shell-hover); }
 .project-hub__phase--active { background: var(--shell-selected); }
 .project-hub__phase-step { display: grid; place-items: center; width: 1.35rem; height: 1.35rem; border-radius: 999px; background: rgb(var(--app-muted-rgb) / 0.16); color: var(--app-muted); font-size: 0.68rem; font-weight: 700; }
+.project-hub__phase-step--optional:empty::before { content: ''; width: 0.35rem; height: 0.35rem; border-radius: 999px; background: currentColor; }
 .project-hub__phase--active .project-hub__phase-step { background: var(--app-accent); color: #fff; }
 .project-hub__phase--done .project-hub__phase-step { background: rgb(87 184 148 / 0.2); color: var(--app-success); }
 .project-hub__phase-icon { width: 1rem; height: 1rem; color: var(--app-muted); }
@@ -4981,6 +4985,7 @@ details[open] > summary .pk-card__open { transform: rotate(90deg); }
 .project-hub .bg-gray-800.p-1.rounded-lg.border > button.bg-indigo-600, .project-hub .bg-gray-800.p-1.rounded-lg.border > button[aria-pressed="true"] { background-color: var(--app-panel); color: var(--app-text); box-shadow: 0 1px 2px rgb(0 0 0 / 0.2); }
 .project-hub .border-dashed { border-color: var(--edit-hairline-strong, rgb(var(--app-muted-rgb) / 0.24)); }
 .project-hub .text-amber-300, .project-hub .text-yellow-400 { color: var(--app-warm); }
+body[data-theme="light"] .studio-workspace .hover\:text-gray-200:hover { color: var(--app-text); }
 body[data-theme="light"] .pricing-screen :is(.text-white, .text-gray-200, .text-gray-300):not(button) { color: var(--app-text); }
 body[data-theme="light"] .pricing-screen { color: var(--app-text); background: var(--app-bg); }
 body[data-theme="light"] .pricing-screen > button.text-gray-400 { color: #f3f4f6; }

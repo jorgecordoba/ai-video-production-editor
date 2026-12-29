@@ -1,3 +1,4 @@
+import { isOpenedFromSettings } from '../config/uiModes.ts';
 import OnboardingModal from '../components/OnboardingModal';
 import { TakeSaveFailuresDialog } from '../components/TakeSaveFailuresDialog';
 import { OpenedProjectDialog } from '../components/OpenedProjectDialog';
@@ -155,7 +156,7 @@ export const OutsideFilesQuestion = observer(function OutsideFilesQuestion() {
 });
 
 export const SettingsWindow = observer(function SettingsWindow() {
-    const { shortcuts, autosaveSettings, startupPreferences } = app.get();
+    const { shortcuts, autosaveSettings, startupPreferences, uiMode } = app.get();
     return (
         <ApiKeyModal
             onKeySelected={() => {
@@ -163,6 +164,7 @@ export const SettingsWindow = observer(function SettingsWindow() {
                 setShowSettings(false);
             }}
             onClose={() => setShowSettings(false)}
+            onOpenLocalAi={isOpenedFromSettings('LOCAL_AI', uiMode) ? () => { setShowSettings(false); setActiveWorkspace('LOCAL_AI'); } : undefined}
             shortcuts={shortcuts}
             onUpdateShortcuts={setShortcuts}
             autosaveSettings={autosaveSettings}

@@ -40,6 +40,7 @@ const App = observer(function App() {
     const {
         projectPath,
         theme,
+        uiMode,
         agentActivityOpen,
         selectedClipId,
         activeWorkspace,
@@ -73,7 +74,7 @@ const App = observer(function App() {
             <div className="app-frame__body">
                 <Sidebar />
                 <div className="app-frame__content">
-                    {!isDirector && requestSummaries.length > 0 && (
+                    {uiMode === 'pro' && !isDirector && requestSummaries.length > 0 && (
                         <div className="app-banner">
                             <div>
                                 <div className="app-banner__title">Director requests</div>
@@ -101,6 +102,7 @@ const App = observer(function App() {
                     {isPostPage(activeWorkspace) && (
                         <PostPageBar
                             active={activeWorkspace}
+                            uiMode={uiMode}
                             allowed={new Set(allowedWorkspaces)}
                             onSelect={handleManualWorkspaceSwitch}
                             summary={`${timelineClips.length} clip${timelineClips.length === 1 ? '' : 's'} · ${mediaItems.length} media${selectedClipId ? ' · clip selected' : ''}`}

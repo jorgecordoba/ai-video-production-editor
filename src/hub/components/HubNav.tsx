@@ -1,12 +1,12 @@
 import type { ProductionPhase } from '../types.ts';
 import { getProductionFormat, PRODUCTION_FORMATS } from '../../data/productionFormats';
-import { hub, setActivePhase } from '../state.ts';
+import { hub, setActivePhase, setMoreStepsOpen } from '../state.ts';
 import { projectStore, setStoryBible } from '../../project/session.ts';
 import { PHASE_DESCRIPTIONS } from '../phases.ts';
 import { observer } from '../../state/observer.ts';
 import { getProjectName } from '../../app/access.ts';
-import { getNextPhase, getNextReadinessItem, getPhaseDone, getProgressPercent, getQuickstartStatus, getReadinessItems } from '../progress.ts';
-import { getActiveToolParent, getAllowedPhaseIds, getPhases } from '../phase.ts';
+import { getMoreStepsOpen, getNextPhase, getNextReadinessItem, getPhaseDone, getProgressPercent, getQuickstartStatus, getReadinessItems } from '../progress.ts';
+import { getActiveToolParent, getAllowedPhaseIds, getOptionalPhases, getPhases } from '../phase.ts';
 import { getRemovedScenes, getShotsOutOfSync, getSyncByScene } from '../scriptSync.ts';
 
 export const HubNav = observer(function HubNav() {
@@ -17,6 +17,8 @@ export const HubNav = observer(function HubNav() {
     const quickstartStatus = getQuickstartStatus();
     const progressPercent = getProgressPercent();
     const phases = getPhases();
+    const optionalPhases = getOptionalPhases();
+    const moreStepsOpen = getMoreStepsOpen();
     const activeToolParent = getActiveToolParent();
     const phaseDone = getPhaseDone();
     const syncByScene = getSyncByScene();
@@ -25,6 +27,32 @@ export const HubNav = observer(function HubNav() {
     const nextReadinessItem = getNextReadinessItem();
     const nextPhase = getNextPhase();
     const readinessItems = getReadinessItems();
+    const step = (phase: (typeof phases)[number], number: number | null) => {
+        const isActive = activePhase === phase.id || activeToolParent === phase.id;
+        const isPast = Boolean(phaseDone[phase.id]);
+        const emphasised = getProductionFormat(storyBible.productionFormat).emphasisPhases.includes(phase.id);
+        return (
+            <li key={phase.id}>
+                <button
+                    type="button"
+                    onClick={() => setActivePhase(phase.id as ProductionPhase)}
+                    data-studio-action={`project-phase:${phase.id}`}
+                    className={`project-hub__phase ${isActive ? 'project-hub__phase--active' : ''} ${isPast && !isActive ? 'project-hub__phase--done' : ''}`}
+                    title={PHASE_DESCRIPTIONS[phase.id]}
+                >
+                    <span className={`project-hub__phase-step ${number === null ? 'project-hub__phase-step--optional' : ''}`}>{isPast && !isActive ? '✓' : number}</span>
+                    <phase.icon className="project-hub__phase-icon" />
+                    <span className="project-hub__phase-text">
+                        <span className="project-hub__phase-label">{phase.label}</span>
+                        <span className="project-hub__phase-hint">{PHASE_DESCRIPTIONS[phase.id]}</span>
+                    </span>
+                    {((phase.id === 'storyboard' && (syncByScene.size > 0 || removedScenes.length > 0)) || (phase.id === 'filming' && shotsOutOfSync.size > 0)) ? (
+                        <span className="sync-dot" data-testid={`phase-out-of-sync-${phase.id}`} title={phase.id === 'filming' ? `The script of ${shotsOutOfSync.size} shot${shotsOutOfSync.size === 1 ? '' : 's'} changed` : 'Shots and script differ: review them in Storyboard'} />
+                    ) : emphasised && <span className="project-hub__phase-dot" title="Key phase for this format" />}
+                </button>
+            </li>
+        );
+    };
     return (
         <aside className="project-hub__nav" aria-label="Project navigation">
             <div className="project-hub__nav-head">
@@ -57,32 +85,16 @@ export const HubNav = observer(function HubNav() {
             </label>
 
             <ol className="project-hub__phases" role="list">
-                {phases.map((phase, index) => {
-                    const isActive = activePhase === phase.id || activeToolParent === phase.id;
-                    const isPast = Boolean(phaseDone[phase.id]);
-                    const emphasised = getProductionFormat(storyBible.productionFormat).emphasisPhases.includes(phase.id);
-                    return (
-                        <li key={phase.id}>
-                            <button
-                                type="button"
-                                onClick={() => setActivePhase(phase.id as ProductionPhase)}
-                                data-studio-action={`project-phase:${phase.id}`}
-                                className={`project-hub__phase ${isActive ? 'project-hub__phase--active' : ''} ${isPast && !isActive ? 'project-hub__phase--done' : ''}`}
-                                title={PHASE_DESCRIPTIONS[phase.id]}
-                            >
-                                <span className="project-hub__phase-step">{isPast && !isActive ? '✓' : index + 1}</span>
-                                <phase.icon className="project-hub__phase-icon" />
-                                <span className="project-hub__phase-text">
-                                    <span className="project-hub__phase-label">{phase.label}</span>
-                                    <span className="project-hub__phase-hint">{PHASE_DESCRIPTIONS[phase.id]}</span>
-                                </span>
-                                {((phase.id === 'storyboard' && (syncByScene.size > 0 || removedScenes.length > 0)) || (phase.id === 'filming' && shotsOutOfSync.size > 0)) ? (
-                                    <span className="sync-dot" data-testid={`phase-out-of-sync-${phase.id}`} title={phase.id === 'filming' ? `The script of ${shotsOutOfSync.size} shot${shotsOutOfSync.size === 1 ? '' : 's'} changed` : 'Shots and script differ: review them in Storyboard'} />
-                                ) : emphasised && <span className="project-hub__phase-dot" title="Key phase for this format" />}
-                            </button>
-                        </li>
-                    );
-                })}
+                {phases.map((phase, index) => step(phase, index + 1))}
+                {optionalPhases.length > 0 && (
+                    <li>
+                        <button type="button" className="project-hub__more" onClick={() => setMoreStepsOpen(!moreStepsOpen)} aria-expanded={moreStepsOpen} data-testid="more-steps">
+                            <span aria-hidden="true">{moreStepsOpen ? '▾' : '▸'}</span> More steps {!moreStepsOpen && <small>{optionalPhases.map(({ label }) => label).join(', ')}</small>}
+                        </button>
+                    </li>
+                )}
+                {/* The open one is always in the list. */}
+                {optionalPhases.filter((phase) => moreStepsOpen || phase.id === activePhase).map((phase) => step(phase, null))}
             </ol>
 
             <div className={`project-hub__next ${nextReadinessItem ? 'project-hub__next--attention' : 'project-hub__next--ready'}`}>
@@ -101,7 +113,8 @@ export const HubNav = observer(function HubNav() {
                             {nextReadinessItem.actionLabel}
                         </button>
                     )}
-                    {nextPhase && (
+                    {/* One button is enough when both would open the same step. */}
+                    {nextPhase && nextPhase.id !== nextReadinessItem?.phase && (
                         <button type="button" className="app-button app-tertiary text-xs" onClick={() => setActivePhase(nextPhase.id)}>
                             Open {nextPhase.label}
                         </button>

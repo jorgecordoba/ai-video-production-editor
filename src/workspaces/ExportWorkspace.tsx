@@ -1,6 +1,7 @@
 /**
  * Deliver (#108): the whole timeline as one MP4, or as a file that opens it in DaVinci Resolve with every clip on its own.
  */
+import { getPageBarLabel, type UIMode } from '../config/uiModes.ts';
 import React, { useMemo, useState } from 'react';
 import { backend } from '../backend/client.ts';
 import type { MediaItem, TimelineClip, TimelineTrack } from '../types';
@@ -26,11 +27,12 @@ type ExportWorkspaceProps = {
   projectName: string | null;
   /** The project keeps a mix of the Sound page, which was removed (#107). */
   hasSavedMix: boolean;
+  uiMode: UIMode;
 };
 
 const folderOf = (path: string) => path.replace(/[/\\][^/\\]*$/, '');
 
-const ExportWorkspace: React.FC<ExportWorkspaceProps> = ({ mediaItems, timelineClips, timelineTracks, markers, projectPath, projectName, hasSavedMix }) => {
+const ExportWorkspace: React.FC<ExportWorkspaceProps> = ({ mediaItems, timelineClips, timelineTracks, markers, projectPath, projectName, hasSavedMix, uiMode }) => {
   const { settings, job: lastJob } = useFilmState();
   const job = jobOf(lastJob, projectPath);
   const [handoff, setHandoff] = useState<{ format: ResolveFormat | null; text: string; isError: boolean }>({ format: null, text: '', isError: false });
@@ -62,7 +64,7 @@ const ExportWorkspace: React.FC<ExportWorkspaceProps> = ({ mediaItems, timelineC
   return (
     <div className="film" data-automation-id="export.page">
       <header>
-        <h2>Deliver</h2>
+        <h2>{getPageBarLabel('EXPORT', uiMode)}</h2>
         <p>{timelineClips.length ? `${timelineClips.length} clip${timelineClips.length === 1 ? '' : 's'} · ${formatTimecode(endOfTimeline(timelineClips))}` : 'The timeline is empty: add clips in Edit, or send takes from Filming.'}</p>
       </header>
 

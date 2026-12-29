@@ -3782,3 +3782,16 @@ Design proposals B3, B2 and B4 of Personal - UX Designer, approved by the user.
 - **#215:** Project Hub and Requests are at most `--page-max` (110rem) wide, in the middle. Timeline, Library, Moodboard, Upscale and the Scene Wall keep all the width. The grids of Concept did not need a change: inside the limit its cards have a normal size.
 - **Tests:** `ui.mjs` loads the app on a phone, measures both pages at 3440 px and checks that the focus goes back to the button of the assistant. It runs both themes at the same time.
 - **From the reviews (all fixed):** *Security (Claude) and Security (Alt) (LOW):* the start window behind the notice held the keyboard, so it waits until the notice is answered. *Personal - UX Designer:* with a long project name the header was too narrow under 1400 px, so the name is cut; the button of the notice was hard to see. *Neon:* approved.
+
+## 2026-12-29: Simple is really simple (#216)
+
+Design proposal B1 of Personal - UX Designer, approved by the user. Before, Simple changed the names of the sidebar and little else.
+
+- **Sidebar:** Local AI opens from Settings > Local AI. While its page is open, it is in the sidebar.
+- **Project Hub:** four numbered steps (Script, Concept, Storyboard, Filming). World, Review and Marketing are under "More steps", which opens by itself when one of them has something. The persona controls, the banner "Director requests" and the empty moodboard of Script are left out.
+- **Make Image:** no Moodboard, Relight, Photoreal check, Director, LoRA or ComfyUI model.
+- **Names:** Upload, Edit and Download, in the page bar too.
+- **The rule:** what is in use stays in view (the banner is the exception), and nothing that is saved changes. Pro is the same, but its card "Next step" no longer has two buttons to one step.
+- **Tests:** the steps, the personas and damaged persona data in `headlessApp.test.ts`; Simple in both themes in `ui.mjs`, also what was begun in Pro.
+- **From the reviews (all fixed):** *Neon (HIGH):* a persona filter set in Pro hid shots with no way to clear it; a tool of Make Image that was working went out of view on the change to Simple. *(MEDIUM):* the project group was hidden together with the personas; the LoRA was remembered in render. *Security (Claude) and Security (Alt):* the text of a custom persona that was no longer chosen still went to context memory; damaged persona data could stop Project Hub. *Personal - UX Designer:* the moodboard of Script, the dot of the optional steps, the card of Local AI, a hover colour in the light theme. The name Upload against Library is #217.
+- **After them:** Neon, Security (Claude) and Personal - UX Designer approved the fixes; Personal - QA passed the seven points it was given (steps, personas, Make Image, names, Local AI, nothing lost on saving, damaged personas). What is left is #218: the moodboard section of Script says there is nothing when there is.

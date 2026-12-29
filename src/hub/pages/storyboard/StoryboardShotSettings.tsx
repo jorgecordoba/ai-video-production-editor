@@ -7,7 +7,7 @@ import { applyCameraLensToAllShots, handleSyncContextWithConceptAI } from '../..
 import { getSelectedLensPreset } from '../../referenceModels.ts';
 import { STORYBOARD_CONTINUITY_AUTO_REFINE_MAX_ATTEMPTS } from '../../models.ts';
 import { CAMERA_PRESETS, LENS_PRESETS } from '../../prompts/presets.ts';
-import { getDirectorPersonas } from '../../personas.ts';
+import { getDirectorPersonas, getShowPersonas } from '../../personas.ts';
 import { DraftInput } from '../../components/DraftField.tsx';
 import { observer } from '../../../state/observer.ts';
 
@@ -21,19 +21,21 @@ export const StoryboardShotSettings = observer(function StoryboardShotSettings()
         <details className="phase-settings" hidden={storyboardTab === 'scenes'}>
             <summary>Camera, lens &amp; context<small>{CAMERA_PRESETS.find((preset) => preset.id === cameraPresetId)?.label || "Auto"} · {LENS_PRESETS.find((preset) => preset.id === lensPresetId)?.label || "Auto"}{shotPersonaFilter !== "all" ? " · persona filter" : ""}</small></summary>
             <div className="phase-settings__body">
-                <div className="flex items-center gap-2 bg-gray-800 p-1 rounded-lg border border-gray-700">
-                    <span className="text-xs font-bold text-gray-400 px-2">Persona:</span>
-                    <select
-                        value={shotPersonaFilter}
-                        onChange={(e) => setShotPersonaFilter(e.target.value)}
-                        className="bg-gray-700 text-white text-xs font-bold py-1 px-2 rounded focus:outline-none"
-                    >
-                        <option value="all">All Personas</option>
-                        {directorPersonas.map((persona) => (
-                            <option key={persona.id} value={persona.id}>{persona.label}</option>
-                        ))}
-                    </select>
-                </div>
+                {getShowPersonas() && (
+                    <div className="flex items-center gap-2 bg-gray-800 p-1 rounded-lg border border-gray-700">
+                        <span className="text-xs font-bold text-gray-400 px-2">Persona:</span>
+                        <select
+                            value={shotPersonaFilter}
+                            onChange={(e) => setShotPersonaFilter(e.target.value)}
+                            className="bg-gray-700 text-white text-xs font-bold py-1 px-2 rounded focus:outline-none"
+                        >
+                            <option value="all">All Personas</option>
+                            {directorPersonas.map((persona) => (
+                                <option key={persona.id} value={persona.id}>{persona.label}</option>
+                            ))}
+                        </select>
+                    </div>
+                )}
                 {(['z-image', 'z-turbo'] as ReferenceImageModel[]).includes(referenceImageModel) && (
                     <div className="flex items-center gap-2 bg-gray-800 p-1 rounded-lg border border-gray-700">
                         <span className="text-xs font-bold text-gray-400 px-2">LoRA:</span>

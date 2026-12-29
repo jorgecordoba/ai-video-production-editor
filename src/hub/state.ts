@@ -33,6 +33,8 @@ import type { LtxCameraMotion } from '../utils/ltxCamera.ts';
 /** What the Project Hub shows and is doing: the phase, its choices, its windows. The project itself is in project/session.ts. */
 export const hub = createStore({
     activePhase: 'script' as ProductionPhase,
+    /** "More steps" of Simple: null until the user opens or closes it in this project. */
+    moreStepsOpen: null as boolean | null,
     storyboardFocusShot: null as number | null,
     /** The shot sheet slides in when a shot is picked; closed, the shots have the whole width (#46). */
     shotSheetOpen: false,
@@ -233,6 +235,7 @@ export const hub = createStore({
 });
 
 export const setActivePhase = hub.setter('activePhase');
+export const setMoreStepsOpen = hub.setter('moreStepsOpen');
 export const setStoryboardFocusShot = hub.setter('storyboardFocusShot');
 export const setShotSheetOpen = hub.setter('shotSheetOpen');
 export const setStoryboardTab = hub.setter('storyboardTab');

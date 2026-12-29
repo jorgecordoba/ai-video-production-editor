@@ -7,7 +7,7 @@ import { getMoodboardCount } from './moodboard.ts';
 import { getSceneWallEnabled, getSceneWallFeatureAvailable } from '../app/access.ts';
 import { hub, setActivePhase } from './state.ts';
 import { openSettings } from './appLinks.ts';
-import { getActiveToolParent, getPhases } from './phase.ts';
+import { getActiveToolParent, getOptionalPhases, getStepsInOrder } from './phase.ts';
 
 export const getQuickstartStatus = derived(() => {
     const { shotPrompts, references, storyBible } = projectStore.get();
@@ -95,6 +95,7 @@ export const getReadinessItems = derived<Array<{
         label: string;
         detail: string;
         complete: boolean;
+        phase?: ProductionPhase;
         actionLabel?: string;
         onAction?: () => void;
     }>>(() => {
@@ -113,6 +114,7 @@ export const getReadinessItems = derived<Array<{
             label: 'Story written',
             detail: quickstartStatus.hasScript ? 'The story base is there.' : 'Write or import the script, or let the AI Writer start it.',
             complete: quickstartStatus.hasScript,
+            phase: 'script',
             actionLabel: 'Open Script',
             onAction: () => setActivePhase('script'),
         },
@@ -121,6 +123,7 @@ export const getReadinessItems = derived<Array<{
             label: 'References in place',
             detail: quickstartStatus.hasReferences ? `${quickstartStatus.referenceImages} reference image(s) available.` : 'Collect the first look references in Concept.',
             complete: quickstartStatus.hasReferences,
+            phase: 'concept',
             actionLabel: 'Add References',
             onAction: () => setActivePhase('concept'),
         },
@@ -131,6 +134,7 @@ export const getReadinessItems = derived<Array<{
                 ? `${quickstartStatus.shotCount} shots ready, ${quickstartStatus.generatedShotImages} with frames.`
                 : 'Create storyboard frames before moving into filming.',
             complete: quickstartStatus.hasFirstShots,
+            phase: 'storyboard',
             actionLabel: 'Open Storyboard',
             onAction: () => setActivePhase('storyboard'),
         },
@@ -139,6 +143,7 @@ export const getReadinessItems = derived<Array<{
             label: 'First render done',
             detail: quickstartStatus.hasFirstRender ? `${quickstartStatus.renderedVideos} rendered video shot(s).` : 'Render one shot to prove the look and motion.',
             complete: quickstartStatus.hasFirstRender,
+            phase: 'filming',
             actionLabel: 'Open Filming',
             onAction: () => setActivePhase('filming'),
         },
@@ -147,15 +152,23 @@ export const getReadinessItems = derived<Array<{
 
 export const getNextReadinessItem = derived(() => getReadinessItems().find((item) => !item.complete));
 
+/** "More steps" is open when the user opened it, or by itself when one of them already has something. */
+export const getMoreStepsOpen = derived(() => {
+    const { moreStepsOpen } = hub.get();
+    const phaseDone = getPhaseDone();
+    return moreStepsOpen ?? getOptionalPhases().some((phase) => phaseDone[phase.id]);
+});
+
+/** The place of the open step in getStepsInOrder. */
 export const getCurrentPhaseIndex = derived(() => {
     const { activePhase } = hub.get();
-    const phases = getPhases();
+    const phases = getStepsInOrder();
     const activeToolParent = getActiveToolParent();
     return Math.max(0, phases.findIndex((phase) => phase.id === (activeToolParent || activePhase)));
 });
 
 export const getNextPhase = derived(() => {
-    const phases = getPhases();
+    const phases = getStepsInOrder();
     const currentPhaseIndex = getCurrentPhaseIndex();
     return phases[currentPhaseIndex + 1] || null;
 });

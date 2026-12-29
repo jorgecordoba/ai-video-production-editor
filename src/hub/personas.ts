@@ -1,9 +1,11 @@
 import type { ShotPrompt } from '../types';
 import type { DirectorPersona } from './types.ts';
+import { listOf } from '../utils/savedLists';
 import { screenOrder } from '../utils/shotOrder';
 import { LIGHTING_PRESETS } from '../data/lightingData';
 import { derived } from '../state/store.ts';
 import { BASE_DIRECTOR_PERSONAS, buildDirectorPersonaPrompt, normalizeCustomPersonas } from './prompts/personas.ts';
+import { app } from '../app/appState.ts';
 import { projectStore } from '../project/session.ts';
 import {
     hub,
@@ -34,7 +36,17 @@ export const getDirectorPersonas = derived(() => {
     return Array.from(byId.values());
 });
 
-export const getPersonaPresets = derived(() => projectStore.get().storyBible.directorPersonaPresets || []);
+/** Simple shows the personas only to who already uses them; nothing set is hidden (#216). */
+export const getShowPersonas = derived(() => {
+    if (app.get().uiMode === 'pro') return true;
+    const { storyBible, shotPrompts } = projectStore.get();
+    const { directorPersona, shotPersonaFilter } = hub.get();
+    return directorPersona !== 'none' || (storyBible.directorPersona || 'none') !== 'none' || shotPersonaFilter !== 'all'
+        || getDirectorPersonas().length > BASE_DIRECTOR_PERSONAS.length || getPersonaPresets().length > 0
+        || shotPrompts.some((shot) => Boolean(shot.directorPersonaOverride));
+});
+
+export const getPersonaPresets = derived(() => listOf(projectStore.get().storyBible.directorPersonaPresets).filter(({ label }) => typeof label === 'string'));
 
 export const getDirectorPersonaMeta = derived(() => {
     const { directorPersona } = hub.get();

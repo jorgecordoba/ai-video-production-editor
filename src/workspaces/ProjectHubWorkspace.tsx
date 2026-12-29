@@ -36,6 +36,7 @@ import {
     getIsToolPhase,
     getPhaseLabel,
     getPhases,
+    getStepsInOrder,
 } from '../hub/phase.ts';
 import { handleGenerateCharacterOutfits, handleGenerateCharacterSwimsuitBase, handleRegenerateOutfitImage, setOutfitImageModel } from '../hub/outfits.ts';
 import { getActiveCharacter, patchReference, updateCharacterOutfit } from '../hub/references.ts';
@@ -99,6 +100,8 @@ const ProjectHubWorkspace = observer(function ProjectHubWorkspace() {
     const { apiKeyReady } = app.get();
     const setReferences = getSessionWriters().setReferences;
     const phases = getPhases();
+    const steps = getStepsInOrder();
+    const stepNumber = phases.findIndex((phase) => phase.id === activePhase) + 1;
     const activeToolParent = getActiveToolParent();
     const nextPhase = getNextPhase();
     const isToolPhase = getIsToolPhase();
@@ -171,7 +174,7 @@ const ProjectHubWorkspace = observer(function ProjectHubWorkspace() {
 
                         <header className="project-hub__phase-head">
                             <div>
-                                <div className="project-hub-kicker">{isToolPhase && activeToolParent ? `${getPhaseLabel(activeToolParent)} · tool` : `Step ${currentPhaseIndex + 1} of ${phases.length}`}</div>
+                                <div className="project-hub-kicker">{isToolPhase && activeToolParent ? `${getPhaseLabel(activeToolParent)} · tool` : stepNumber > 0 ? `Step ${stepNumber} of ${phases.length}` : 'Optional step'}</div>
                                 <h3>{activePhaseLabel}</h3>
                                 <p>{PHASE_DESCRIPTIONS[activePhase]}</p>
                             </div>
@@ -181,7 +184,7 @@ const ProjectHubWorkspace = observer(function ProjectHubWorkspace() {
                                 ) : (
                                     <>
                                         {currentPhaseIndex > 0 && (
-                                            <button type="button" className="toolbar-button" onClick={() => setActivePhase(phases[currentPhaseIndex - 1].id as ProductionPhase)}>‹ {phases[currentPhaseIndex - 1].label}</button>
+                                            <button type="button" className="toolbar-button" onClick={() => setActivePhase(steps[currentPhaseIndex - 1].id as ProductionPhase)}>‹ {steps[currentPhaseIndex - 1].label}</button>
                                         )}
                                         {nextPhase && (
                                             <button type="button" className="toolbar-button toolbar-button--text" onClick={() => setActivePhase(nextPhase.id)}>{nextPhase.label} ›</button>

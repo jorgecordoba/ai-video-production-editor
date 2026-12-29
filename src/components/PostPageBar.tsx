@@ -1,5 +1,6 @@
 import React from 'react';
 import type { Workspace } from '../types';
+import { getPageBarLabel, type UIMode } from '../config/uiModes.ts';
 import { UploadIcon, EditIcon, ExportIcon } from './icons';
 
 /**
@@ -8,10 +9,10 @@ import { UploadIcon, EditIcon, ExportIcon } from './icons';
  * the window rather than a trip through the sidebar.
  */
 
-export const POST_PAGES: Array<{ id: Workspace; label: string; hint: string; icon: React.FC<{ className?: string }> }> = [
-  { id: 'ASSET_LIBRARY', label: 'Media', hint: 'Import and organise footage', icon: UploadIcon },
-  { id: 'EDIT', label: 'Edit', hint: 'Cut the film on the timeline', icon: EditIcon },
-  { id: 'EXPORT', label: 'Deliver', hint: 'One MP4, or files for DaVinci Resolve', icon: ExportIcon },
+export const POST_PAGES: Array<{ id: Workspace; hint: string; icon: React.FC<{ className?: string }> }> = [
+  { id: 'ASSET_LIBRARY', hint: 'Import and organise footage', icon: UploadIcon },
+  { id: 'EDIT', hint: 'Cut the film on the timeline', icon: EditIcon },
+  { id: 'EXPORT', hint: 'One MP4, or files for DaVinci Resolve', icon: ExportIcon },
 ];
 
 /** The page of a number key: 1 is the first of the bar. `code` is the same on every keyboard, with Shift too. */
@@ -24,10 +25,11 @@ export const isPostPage = (workspace: Workspace) => POST_PAGES.some((page) => pa
 
 const PostPageBar: React.FC<{
   active: Workspace;
+  uiMode: UIMode;
   allowed: Set<Workspace>;
   onSelect: (workspace: Workspace) => void;
   summary?: string;
-}> = ({ active, allowed, onSelect, summary }) => {
+}> = ({ active, uiMode, allowed, onSelect, summary }) => {
   const pages = POST_PAGES.filter((page) => allowed.has(page.id));
   if (pages.length <= 1) return null;
   return (
@@ -49,7 +51,7 @@ const PostPageBar: React.FC<{
               data-studio-action={`workspace:${String(page.id).toLowerCase()}`}
             >
               <Icon className="post-pagebar__icon" />
-              <span>{page.label}</span>
+              <span>{getPageBarLabel(page.id, uiMode)}</span>
             </button>
           );
         })}

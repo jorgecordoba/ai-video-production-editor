@@ -5,7 +5,7 @@ import { projectStore } from '../../../project/session.ts';
 import { getOutfitLabelsForShot, getWardrobeCandidatesForShot, resolveOutfitSelectionsForShot, resolveShotReferenceImages, updateShotWardrobeSelection } from '../../wardrobe.ts';
 import { alignShotToConcept } from '../../conceptMatch.ts';
 import { getSessionWriters } from '../../../project/lifecycle/sessionWriters.ts';
-import { getDirectorPersonaMeta, getDirectorPersonas } from '../../personas.ts';
+import { getDirectorPersonaMeta, getDirectorPersonas, getShowPersonas } from '../../personas.ts';
 import { observer } from '../../../state/observer.ts';
 
 /** What a shot says under its frame. */
@@ -29,22 +29,24 @@ export const ShotCardBody = observer(function ShotCardBody({ shot }: {
                     <EditIcon className="w-4 h-4" />
                 </button>
             </div>
-            <div className="mb-3">
-                <label className="text-[10px] uppercase tracking-wider text-gray-500">Director Persona</label>
-                <select
-                    value={shot.directorPersonaOverride || ''}
-                    onChange={(e) => {
-                        const value = e.target.value || undefined;
-                        setShotPrompts(prev => prev.map(s => s.shot === shot.shot ? { ...s, directorPersonaOverride: value } : s));
-                    }}
-                    className="mt-1 w-full bg-gray-900 text-white text-xs p-2 rounded border border-gray-700 focus:border-indigo-500"
-                >
-                    <option value="">Project Default ({directorPersonaMeta.label})</option>
-                    {directorPersonas.map((persona) => (
-                        <option key={persona.id} value={persona.id}>{persona.label}</option>
-                    ))}
-                </select>
-            </div>
+            {getShowPersonas() && (
+                <div className="mb-3">
+                    <label className="text-[10px] uppercase tracking-wider text-gray-500">Director Persona</label>
+                    <select
+                        value={shot.directorPersonaOverride || ''}
+                        onChange={(e) => {
+                            const value = e.target.value || undefined;
+                            setShotPrompts(prev => prev.map(s => s.shot === shot.shot ? { ...s, directorPersonaOverride: value } : s));
+                        }}
+                        className="mt-1 w-full bg-gray-900 text-white text-xs p-2 rounded border border-gray-700 focus:border-indigo-500"
+                    >
+                        <option value="">Project Default ({directorPersonaMeta.label})</option>
+                        {directorPersonas.map((persona) => (
+                            <option key={persona.id} value={persona.id}>{persona.label}</option>
+                        ))}
+                    </select>
+                </div>
+            )}
 
             <ShotCardFields shot={shot} />
 

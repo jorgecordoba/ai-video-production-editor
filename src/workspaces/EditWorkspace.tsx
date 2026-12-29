@@ -2,6 +2,7 @@
  * Edit (#108): a basic editor to put the film together before it goes to DaVinci Resolve. Up to three video and three
  * audio tracks, cuts, in and out points, volumes, markers. No effects, titles, colour or keyframes.
  */
+import { getPageBarLabel, type UIMode } from '../config/uiModes.ts';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { MediaItem, TimelineClip, TimelineTrack, WaveformCache } from '../types';
 import { AddIcon, DownloadIcon, ExportIcon, FitViewIcon, MagnetIcon, MarkInIcon, PauseIcon, PlayIcon, ScissorsIcon, SkipBackIcon, SkipForwardIcon, StepBackIcon, StepForwardIcon, TrashIcon, UploadIcon, ZoomInIcon, ZoomOutIcon, CameraIcon } from '../components/icons';
@@ -54,6 +55,7 @@ type EditWorkspaceProps = {
   onImportOtio: (file: File) => Promise<string>;
   onOpenLibrary: () => void;
   onOpenExport: () => void;
+  uiMode: UIMode;
 };
 
 const MEDIA_KINDS = [{ id: 'all', label: 'All' }, { id: 'video', label: 'Video' }, { id: 'image', label: 'Images' }, { id: 'audio', label: 'Audio' }] as const;
@@ -62,7 +64,7 @@ type MediaKind = (typeof MEDIA_KINDS)[number]['id'];
 const MOST_MEDIA_SHOWN = 200;
 const isTyping = (target: EventTarget | null) => target instanceof HTMLElement && Boolean(target.closest('input:not([type="range"]), textarea, select, [contenteditable="true"]'));
 
-const MediaList: React.FC<Pick<EditWorkspaceProps, 'mediaItems' | 'timelineClips' | 'onPlaceMedia' | 'onImportFiles' | 'onOpenLibrary'>> = ({ mediaItems, timelineClips, onPlaceMedia, onImportFiles, onOpenLibrary }) => {
+const MediaList: React.FC<Pick<EditWorkspaceProps, 'mediaItems' | 'timelineClips' | 'onPlaceMedia' | 'onImportFiles' | 'onOpenLibrary' | 'uiMode'>> = ({ mediaItems, timelineClips, onPlaceMedia, onImportFiles, onOpenLibrary, uiMode }) => {
   const [query, setQuery] = useState('');
   const [kind, setKind] = useState<MediaKind>('all');
   const fileRef = useRef<HTMLInputElement>(null);
@@ -107,7 +109,7 @@ const MediaList: React.FC<Pick<EditWorkspaceProps, 'mediaItems' | 'timelineClips
       </ul>
       {!found.length && <p className="nle-hint">{mediaItems.length ? 'Nothing matches.' : 'No media yet. Import files, or film a shot in Project › Filming.'}</p>}
       {found.length > MOST_MEDIA_SHOWN && <p className="nle-hint">Showing {MOST_MEDIA_SHOWN} of {found.length}: search to find the others.</p>}
-      <button type="button" className="toolbar-button toolbar-button--text" onClick={onOpenLibrary}>Open the Library</button>
+      <button type="button" className="toolbar-button toolbar-button--text" onClick={onOpenLibrary}>{uiMode === 'beginner' ? `Open ${getPageBarLabel('ASSET_LIBRARY', uiMode)}` : 'Open the Library'}</button>
     </aside>
   );
 };
@@ -216,7 +218,7 @@ const EditWorkspace: React.FC<EditWorkspaceProps> = (props) => {
         </div>
       )}
       <div className="nle__top">
-        <MediaList mediaItems={mediaItems} timelineClips={clips} onPlaceMedia={props.onPlaceMedia} onImportFiles={props.onImportFiles} onOpenLibrary={props.onOpenLibrary} />
+        <MediaList mediaItems={mediaItems} timelineClips={clips} onPlaceMedia={props.onPlaceMedia} onImportFiles={props.onImportFiles} onOpenLibrary={props.onOpenLibrary} uiMode={props.uiMode} />
 
         <section className="nle-monitor" aria-label="Monitor">
           <div className="nle-monitor__stage">
@@ -276,7 +278,7 @@ const EditWorkspace: React.FC<EditWorkspaceProps> = (props) => {
               <h3>Nothing selected</h3>
               <p>Click a clip to see its in and out points and its volume. Drag its edges to trim it.</p>
               <p><kbd>Space</kbd> play · <kbd>C</kbd> cut · <kbd>Del</kbd> remove · <kbd>Shift</kbd>+<kbd>Del</kbd> remove and close the gap · <kbd>D</kbd> disable · <kbd>M</kbd> marker · <kbd>N</kbd> snapping · <kbd>F</kbd> save frame</p>
-              <p>Colour, titles and effects are for DaVinci Resolve: send it the timeline from Deliver.</p>
+              <p>Colour, titles and effects are for DaVinci Resolve: send it the timeline from {getPageBarLabel('EXPORT', props.uiMode)}.</p>
             </div>
           )}
         </aside>
@@ -317,7 +319,7 @@ const EditWorkspace: React.FC<EditWorkspaceProps> = (props) => {
         <button type="button" className="toolbar-button toolbar-button--icon" onClick={() => zoomBy(1 / 1.5)} title="Zoom out (-)" aria-label="Zoom out"><ZoomOutIcon className="w-4 h-4" /></button>
         <button type="button" className="toolbar-button toolbar-button--icon" onClick={() => setZoom(null)} aria-pressed={zoom === null} title="Show the whole timeline" aria-label="Show the whole timeline"><FitViewIcon className="w-4 h-4" /></button>
         <button type="button" className="toolbar-button toolbar-button--icon" onClick={() => zoomBy(1.5)} title="Zoom in (+)" aria-label="Zoom in"><ZoomInIcon className="w-4 h-4" /></button>
-        <button type="button" className="toolbar-button toolbar-button--text" onClick={props.onOpenExport} disabled={!clips.length} data-automation-id="edit.deliver"><ExportIcon className="w-4 h-4" /> Deliver</button>
+        <button type="button" className="toolbar-button toolbar-button--text" onClick={props.onOpenExport} disabled={!clips.length} data-automation-id="edit.deliver"><ExportIcon className="w-4 h-4" /> {getPageBarLabel('EXPORT', props.uiMode)}</button>
       </div>
 
       <Timeline

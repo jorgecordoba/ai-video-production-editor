@@ -7,7 +7,7 @@ import { formatContinuityStatusLabel, getContinuityPriorityRankMap, getContinuit
 import { appendToMotionPrompt, handleReviewShotVideos, selectShotTake } from '../../takeReviews.ts';
 import { FILMING_VIDEO_MODEL_OPTIONS } from '../../models.ts';
 import { ShotTakeReviewPanel } from '../../components/ShotTakeReviewPanel.tsx';
-import { getDirectorPersonaMeta, getDirectorPersonas } from '../../personas.ts';
+import { getDirectorPersonaMeta, getDirectorPersonas, getShowPersonas } from '../../personas.ts';
 import { getSessionWriters } from '../../../project/lifecycle/sessionWriters.ts';
 import { getShotFilming } from '../../shotFilming.ts';
 import { observer } from '../../../state/observer.ts';
@@ -38,22 +38,24 @@ export const ShotFilmingDetails = observer(function ShotFilmingDetails({ shot }:
                         </span>
                     )}
                 </h4>
-                <div className="mb-2">
-                    <label className="text-[10px] uppercase tracking-wider text-gray-500">Director Persona</label>
-                    <select
-                        value={shot.directorPersonaOverride || ''}
-                        onChange={(e) => {
-                            const value = e.target.value || undefined;
-                            setShotPrompts(prev => prev.map(s => s.shot === shot.shot ? { ...s, directorPersonaOverride: value } : s));
-                        }}
-                        className="mt-1 w-full bg-gray-900 text-white text-xs p-2 rounded border border-gray-700 focus:border-indigo-500"
-                    >
-                        <option value="">Project Default ({directorPersonaMeta.label})</option>
-                        {directorPersonas.map((persona) => (
-                            <option key={persona.id} value={persona.id}>{persona.label}</option>
-                        ))}
-                    </select>
-                </div>
+                {getShowPersonas() && (
+                    <div className="mb-2">
+                        <label className="text-[10px] uppercase tracking-wider text-gray-500">Director Persona</label>
+                        <select
+                            value={shot.directorPersonaOverride || ''}
+                            onChange={(e) => {
+                                const value = e.target.value || undefined;
+                                setShotPrompts(prev => prev.map(s => s.shot === shot.shot ? { ...s, directorPersonaOverride: value } : s));
+                            }}
+                            className="mt-1 w-full bg-gray-900 text-white text-xs p-2 rounded border border-gray-700 focus:border-indigo-500"
+                        >
+                            <option value="">Project Default ({directorPersonaMeta.label})</option>
+                            {directorPersonas.map((persona) => (
+                                <option key={persona.id} value={persona.id}>{persona.label}</option>
+                            ))}
+                        </select>
+                    </div>
+                )}
                 <p className="text-gray-400 text-xs line-clamp-3 mb-3">{shot.description}</p>
                 <ShotScriptLines shot={shot} testId={`filming.shot-${shot.shot}.script`} />
                 {geminiFilmingContextNote && (

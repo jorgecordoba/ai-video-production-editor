@@ -37,6 +37,9 @@ export const ALL_PHASES: Array<{ id: ProductionPhase; label: string; icon: React
     { id: 'marketing', label: 'Marketing', icon: SparklesIcon, kind: 'step' },
 ];
 
+/** The steps that every film needs. In Simple the others are under "More steps" (#216). */
+export const ESSENTIAL_PHASES: ReadonlySet<ProductionPhase> = new Set<ProductionPhase>(['script', 'concept', 'storyboard', 'filming']);
+
 export const getPhaseMeta = (phase: ProductionPhase) => ALL_PHASES.find((entry) => entry.id === phase);
 
 export const PHASE_DESCRIPTIONS: Record<ProductionPhase, string> = {

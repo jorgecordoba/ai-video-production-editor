@@ -167,7 +167,7 @@ export const LibraryPage = observer(function LibraryPage() {
 
 export const EditPage = observer(function EditPage() {
     const { mediaItems } = projectStore.get();
-    const { waveformCache, selectedClipId, activeTrackId, playheadPosition, isPlaying, isSnappingEnabled, projectPath } = app.get();
+    const { waveformCache, selectedClipId, activeTrackId, playheadPosition, isPlaying, isSnappingEnabled, projectPath, uiMode } = app.get();
     const mediaById = getMediaById();
     const timelineClips = getTimelineClips();
     const timelineTracks = getTimelineTracks();
@@ -207,13 +207,14 @@ export const EditPage = observer(function EditPage() {
             onImportOtio={handleImportTimelineOtio}
             onOpenLibrary={() => setActiveWorkspace('ASSET_LIBRARY')}
             onOpenExport={() => setActiveWorkspace('EXPORT')}
+            uiMode={uiMode}
         />
     );
 });
 
 export const ImagePage = observer(function ImagePage() {
     const { storyBible, mediaItems, references, shotPrompts, videoRunwayPendingTasks } = projectStore.get();
-    const { apiKeyReady, recentProjects, projectPath } = app.get();
+    const { apiKeyReady, recentProjects, projectPath, uiMode } = app.get();
     const sessionWriters = getSessionWriters();
     const effectiveCostRates = getEffectiveCostRates();
     return (
@@ -232,6 +233,7 @@ export const ImagePage = observer(function ImagePage() {
             runwayPendingTasks={videoRunwayPendingTasks}
             onRunwayPendingTasksChange={sessionWriters.setVideoRunwayPendingTasks}
             isProjectSessionCurrent={sessionWriters.isCurrent}
+            simple={uiMode === 'beginner'}
         />
     );
 });
@@ -338,6 +340,6 @@ export const ExportPage = observer(function ExportPage() {
     const timelineTracks = getTimelineTracks();
     const sequenceMarkers = getSequenceMarkers();
     return (
-        <ExportWorkspace mediaItems={mediaItems} timelineClips={timelineClips} timelineTracks={timelineTracks} markers={sequenceMarkers} projectPath={projectPath} projectName={getProjectName() || null} hasSavedMix={Boolean(mcpExtras.soundMix)} />
+        <ExportWorkspace mediaItems={mediaItems} timelineClips={timelineClips} timelineTracks={timelineTracks} markers={sequenceMarkers} projectPath={projectPath} projectName={getProjectName() || null} hasSavedMix={Boolean(mcpExtras.soundMix)} uiMode={app.get().uiMode} />
     );
 });

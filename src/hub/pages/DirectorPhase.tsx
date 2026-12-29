@@ -30,7 +30,7 @@ import { applyDirectorTranscriptToScript, handleDirectorAudioUpload } from '../s
 import { DraftInput } from '../components/DraftField.tsx';
 import { observer } from '../../state/observer.ts';
 import { app } from '../../app/appState.ts';
-import { getDirectorPersonas } from '../personas.ts';
+import { getDirectorPersonas, getShowPersonas } from '../personas.ts';
 import { getMissingStoryboardSceneNumbers } from '../scenes.ts';
 
 export const DirectorPhase = observer(function DirectorPhase() {
@@ -69,21 +69,23 @@ export const DirectorPhase = observer(function DirectorPhase() {
                         </p>
                     </div>
                     <div className="flex gap-2 items-center">
-                        <div className="bg-gray-800 border border-gray-700 rounded-lg px-2 py-1">
-                            <select
-                                value={directorPersona}
-                                onChange={(e) => {
-                                    const next = e.target.value;
-                                    setDirectorPersona(next);
-                                    updateBible({ directorPersona: next });
-                                }}
-                                className="bg-gray-800 text-white text-xs font-semibold focus:outline-none"
-                            >
-                                {directorPersonas.map((persona) => (
-                                    <option key={persona.id} value={persona.id}>{persona.label}</option>
-                                ))}
-                            </select>
-                        </div>
+                        {getShowPersonas() && (
+                            <div className="bg-gray-800 border border-gray-700 rounded-lg px-2 py-1">
+                                <select
+                                    value={directorPersona}
+                                    onChange={(e) => {
+                                        const next = e.target.value;
+                                        setDirectorPersona(next);
+                                        updateBible({ directorPersona: next });
+                                    }}
+                                    className="bg-gray-800 text-white text-xs font-semibold focus:outline-none"
+                                >
+                                    {directorPersonas.map((persona) => (
+                                        <option key={persona.id} value={persona.id}>{persona.label}</option>
+                                    ))}
+                                </select>
+                            </div>
+                        )}
                         {offered.liveVoice && (
                             <button
                                 type="button"

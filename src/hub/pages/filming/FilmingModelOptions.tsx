@@ -4,7 +4,7 @@ import { shownRunwayAspectRatio, shownRunwayResolution } from '../../../services
 import { videoModelSpec } from '../../../services/videoModels';
 import { hub, setGeminiOmniFilming, setKlingAspectRatio, setKlingBindConceptElements, setKlingCfgScale, setKlingGenerateAudio, setKlingMultiPromptText, setKlingNegativePrompt, setKlingShotType, setKlingUseReferenceVideoForO3, setLtxAspectRatio, setLtxCameraMotion, setLtxFps, setLtxGenerateAudio, setLtxResolution, setPVideoAspectRatio, setPVideoDraftMode, setPVideoFps, setPVideoPromptUpsampling, setPVideoResolution, setRunwayFilming, setShotPersonaFilter, setVeoBindConceptElements, setVeoElementsText } from '../../state.ts';
 import { FILMING_VIDEO_MODEL_OPTIONS } from '../../models.ts';
-import { getDirectorPersonas } from '../../personas.ts';
+import { getDirectorPersonas, getShowPersonas } from '../../personas.ts';
 import { getFilmingModelFlags } from '../../filmingSettings.ts';
 import { DraftTextarea, DraftInput } from '../../components/DraftField.tsx';
 import { KLING_SHOT_TYPES, KLING_SHOT_TYPE_LABELS, type KlingShotType } from '../../../services/klingRequest.ts';
@@ -22,19 +22,21 @@ export const FilmingModelOptions = observer(function FilmingModelOptions() {
         <details className="phase-settings">
             <summary>Model options<small>{FILMING_VIDEO_MODEL_OPTIONS.find(o => o.id === videoModel)?.label}{shotPersonaFilter !== "all" ? " · persona filter" : ""}</small></summary>
             <div className="phase-settings__body">
-                <div className="flex items-center gap-2 bg-gray-800 p-1 rounded-lg border border-gray-700">
-                    <span className="text-xs font-bold text-gray-400 px-2">Persona:</span>
-                    <select
-                        value={shotPersonaFilter}
-                        onChange={(e) => setShotPersonaFilter(e.target.value)}
-                        className="bg-gray-700 text-white text-xs font-bold py-1 px-2 rounded focus:outline-none"
-                    >
-                        <option value="all">All Personas</option>
-                        {directorPersonas.map((persona) => (
-                            <option key={persona.id} value={persona.id}>{persona.label}</option>
-                        ))}
-                    </select>
-                </div>
+                {getShowPersonas() && (
+                    <div className="flex items-center gap-2 bg-gray-800 p-1 rounded-lg border border-gray-700">
+                        <span className="text-xs font-bold text-gray-400 px-2">Persona:</span>
+                        <select
+                            value={shotPersonaFilter}
+                            onChange={(e) => setShotPersonaFilter(e.target.value)}
+                            className="bg-gray-700 text-white text-xs font-bold py-1 px-2 rounded focus:outline-none"
+                        >
+                            <option value="all">All Personas</option>
+                            {directorPersonas.map((persona) => (
+                                <option key={persona.id} value={persona.id}>{persona.label}</option>
+                            ))}
+                        </select>
+                    </div>
+                )}
                 {isKlingFalVideoModel && (
                     <div className="flex flex-wrap items-center gap-2 bg-gray-800 p-2 rounded-lg border border-gray-700 mr-2">
                         <span className="text-[10px] uppercase tracking-wider text-gray-400">Kling</span>

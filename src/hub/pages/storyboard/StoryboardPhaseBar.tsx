@@ -21,7 +21,7 @@ import { AspectRatioPicker } from '../../components/AspectRatioPicker.tsx';
 import { getBurstScenes, getDirectorSceneScope } from '../../sceneScope.ts';
 import { getAllowedPhaseIds, getCanUseSceneBoard } from '../../phase.ts';
 import { getSceneWallEnabled } from '../../../app/access.ts';
-import { getDirectorPersonaMeta } from '../../personas.ts';
+import { getDirectorPersonaMeta, getShowPersonas } from '../../personas.ts';
 import { observer } from '../../../state/observer.ts';
 
 /** The title, the views and the settings of the storyboard. */
@@ -61,18 +61,20 @@ export const StoryboardPhaseBar = observer(function StoryboardPhaseBar() {
                             ))}
                         </div>
                     )}
-                    <div className="flex items-center gap-2 text-[10px] text-gray-500">
-                        <span className="uppercase tracking-wider">Director</span>
-                        <span className="text-xs font-bold text-indigo-300 bg-gray-800/80 px-2 py-0.5 rounded">
-                            {directorPersonaMeta.label}
-                        </span>
-                        <button
-                            onClick={() => setActivePhase('director')}
-                            className="text-[10px] text-indigo-300 hover:text-white"
-                        >
-                            Edit
-                        </button>
-                    </div>
+                    {getShowPersonas() && (
+                        <div className="flex items-center gap-2 text-[10px] text-gray-500">
+                            <span className="uppercase tracking-wider">Director</span>
+                            <span className="text-xs font-bold text-indigo-300 bg-gray-800/80 px-2 py-0.5 rounded">
+                                {directorPersonaMeta.label}
+                            </span>
+                            <button
+                                onClick={() => setActivePhase('director')}
+                                className="text-[10px] text-indigo-300 hover:text-white"
+                            >
+                                Edit
+                            </button>
+                        </div>
+                    )}
                 </div>
                 <div className="phase-bar__actions" hidden={storyboardTab === 'scenes'}>
                     {(shotPrompts.length === 0 || (effectiveSceneNumber !== null && storyboardVisibleShots.length === 0)) && (

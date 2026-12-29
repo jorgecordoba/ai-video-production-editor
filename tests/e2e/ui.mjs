@@ -236,5 +236,85 @@ const checks = async (theme) => {
     console.log(`ok: ${theme}`);
   } finally { await studio.close(); }
 };
+
+/** Simple has fewer things, not other names for the same ones (#216). */
+const simple = async (theme) => {
+  const studio = await startApp({ env: { PROVIDER_MODE: 'mock' }, localStorage: { ui_theme_v1: theme, ui_mode_v1: 'beginner' }, size: BIG });
+  const { page } = studio;
+  const see = async (name) => { if (shots) { await page.waitForTimeout(250); await page.screenshot({ path: join(shots, `${theme}-simple-${name}.png`) }); } };
+  const steps = () => page.locator('[data-studio-action^="project-phase:"]').evaluateAll((all) => all.map((element) => element.dataset.studioAction.split(':')[1]));
+  try {
+    const folder = makeProject('legacy', join(work, `simple-${theme}`));
+    await openProject(studio, folder);
+    await goToWorkspace(page, 'project');
+    const more = page.getByTestId('more-steps');
+    await more.waitFor();
+    if (await more.getAttribute('aria-expanded') === 'true') await more.click();
+    await goToPhase(page, 'script');
+    assert.deepEqual(await steps(), ['script', 'concept', 'storyboard', 'filming']);
+    await page.getByText('Step 1 of 4').waitFor();
+    assert.equal(await page.getByText('Director Persona').count(), 0);
+    assert.equal(await page.getByText('Style references for preproduction').count(), 0);
+    await page.getByText('Project group and subgroup').waitFor();
+    await see('script');
+    await more.click();
+    assert.deepEqual(await steps(), ['script', 'concept', 'storyboard', 'filming', 'worldbuilding', 'review', 'marketing']);
+    await goToPhase(page, 'worldbuilding');
+    await page.getByText('Optional step').waitFor();
+    await page.getByTestId('phase-next').filter({ hasText: 'Concept' }).waitFor();
+    await see('more-steps');
+    await more.click();
+    assert.deepEqual(await steps(), ['script', 'concept', 'storyboard', 'filming', 'worldbuilding'], 'the open step left the list');
+    await goToPhase(page, 'storyboard');
+    assert.equal(await page.getByText('Director Persona').count(), 0);
+    await see('storyboard');
+    await goToPhase(page, 'filming');
+    await see('filming');
+
+    await goToWorkspace(page, 'image_gen');
+    await page.locator('[data-automation-id="image-gen.format"]').waitFor();
+    for (const name of ['Moodboard', 'Relight', 'Photoreal check', 'Director', 'Use as Relight', 'Edit moodboard']) assert.equal(await page.getByRole('button', { name, exact: true }).count(), 0, `${name} is in Make Image`);
+    await page.locator('[data-automation-id="image-gen.more-options"]').click();
+    assert.equal(await page.getByText(/LoRA|ComfyUI/).count(), 0);
+    await see('images');
+
+    // What was begun in Pro can be reached in Simple; what was only open is left.
+    const mode = (name) => page.getByRole('radio', { name, exact: true }).first().click();
+    const tool = (name) => page.locator(`[data-automation-id="image-gen.tab.${name}"]`);
+    await mode('Pro');
+    await tool('director').click();
+    await page.getByPlaceholder(/CYBERPUNK/).fill('A boat leaves the harbour.');
+    await mode('Simple');
+    assert.equal(await page.getByPlaceholder(/CYBERPUNK/).inputValue(), 'A boat leaves the harbour.');
+    await tool('generate').click();
+    await tool('director').click();
+    await page.getByPlaceholder(/CYBERPUNK/).fill('');
+    await mode('Pro');
+    await mode('Simple');
+    await page.locator('[data-automation-id="image-gen.format"]').waitFor();
+    assert.equal(await tool('director').count(), 0);
+
+    for (const [workspace, name] of [['asset_library', 'Upload'], ['edit', 'Edit'], ['export', 'Download']]) {
+      await goToWorkspace(page, workspace);
+      assert.equal((await page.locator('.post-pagebar__page--active').textContent()).trim(), name);
+      if (workspace === 'export') await page.getByRole('heading', { name: 'Download', exact: true }).waitFor();
+      if (workspace === 'edit') { await page.getByRole('button', { name: 'Open Upload' }).waitFor(); await see('edit'); }
+    }
+
+    // Local AI is in Settings.
+    const local = page.locator('[data-studio-action="workspace:local_ai"]');
+    assert.equal(await local.count(), 0);
+    await page.keyboard.press('Control+,');
+    const settings = page.getByRole('dialog', { name: 'Settings' });
+    await settings.getByRole('button', { name: /^Local AI/ }).click();
+    await see('settings-local-ai');
+    await settings.getByTestId('settings-open-local-ai').click();
+    await settings.waitFor({ state: 'detached' });
+    await page.locator('.plugins-sidebar__title', { hasText: 'Local AI' }).waitFor();
+    await local.waitFor();
+    await see('local-ai');
+    console.log(`ok: ${theme}, Simple`);
+  } finally { await studio.close({ looksFor: ['main 127.0.0.1:7860', 'main 127.0.0.1:11434', 'main 127.0.0.1:1234', 'main 127.0.0.1:8188'] }); } // Local AI looks for them
+};
 // Each theme has its own app: both at the same time.
-try { await Promise.all(['dark', 'light'].map(async (theme) => { await phone(theme); await checks(theme); })); } finally { clean(work); }
+try { await Promise.all(['dark', 'light'].map(async (theme) => { await Promise.all([phone(theme).then(() => checks(theme)), simple(theme)]); })); } finally { clean(work); }
