@@ -70,7 +70,7 @@ export const LibraryImagePicker: React.FC<{
   return createPortal(
     <div
       ref={dialogRef}
-      className="fixed inset-0 z-[210] bg-black/70 backdrop-blur-sm flex items-center justify-center p-6"
+      className="studio-workspace fixed inset-0 z-[210] bg-black/70 backdrop-blur-sm flex items-center justify-center p-6"
       onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}
       data-testid={testId}
       role="dialog"

@@ -85,17 +85,17 @@ body[data-theme="light"] {
   --app-border-strong: #c9c0b5;
   --app-text: #1f2937;
   --app-muted: #6b7280;
-  --app-accent: #0ea5e9;
-  --app-accent-strong: #06b6d4;
-  --app-warm: #f59e0b;
-  --app-success: #10b981;
-  --app-danger: #ef4444;
+  --app-accent: #0284c7;
+  --app-accent-strong: #0369a1;
+  --app-warm: #b45309;
+  --app-success: #047857;
+  --app-danger: #dc2626;
   --app-glow: rgba(14, 165, 233, 0.18);
   --app-bg-rgb: 245 242 235;
   --app-panel-rgb: 255 255 255;
   --app-card-rgb: 247 243 236;
   --app-muted-rgb: 107 114 128;
-  --app-accent-rgb: 14 165 233;
+  --app-accent-rgb: 2 132 199;
   --app-warm-rgb: 245 158 11;
   --apple-surface: rgb(255 255 255 / 0.72);
   --apple-surface-strong: rgb(255 255 255 / 0.9);
@@ -4003,10 +4003,10 @@ body[data-theme="light"] .studio-workspace select, body[data-theme="light"] .pro
 .lib-packs__head { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; }
 .lib-packs__head h3 { margin: 0; font-size: 1rem; font-weight: 650; }
 .lib-packs__head p { margin: 0.2rem 0 0; color: var(--app-muted); font-size: 0.78rem; }
-.lib-inspector { display: grid; grid-template-rows: auto minmax(0, 1fr); width: 17rem; min-height: 0; border-left: 1px solid var(--shell-hairline); background: rgb(var(--app-panel-rgb) / 0.5); overflow: auto; }
+.lib-inspector { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); width: 17rem; min-height: 0; border-left: 1px solid var(--shell-hairline); background: rgb(var(--app-panel-rgb) / 0.5); overflow: auto; }
 .lib-inspector__preview { aspect-ratio: 4 / 3; background: #000; }
 .lib-inspector__preview .lib-card__media { object-fit: contain; }
-.lib-inspector__body { display: grid; gap: 0.6rem; align-content: start; padding: 0.75rem; }
+.lib-inspector__body { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: 0.6rem; align-content: start; padding: 0.75rem; }
 .lib-inspector__name { font-size: 0.9rem; font-weight: 650; word-break: break-word; }
 .lib-inspector__facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0.25rem 0.6rem; margin: 0; font-size: 0.74rem; }
 .lib-inspector__facts dt { color: var(--app-muted); }
@@ -4374,7 +4374,7 @@ body[data-theme="light"] .wb-sheet {
   font-weight: 600;
 }
 
-.wb-field__label small { font-weight: 500; opacity: 0.75; }
+.wb-field__label small { font-weight: 500; opacity: 0.85; }
 
 .wb-input,
 .wb-textarea,
@@ -5055,10 +5055,6 @@ details[open] > summary .pk-card__open { transform: rotate(90deg); }
 .project-hub .bg-gray-800.p-1.rounded-lg.border > button.bg-indigo-600, .project-hub .bg-gray-800.p-1.rounded-lg.border > button[aria-pressed="true"] { background-color: var(--app-panel); color: var(--app-text); box-shadow: 0 1px 2px rgb(0 0 0 / 0.2); }
 .project-hub .border-dashed { border-color: var(--edit-hairline-strong, rgb(var(--app-muted-rgb) / 0.24)); }
 .project-hub .text-amber-300, .project-hub .text-yellow-400 { color: var(--app-warm); }
-body[data-theme="light"] .project-hub :is(.text-amber-100, .text-amber-200, .text-amber-300, [class*="text-amber-200/"]) { color: #92400e; }
-body[data-theme="light"] .project-hub :is(.text-cyan-100, [class*="text-cyan-100/"], .text-cyan-300) { color: #155e75; }
-body[data-theme="light"] .project-hub :is(.text-emerald-100, [class*="text-emerald-200/"]) { color: #065f46; }
-body[data-theme="light"] .project-hub :is(.text-red-100, [class*="text-red-200/"]) { color: #991b1b; }
 body[data-theme="light"] .pricing-screen :is(.text-white, .text-gray-200, .text-gray-300):not(button) { color: var(--app-text); }
 body[data-theme="light"] .pricing-screen { color: var(--app-text); background: var(--app-bg); }
 body[data-theme="light"] .pricing-screen > button.text-gray-400 { color: #f3f4f6; }
@@ -5472,8 +5468,8 @@ button:focus:not(:focus-visible) { outline: none; }
 .lib-tag--auto { background: rgb(var(--app-muted-rgb) / 0.16); }
 .lib-tag button { padding: 0; border: 0; background: transparent; color: var(--app-muted); font-size: 0.65rem; cursor: pointer; }
 .lib-tag button:hover { color: var(--app-text); }
-.lib-restore { display: grid; gap: 0.35rem; margin: 0.6rem 0; }
-.lib-restore__assign { display: flex; gap: 0.35rem; }
+.lib-restore { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.35rem; margin: 0.6rem 0; }
+.lib-restore__assign { display: flex; flex-wrap: wrap; gap: 0.35rem; }
 .lib-restore__assign select { flex: 1; min-width: 0; }
 
 /* Library: folders (#51) */
@@ -5491,3 +5487,33 @@ button:focus:not(:focus-visible) { outline: none; }
 .lib-folder__form { display: grid; gap: 0.25rem; padding: 0.15rem 0.3rem; }
 .lib-folder__none { padding: 0.2rem 0.55rem; color: var(--app-muted); font-size: 0.7rem; }
 .lib-folder-select { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; font-size: 0.74rem; color: var(--app-muted); }
+
+/* ─── Light theme: the fixed colours of the pages, made for the dark one (#183) ─── */
+:is(.studio-workspace, .project-hub) :is(.text-slate-100, .text-slate-200, .text-slate-300) { color: var(--app-text); }
+:is(.studio-workspace, .project-hub) :is(.text-slate-400, .text-slate-500) { color: var(--app-muted); }
+body[data-theme="light"] { --ink-accent: #0369a1; --ink-warm: #92400e; --ink-cyan: #155e75; --ink-good: #065f46; --ink-bad: #991b1b; --ink-violet: #86198f; }
+/* `^=` and `*=" …"`, not `*="…"` alone: that one takes `hover:text-…` too. */
+body[data-theme="light"] :is(.studio-workspace, .project-hub, .app-modal, .app-menu) :is([class^="text-indigo-"], [class*=" text-indigo-"], [class^="text-sky-"], [class*=" text-sky-"], [class^="text-blue-"], [class*=" text-blue-"]) { color: var(--ink-accent); }
+body[data-theme="light"] :is(.studio-workspace, .project-hub, .app-modal, .app-menu) :is([class^="text-amber-"], [class*=" text-amber-"], [class^="text-yellow-"], [class*=" text-yellow-"], [class^="text-orange-"], [class*=" text-orange-"]) { color: var(--ink-warm); }
+body[data-theme="light"] :is(.studio-workspace, .project-hub, .app-modal, .app-menu) :is([class^="text-cyan-"], [class*=" text-cyan-"], [class^="text-teal-"], [class*=" text-teal-"]) { color: var(--ink-cyan); }
+body[data-theme="light"] :is(.studio-workspace, .project-hub, .app-modal, .app-menu) :is([class^="text-emerald-"], [class*=" text-emerald-"], [class^="text-green-"], [class*=" text-green-"]) { color: var(--ink-good); }
+body[data-theme="light"] :is(.studio-workspace, .project-hub, .app-modal, .app-menu) :is([class^="text-red-"], [class*=" text-red-"], [class^="text-rose-"], [class*=" text-rose-"]) { color: var(--ink-bad); }
+body[data-theme="light"] :is(.studio-workspace, .project-hub, .app-modal, .app-menu) :is([class^="text-fuchsia-"], [class*=" text-fuchsia-"], [class^="text-purple-"], [class*=" text-purple-"], [class^="text-violet-"], [class*=" text-violet-"], [class^="text-pink-"], [class*=" text-pink-"]) { color: var(--ink-violet); }
+/* A cover over a picture is dark in every theme, and so is what it holds. The backdrop of a window is not one: its panel is light. */
+body[data-theme="light"] :is(.studio-workspace, .project-hub, .app-modal, .app-menu) :is(.bg-black, .bg-black\/60, .bg-black\/70, .bg-black\/80, .bg-black\/85, .bg-black\/90, .bg-amber-950\/90, .bg-yellow-900\/90, .bg-emerald-900\/80, .bg-red-900\/60):not(.fixed) { --app-text: #f9fafb; --app-muted: #d1d5db; --app-panel: #1f2937; --app-card: #374151; --app-bg: #111827; --app-panel-rgb: 31 41 55; --app-card-rgb: 55 65 81; --app-bg-rgb: 17 24 39; --app-muted-rgb: 209 213 219; --ink-accent: #7dd3fc; --ink-warm: #fcd34d; --ink-cyan: #67e8f9; --ink-good: #6ee7b7; --ink-bad: #fca5a5; --ink-violet: #f0abfc; }
+/* White on a button of a full colour. */
+body[data-theme="light"] :is(.studio-workspace, .project-hub, .app-modal, .app-menu) :is(.bg-indigo-500, .bg-indigo-600, .bg-indigo-700, .bg-indigo-800, .bg-emerald-500, .bg-emerald-600, .bg-emerald-700, .bg-emerald-800, .bg-green-500, .bg-green-600, .bg-green-700, .bg-green-800, .bg-teal-500, .bg-teal-600, .bg-teal-700, .bg-teal-800, .bg-red-500, .bg-red-600, .bg-red-700, .bg-red-800, .bg-amber-600, .bg-amber-700, .bg-amber-800, .bg-purple-500, .bg-purple-600, .bg-purple-700, .bg-purple-800, .bg-fuchsia-500, .bg-fuchsia-600, .bg-fuchsia-700, .bg-fuchsia-800, .bg-pink-500, .bg-pink-600, .bg-pink-700, .bg-pink-800, .bg-rose-500, .bg-rose-600, .bg-rose-700, .bg-rose-800, .bg-sky-500, .bg-sky-600, .bg-sky-700, .bg-sky-800, .bg-indigo-600\/80, .bg-teal-600\/80, .bg-teal-700\/80, .bg-amber-600\/80, .bg-amber-700\/80, .bg-amber-700\/90, .bg-pink-600\/80, .bg-emerald-700\/90, .hover\:bg-amber-500:hover:not(:disabled), .hover\:bg-amber-600:hover:not(:disabled), .hover\:bg-emerald-500:hover:not(:disabled), .hover\:bg-emerald-600:hover:not(:disabled), .hover\:bg-green-500:hover:not(:disabled), .hover\:bg-indigo-500:hover:not(:disabled), .hover\:bg-indigo-600:hover:not(:disabled), .hover\:bg-indigo-700:hover:not(:disabled), .hover\:bg-pink-600:hover:not(:disabled), .hover\:bg-red-500:hover:not(:disabled), .hover\:bg-red-600:hover:not(:disabled), .hover\:bg-red-700:hover:not(:disabled), .hover\:bg-red-800:hover:not(:disabled), .hover\:bg-teal-500:hover:not(:disabled), .hover\:bg-teal-600:hover:not(:disabled)) { --app-text: #fff; --ink-accent: #fff; --ink-warm: #fff; --ink-cyan: #fff; --ink-good: #fff; --ink-bad: #fff; --ink-violet: #fff; }
+body[data-theme="light"] .project-hub .bg-gray-800.p-1.rounded-lg.border > :is(button.bg-indigo-600, button[aria-pressed="true"]) { --app-text: #1f2937; }
+body[data-theme="light"] .project-hub button[aria-pressed="true"] .border-white\/80 { border-color: currentColor; }
+/* Dark tints of half strength: neither ink could be read on them. */
+body[data-theme="light"] :is(.studio-workspace, .project-hub, .app-modal, .app-menu) :is(.bg-purple-900\/50, .bg-purple-900\/30) { background-color: rgb(168 85 247 / 0.14); }
+body[data-theme="light"] :is(.studio-workspace, .project-hub, .app-modal, .app-menu) :is(.bg-rose-900\/40, .bg-red-950\/40, .bg-red-900\/35) { background-color: rgb(239 68 68 / 0.12); }
+body[data-theme="light"] :is(.studio-workspace, .project-hub, .app-modal, .app-menu) .bg-emerald-900\/35 { background-color: rgb(16 185 129 / 0.14); }
+body[data-theme="light"] :is(.studio-workspace, .project-hub, .app-modal, .app-menu) :is([class^="border-gray-"], [class*=" border-gray-"]) { border-color: var(--app-border); }
+body[data-theme="light"] .project-hub .border-gray-500\/70 { border-color: var(--app-border-strong); }
+body[data-theme="light"] :is(.studio-workspace, .project-hub, .app-modal, .app-menu) :is([class^="bg-indigo-900/"], [class*=" bg-indigo-900/"], [class^="bg-indigo-950/"], [class*=" bg-indigo-950/"], .hover\:bg-indigo-800\/30:hover, .hover\:bg-indigo-900\/35:hover, .hover\:bg-indigo-900\/40:hover, .hover\:bg-indigo-900\/50:hover) { background-color: rgb(var(--app-accent-rgb) / 0.1); }
+body[data-theme="light"] .generation-readiness__pill--ready { color: #065f46; }
+body[data-theme="light"] :is(.generation-readiness__pill--needed, .guides-disclosure__status--needed) { color: #92400e; }
+/* What is off is fainter, but seen. */
+body[data-theme="light"] :is(.studio-workspace, .project-hub, .app-modal, .app-menu) :is(.disabled\:bg-gray-500, .disabled\:bg-gray-600, .disabled\:bg-gray-700, .disabled\:bg-gray-800, .disabled\:bg-gray-800\/80, .disabled\:bg-gray-900):disabled { background-color: #e5e0d8; color: #6b7280; }
+body[data-theme="light"] :is(.toolbar-button, .edit-icon-btn, .edit-text-btn, .edit-seg__item, .mood-tool, .wb-style, .app-button):disabled { opacity: 0.55; }

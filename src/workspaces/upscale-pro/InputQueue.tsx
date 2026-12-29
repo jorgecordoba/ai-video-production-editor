@@ -130,7 +130,7 @@ const InputQueue: React.FC<Props> = ({
         })}
         <div className={`ups-drop${dragOver ? ' is-over' : ''}`}>
           Drag videos and images here<br />
-          <span className="ups-faint">from Finder, the media bin or the library</span>
+          <span className="ups-faint">from a folder, the media bin or the library</span>
         </div>
       </div>
 

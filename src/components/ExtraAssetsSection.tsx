@@ -412,6 +412,22 @@ const ExtraAssetsSection: React.FC<ExtraAssetsSectionProps> = ({
             </div>
 
             <style>{`
+                body[data-theme="light"] .extra-assets-section {
+                    --text-primary: var(--app-text);
+                    --text-secondary: #57606e;
+                    --accent-primary: var(--app-accent);
+                    --background-primary: #ece6dc;
+                    --background-hover: #ece6dc;
+                    --border-color: var(--app-border);
+                }
+                body[data-theme="light"] .extra-assets-section, body[data-theme="light"] .asset-details-panel { background: var(--app-panel); border-color: var(--app-border); box-shadow: 0 8px 24px rgba(15,23,42,0.08); }
+                body[data-theme="light"] .extra-assets-section :is(.category-tab:not(.active), .aspect-btn:not(.active), .concept-chip:not(.linked), .shot-chip:not(.linked), .asset-card) { background: var(--app-card); border-color: var(--app-border); }
+                body[data-theme="light"] .extra-assets-section .category-tab:not(.active):hover { background: var(--background-hover); }
+                body[data-theme="light"] .extra-assets-section .category-tab:not(.active) .count { background: rgba(15,23,42,0.08); }
+                body[data-theme="light"] .extra-assets-section .add-asset-card { border-color: var(--app-border-strong); }
+                body[data-theme="light"] .extra-assets-section .action-btn.upload { background: var(--background-hover); }
+                body[data-theme="light"] .extra-assets-section .generating-overlay { color: #fff; }
+
                 .extra-assets-section {
                     padding: 16px;
                     background: linear-gradient(135deg, rgba(18,22,32,0.9), rgba(12,14,20,0.95));

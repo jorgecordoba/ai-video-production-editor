@@ -170,7 +170,7 @@ export const LocalLibraryPanel: React.FC<{ density: string; onAdd?: (item: Media
         })}
       </div>
       {preview && library && (
-        <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-8" onClick={() => setPreview(null)}>
+        <div className="studio-workspace fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-8" onClick={() => setPreview(null)}>
           <div className="max-w-4xl w-full space-y-3" onClick={(event) => event.stopPropagation()}>
             {localAssetMediaType(preview) === 'video' && <video src={localAssetFileUrl(library, preview)} controls autoPlay className="w-full rounded-lg" />}
             {localAssetMediaType(preview) === 'image' && <img src={localAssetFileUrl(library, preview)} alt={preview.title} className="w-full rounded-lg" />}

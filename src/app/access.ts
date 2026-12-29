@@ -5,10 +5,14 @@ import { resolveWorkspaceNav } from '../config/workspaceNav';
 import { offered } from '../config/offered.ts';
 import { derived } from '../state/store.ts';
 import { app, setActiveProfileId, setIsAssistantVisible, setProfiles, setShowOnboarding, setShowSettings } from './appState.ts';
+import { projectLabel } from '../utils/projectName.ts';
 import { projectStore, redoProject, undoProject } from '../project/session.ts';
 import { hasAnyLocalApiKey, ONBOARDING_COMPLETED_KEY } from './appConfig.ts';
 
 export const getProjectPath = () => app.get().projectPath;
+
+/** The name of the open project, the same in every place that shows it (#188). */
+export const getProjectName = derived(() => projectLabel(app.get().projectName, projectStore.get().storyBible.title, app.get().projectPath));
 
 export const getActiveProfile = derived(() => {
     const { profiles, activeProfileId } = app.get();

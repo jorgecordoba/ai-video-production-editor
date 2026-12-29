@@ -328,7 +328,7 @@ const VoiceWorkspace: React.FC<Props> = ({ references, setReferences, storyBible
   const audioMedia = mediaItems.filter((item) => item.type === 'audio');
 
   return (
-    <div className="h-full overflow-y-auto bg-gray-950 p-6 text-gray-100" data-testid="voice-workspace">
+    <div className="studio-workspace h-full overflow-y-auto p-6" data-testid="voice-workspace">
       <div className="mx-auto max-w-6xl space-y-4">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>

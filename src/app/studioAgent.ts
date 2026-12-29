@@ -14,7 +14,7 @@ import {
 import { derived } from '../state/store.ts';
 import { getSessionWriters } from '../project/lifecycle/sessionWriters.ts';
 import { getTimelineClips, getTimelineTracks, projectStore, setMediaItems, setShotPrompts } from '../project/session.ts';
-import { getActiveProfile } from './access.ts';
+import { getActiveProfile, getProjectName } from './access.ts';
 import {
     app,
     setActiveWorkspace,
@@ -89,13 +89,13 @@ export const getAgentActor = derived<StudioAgentActor>(() => {
 export const assistantExplicitAgentIntentRef = { current: false };
 
 export const getStudioSnapshot = derived<StudioAgentSnapshot>(() => {
-    const { projectName, activeWorkspace, projectHubActivePhase, selectedClipId, reviewData, projectSync } = app.get();
-    const { storyBible, shotPrompts, references } = projectStore.get();
+    const { activeWorkspace, projectHubActivePhase, selectedClipId, reviewData, projectSync } = app.get();
+    const { shotPrompts, references } = projectStore.get();
     const timelineClips = getTimelineClips();
     const timelineTracks = getTimelineTracks();
     const resolvedCreativeDNA = getResolvedCreativeDNA();
     return ({
-    projectName: projectName || storyBible.title || 'Untitled project',
+    projectName: getProjectName(),
     activeWorkspace,
     activeProjectPhase: projectHubActivePhase,
     selectedClipId,

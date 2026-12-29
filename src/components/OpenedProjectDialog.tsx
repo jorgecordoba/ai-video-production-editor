@@ -14,7 +14,7 @@ interface OpenedProjectDialogProps {
 
 /** A question about something the project just opened brings with it: outside files, a cloud link (#78). */
 export const OpenedProjectDialog: React.FC<OpenedProjectDialogProps> = ({ title, children, items, safe, accept, later }) => (
-    <div className="fixed inset-0 z-[320] flex items-center justify-center bg-black/80 backdrop-blur-sm p-4" role="dialog" aria-modal="true" aria-labelledby="opened-project-title">
+    <div className="studio-workspace fixed inset-0 z-[320] flex items-center justify-center bg-black/80 backdrop-blur-sm p-4" role="dialog" aria-modal="true" aria-labelledby="opened-project-title">
         <div className="bg-[#121212] w-full max-w-2xl max-h-[85vh] rounded-2xl border border-gray-800 flex flex-col shadow-2xl overflow-hidden">
             <div className="p-6 border-b border-gray-800">
                 <h2 id="opened-project-title" className="text-lg font-semibold text-white">{title}</h2>

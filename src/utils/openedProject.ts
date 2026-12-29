@@ -2,6 +2,7 @@
  * Opening a project (#80): everything the app shows is worked out here, before the open project is
  * touched, so a damaged project.json cannot leave half of itself in the project that was open.
  */
+import { nameForFile } from './projectName.ts';
 import { openedUsage } from './usagePrice.ts';
 import type { CostRate, CostSettings, ProjectCollaboration, ProjectSyncConfig, ShotPrompt, StoryBible, TimelineTrack, UsageLedger } from '../types.ts';
 import type { loadProjectFromFolder } from '../services/projectService.ts';
@@ -110,9 +111,8 @@ export const prepareOpenedProject = (project: LoadedProject, defaults: OpenedPro
   const shotPrompts = normalizeShotPromptList(project.projectHub?.shotPrompts, savedHighest);
   const timelineTracks = openTracks(project.timelineTracks, defaults.tracks);
   const extras = (project as { moduleExtras?: unknown }).moduleExtras;
-  const named = [project.name, storyBible.title].find((name) => typeof name === 'string' && name);
   return {
-    name: named || 'Untitled Project',
+    name: nameForFile(project.name),
     keptFields: project.keptFields,
     savedAt: typeof project.savedAt === 'string' && project.savedAt ? project.savedAt : null,
     storyBible,

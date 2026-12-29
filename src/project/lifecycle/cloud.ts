@@ -16,10 +16,10 @@ import { describeBytes, pullFiles, pushFiles, StoppedError } from '../../service
 import { newerProjectVersion, readOnlyMessage } from '../../utils/projectVersion';
 import React from 'react';
 import { getProjectSession } from '../session.ts';
-import { getProjectPath } from '../../app/access.ts';
+import { getProjectName, getProjectPath } from '../../app/access.ts';
 import { app, setCloudIssue, setProjectSync, setProjectSyncStatus, setSameNameQuestion } from '../../app/appState.ts';
 import { getSaveState, hasUnsavedWork, saveRunnerRef } from './save.ts';
-import { getProjectDisplayName, handleLoadProject, mayLeaveReadOnly, mergeProjectSyncIntoRaw, openRequestsRef, refreshProjectFileMtime } from './open.ts';
+import { handleLoadProject, mayLeaveReadOnly, mergeProjectSyncIntoRaw, openRequestsRef, refreshProjectFileMtime } from './open.ts';
 import { cloudCopyIssue } from './questions.ts';
 import { confirmLeavingRunningWork } from './sessionWriters.ts';
 
@@ -144,14 +144,14 @@ export const pushProjectToCloud = (folderPath: string, { byHand = false } = {}) 
         return;
     }
     const session = getProjectSession();
-    const name = getProjectDisplayName();
+    const name = getProjectName();
     void cloudQueueRef.current.run(pushKey(folderPath), () => pushNow(folderPath, session, projectSync, name, byHand));
 };
 
 export const pullNow = async (request: number, folderPath: string, session: number, wasIncoming: boolean, stateAtStart: ReturnType<typeof getSaveState>) => {
     const isCurrent = () => session === getProjectSession() && getProjectPath() === folderPath;
     const sync = getSaveState().sync;
-    const projectName = getProjectDisplayName();
+    const projectName = getProjectName();
     const asked = stateAtStart.sync;
     const staging = projectPull(folderPath);
     try {
@@ -236,7 +236,7 @@ export const pullProjectFromCloud = () => {
 /** Push and Pull by hand: a link from someone else shows where it leads first (#78). */
 export const confirmCloudLink = (action: string, sync = app.get().projectSync) => {
     const { projectPath } = app.get();
-    const name = getProjectDisplayName();
+    const name = getProjectName();
     if (isKnownCloudLink(sync, name, projectPath || '')) return true;
     if (!window.confirm(`${action}\n\n${describeCloudLink(sync, name).join('\n')}\n\nThis cloud link has not been used on this computer.`)) return false;
     rememberCloudLink(sync, name, projectPath || '');

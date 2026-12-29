@@ -52,7 +52,7 @@ import { projectAutomation } from '../hub/automation.ts';
 import { saveProjectAt } from '../project/lifecycle/save.ts';
 import { closeAfterLeaving, handleLoadProject, needsSaveBeforeLeaving, openRequestsRef, saveBeforeLeaving } from '../project/lifecycle/open.ts';
 import { nextPaint } from './appConfig.ts';
-import { getAllowedWorkspaces, getIsDirector } from './access.ts';
+import { getAllowedWorkspaces, getIsDirector, getProjectName } from './access.ts';
 import { getMediaById } from './timelineActions.ts';
 import { importMediaByUrl } from './library.ts';
 import { derived, latest } from '../state/store.ts';
@@ -72,13 +72,13 @@ import.meta.glob('../mcp/modules/*Tools.ts', { eager: true });
 export const projectAgentStateRef = {
     get current(): ProjectAgentState | null {
         const { storyBible, references, shotPrompts } = projectStore.now();
-        const { projectPath, projectName, projectHubActivePhase, activeWorkspace } = app.now();
+        const { projectPath, projectHubActivePhase, activeWorkspace } = app.now();
         return {
         storyBible,
         references,
         shotPrompts,
         projectPath,
-        projectName,
+        projectName: latest(getProjectName),
         activePhase: projectHubActivePhase,
         activeWorkspace,
     };
@@ -218,7 +218,7 @@ export const AgentTools = observer(function AgentTools() {
 // ---- MCP tool context: latest project state + write actions for src/mcp tool modules.
 export const mcpStateRef = {
     get current(): StudioState | null {
-        const { activeWorkspace, playheadPosition, selectedClipId, projectPath, projectName, mcpExtras, reviewData, namingTemplates, uiMode } = app.now();
+        const { activeWorkspace, playheadPosition, selectedClipId, projectPath, mcpExtras, reviewData, namingTemplates, uiMode } = app.now();
         const { mediaItems, storyBible, references, shotPrompts } = projectStore.now();
         const timelineClips = latest(getTimelineClips);
         const timelineTracks = latest(getTimelineTracks);
@@ -233,7 +233,7 @@ export const mcpStateRef = {
         playheadPosition,
         selectedClipId,
         projectPath,
-        projectName: projectName || storyBible.title || null,
+        projectName: latest(getProjectName),
         // Keys: src/mcp/projectExtras.ts (project fields) + module data in mcpExtras.
         extras: {
             ...mcpExtras,

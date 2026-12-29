@@ -43,6 +43,8 @@ import {
     setSaveIssue,
     setTakeFailurePrompt,
 } from '../../app/appState.ts';
+import { getProjectName } from '../../app/access.ts';
+import { nameForFile, projectLabel } from '../../utils/projectName.ts';
 import { buildCollaborationForSave, handleLoadProject, openRequestsRef, refreshProjectFileMtime, upsertRecentProject, isHydratingRef } from './open.ts';
 import { askAboutOutsideFiles, unreadableIssue } from './questions.ts';
 import { pushProjectToCloud } from './cloud.ts';
@@ -63,11 +65,12 @@ export const saveRunnerRef = { current: createSerialRunner() };
 
 const saveState = derived(() => {
     const { storyBible, references, shotPrompts, mediaItems, videoRunwayPendingTasks } = projectStore.get();
-    const { projectSync, mcpExtras, waveformCache, sceneWallState, keptFields, reviewData, namingTemplates, usageLedger, costSettings } = app.get();
+    const { projectName, projectSync, mcpExtras, waveformCache, sceneWallState, keptFields, reviewData, namingTemplates, usageLedger, costSettings } = app.get();
     const timelineClips = getTimelineClips();
     const timelineTracks = getTimelineTracks();
     const sequenceMarkers = getSequenceMarkers();
     return {
+        projectName,
         storyBible,
         sync: projectSync,
         references,
@@ -98,8 +101,8 @@ export const lastSavedStateRef: { current: Record<string, unknown> | null } = { 
 export const openedAsSavedRef = { current: false };
 
 export const currentSaveState = () => {
-    const { projectPath, projectName, projectCollaboration } = app.now();
-    return ({ ...getSaveState(), projectPath, projectName, collaboration: projectCollaboration });
+    const { projectPath, projectCollaboration } = app.now();
+    return ({ ...getSaveState(), projectPath, collaboration: projectCollaboration });
 };
 
 /** Waveforms do not count: they are only calculated again, so nothing is written because of them alone (#161). */
@@ -123,7 +126,7 @@ export const waitingSinceRef: { current: number | null } = { current: null };
 export const resaveWantedRef = { current: false };
 
 export const toSaveSnapshot = (state: ReturnType<typeof getSaveState>, collaboration: ReturnType<typeof buildCollaborationForSave>): Parameters<typeof saveProjectToFolder>[1] => {
-    const { shotPrompts: shots, ...rest } = state;
+    const { shotPrompts: shots, projectName: _name, ...rest } = state; // the name is given apart
     return { ...rest, collaboration, projectHub: { shotPrompts: shots, lastShotNumber: getHighestShotNumber() } };
 };
 
@@ -214,7 +217,8 @@ export const saveProjectNow = async (folderPath: string, isNewFolder: boolean, o
         setIsProjectSaving(true);
         waitingSinceRef.current = null; // what changes from here on waits for a pause of its own
         const collaborationForSave = buildCollaborationForSave();
-        const savedName = opts?.name || projectName || storyBible.title || 'Untitled Project';
+        const givenName = opts?.name || projectName;
+        const label = projectLabel(givenName, storyBible.title, folderPath);
         // The latest state, not this render's: the save may have waited for another one.
         const stateAtStart = getSaveState();
         const deliveredMark = unsavedDeliveries.mark();
@@ -223,7 +227,7 @@ export const saveProjectNow = async (folderPath: string, isNewFolder: boolean, o
             folderPath,
             // Save As: the copy is not linked to the original's cloud file (it would publish over it).
             opts?.asNew ? { ...toSaveSnapshot(stateAtStart, collaborationForSave), sync: syncForSaveAsCopy(stateAtStart.sync) } : toSaveSnapshot(stateAtStart, collaborationForSave),
-            savedName,
+            nameForFile(givenName),
             // Agents' saves (throwOnError) don't stop to ask; failed takes stay pending as in autosave.
             opts?.throwOnError ? {} : {
                 onTakeFailures: async (failures) => (session !== getProjectSession()
@@ -233,9 +237,9 @@ export const saveProjectNow = async (folderPath: string, isNewFolder: boolean, o
         );
         // Another project was opened while this one was being written: the files are saved, but
         // nothing here (folder, name, removed takes) applies to the project now open.
-        if (session !== getProjectSession()) return { folderPath, savedAt, name: savedName };
+        if (session !== getProjectSession()) return { folderPath, savedAt, name: label };
         // Another one is about to open: the copy is complete, and the open project stays in its folder.
-        if (opts?.asNew && opts.request && !openRequestsRef.current.isNewest(opts.request)) return { folderPath, savedAt, name: savedName };
+        if (opts?.asNew && opts.request && !openRequestsRef.current.isNewest(opts.request)) return { folderPath, savedAt, name: label };
         // Only now does the project live in the new folder (Save As / first save): a failed or
         // cancelled save leaves the app on its previous folder.
         if (isNewFolder) setProjectPath(folderPath);
@@ -251,8 +255,9 @@ export const saveProjectNow = async (folderPath: string, isNewFolder: boolean, o
         setPendingTakeCount(pendingTakes.length);
         setRetryTakeCount(takesToRetry(pendingTakes));
         setLastSavedAt(savedAt);
-        setProjectName(savedName);
-        lastSavedStateRef.current = { ...stateAtStart, projectPath: folderPath, projectName: savedName, collaboration: collaborationForSave };
+        if (opts?.name) setProjectName(opts.name); // else it may have been renamed while it was saved
+        const written = { ...stateAtStart, projectName: givenName };
+        lastSavedStateRef.current = { ...written, projectPath: folderPath, collaboration: collaborationForSave };
         setLastAutoSavedAt(null);
         setProjectCollaboration(collaborationForSave);
         setProjectSyncStatus(prev => ({
@@ -266,7 +271,7 @@ export const saveProjectNow = async (folderPath: string, isNewFolder: boolean, o
         }
         upsertRecentProject({
             path: folderPath,
-            name: savedName,
+            name: projectLabel(app.now().projectName, storyBible.title, folderPath), // with a name given meanwhile
             lastOpened: new Date().toISOString(),
             lastSavedAt: savedAt,
             projectGroup: storyBible.projectGroup,
@@ -277,15 +282,15 @@ export const saveProjectNow = async (folderPath: string, isNewFolder: boolean, o
         // saving (a reload would drop it). Then save again first, so the changes are on disk too,
         // and reopen once a save finishes with nothing changed (review 5, R5-4); before, the
         // project kept using the old folder's files until it was reopened by hand.
-        const changedDuringSave = changedSinceSnapshot(stateAtStart, getSaveState()).length > 0;
+        const changedDuringSave = changedSinceSnapshot(written, getSaveState()).length > 0;
         if (opts?.asNew && !changedDuringSave) {
             await handleLoadProject(folderPath, false, { request: opts.request });
         } else if (opts?.asNew && (opts.asNewAttempt ?? 0) < 2) {
             return await saveProjectNow(folderPath, false, { ...opts, asNewAttempt: (opts.asNewAttempt ?? 0) + 1 }, session);
         } else {
-            requestResaveIfChanged(stateAtStart);
+            requestResaveIfChanged(written);
         }
-        return { folderPath, savedAt, name: savedName };
+        return { folderPath, savedAt, name: label };
     } catch (e) {
         if (e instanceof ProjectSaveCancelledError) {
             setProjectSyncStatus(prev => ({ ...prev, message: 'Save cancelled.' }));
@@ -303,7 +308,7 @@ export const saveProjectNow = async (folderPath: string, isNewFolder: boolean, o
 };
 
 export const runAutoSave = async () => {
-    const { autosaveSettings, projectPath, isProjectSaving, isProjectLoading, isAutoSaving, projectSyncStatus, projectName, projectSync } = app.get();
+    const { autosaveSettings, projectPath, isProjectSaving, isProjectLoading, isAutoSaving, projectSyncStatus, projectSync } = app.get();
     const { storyBible } = projectStore.get();
     if (!autosaveSettings.enabled || app.now().readOnlyVersion !== null) return;
     if (!projectPath || isProjectSaving || isProjectLoading || isAutoSaving) return;
@@ -341,13 +346,13 @@ export const runAutoSave = async () => {
             const { savedAt, skippedTakes, pendingTakes, unreadableAssets, outsideFiles } = await saveProjectToFolder(
                 saveFolder,
                 toSaveSnapshot(stateAtStart, collaborationForSave),
-                projectName || storyBible.title || 'Untitled Project',
+                nameForFile(stateAtStart.projectName),
             );
             if (session !== getProjectSession()) return;
             unsavedDeliveries.clearThrough(deliveredMark);
             paidMedia.saved([stateAtStart.mediaItems, stateAtStart.shotPrompts, stateAtStart.references, stateAtStart.storyBible], startedAt);
             lastAutoSaveRef.current = Date.now();
-            lastSavedStateRef.current = { ...stateAtStart, projectPath: saveFolder, projectName, collaboration: collaborationForSave };
+            lastSavedStateRef.current = { ...stateAtStart, projectPath: saveFolder, collaboration: collaborationForSave };
             setChangesAfterSave(false);
             setSaveIssue(unreadableIssue(unreadableAssets));
             askAboutOutsideFiles(outsideFiles);
@@ -368,13 +373,13 @@ export const runAutoSave = async () => {
                 AUTOSAVE_META_KEY,
                 JSON.stringify({
                     projectPath,
-                    name: projectName || storyBible.title || 'Untitled Project',
+                    name: getProjectName(),
                     savedAt,
                 }),
             );
             upsertRecentProject({
                 path: projectPath,
-                name: projectName || storyBible.title || 'Untitled Project',
+                name: getProjectName(),
                 lastOpened: new Date().toISOString(),
                 lastSavedAt: savedAt,
                 projectGroup: storyBible.projectGroup,

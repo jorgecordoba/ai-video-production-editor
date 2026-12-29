@@ -1,3 +1,4 @@
+import { latest } from '../../state/store.ts';
 import { offered } from '../../config/offered.ts';
 import type { ProjectSyncConfig, RecentProject } from '../../types';
 import { createOpenRequests, prepareOpenedProject } from '../../utils/openedProject';
@@ -18,6 +19,7 @@ import { readOnlyMessage, recoveredMessage } from '../../utils/projectVersion';
 import { otherProjectInFolderMessage } from '../../utils/projectFolder';
 import { NO_KEPT_FIELDS } from '../../utils/unknownFields';
 import { changedSinceSnapshot } from '../../utils/saveCoordinator';
+import { cleanName } from '../../utils/projectName.ts';
 import { joinProjectFolder, newProjectFolderProblem, projectFolderName, TAB_PROJECT_KEY } from '../../utils/projectGate';
 import {
     app,
@@ -61,12 +63,11 @@ import {
     setVideoGenSeed,
     setWaveformCache,
 } from '../../app/appState.ts';
-import { getActiveProfile, getProjectPath } from '../../app/access.ts';
+import { getActiveProfile, getProjectName, getProjectPath } from '../../app/access.ts';
 import {
     getProjectSession,
     INITIAL_BIBLE,
     INITIAL_TRACKS,
-    projectStore,
     resetHighestShotNumber,
     resetMediaItems,
     resetReferences,
@@ -128,12 +129,6 @@ export const buildCollaborationForSave = () => {
         lastModifiedBy: name,
         lastModifiedAt: now,
     };
-};
-
-export const getProjectDisplayName = () => {
-    const { projectName } = app.get();
-    const { storyBible } = projectStore.get();
-    return projectName || storyBible.title || 'Untitled Project';
 };
 
 export const mergeProjectSyncIntoRaw = (raw: string, sync: ProjectSyncConfig) => {
@@ -262,7 +257,7 @@ export const readAndOpenProject = async (folderPath: string, request: number, on
         refreshProjectFileMtime(folderPath);
         upsertRecentProject({
             path: folderPath,
-            name: opened.name,
+            name: getProjectName(),
             lastOpened: new Date().toISOString(),
             lastSavedAt: opened.savedAt,
             projectGroup: opened.storyBible.projectGroup,
@@ -282,7 +277,6 @@ export const readAndOpenProject = async (folderPath: string, request: number, on
 };
 
 export const handleSelectProjectFolder = async () => {
-    const { storyBible } = projectStore.get();
     if (!confirmLeavingRunningWork()) return;
     try {
         const folderPath = await selectProjectFolder();
@@ -310,7 +304,7 @@ export const handleSelectProjectFolder = async () => {
         endProjectLoad();
         startProjectSession(folderPath);
         setProjectPath(folderPath);
-        setProjectName(storyBible.title || 'Untitled Project');
+        setProjectName(null);
         setProjectCollaboration(DEFAULT_PROJECT_COLLABORATION);
         setProjectSync(DEFAULT_PROJECT_SYNC);
         // Its shots and references stay, and so does what they keep outside.
@@ -413,6 +407,17 @@ export const openAfterLeaving = async (path?: string, request?: number) => {
     } finally {
         clearGateBusy();
     }
+};
+
+/** Another name for the open project, not for its folder (#189). The change of name schedules the autosave. */
+export const renameProject = (name: string) => {
+    const { projectPath, readOnlyVersion, autosaveSettings, recentProjects } = app.now();
+    const next = cleanName(name);
+    if (!next || !projectPath || readOnlyVersion !== null) return;
+    setProjectName(next);
+    if (!autosaveSettings.enabled) setChangesAfterSave(true);
+    const recent = recentProjects.find((entry) => entry.path === projectPath);
+    if (recent) upsertRecentProject({ ...recent, name: latest(getProjectName) });
 };
 
 export const handleOpenRecentProject = async (path: string) => {

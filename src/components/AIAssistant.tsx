@@ -30,6 +30,7 @@ interface AIAssistantProps {
   onUserTurnStart?: (message: string) => void;
   /** Text placed in the input for the user to review and send (nonce re-applies the same text). */
   prefill?: { text: string; nonce: number } | null;
+  onClose?: () => void;
 }
 
 type AssistantMode = 'chat' | 'search' | 'maps' | 'thinking';
@@ -193,7 +194,7 @@ const extractGrounding = (response: any): ChatMessage['grounding'] => {
   return links.length > 0 ? links : undefined;
 };
 
-const AIAssistant: React.FC<AIAssistantProps> = ({ apiKeyReady, tools, toolExecutor, context, onUserTurnStart, prefill }) => {
+const AIAssistant: React.FC<AIAssistantProps> = ({ apiKeyReady, tools, toolExecutor, context, onUserTurnStart, prefill, onClose }) => {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState('');
   useEffect(() => {
@@ -624,27 +625,22 @@ const AIAssistant: React.FC<AIAssistantProps> = ({ apiKeyReady, tools, toolExecu
 
   return (
     <div className="w-full h-full flex flex-col overflow-hidden">
-      <header className="flex items-center justify-between p-4 border-b border-gray-700 flex-shrink-0">
-        <div className="flex items-center gap-3 min-w-0">
+      <header className="p-4 border-b border-gray-700 flex-shrink-0 space-y-3">
+        <div className="flex items-center gap-3">
           <MagicWandIcon className="w-6 h-6 text-indigo-400 flex-shrink-0" />
-          <h2 className="text-xl font-bold">Assistant</h2>
-          {localAgents.length > 0 && (
-            <div className="edit-seg" role="tablist" aria-label="Agent">
-              {([{ id: 'gemini' as AgentChoice, label: 'Gemini', ok: true }, ...localAgents.map((a) => ({ id: a.id as AgentChoice, label: a.label, ok: a.installed && a.adapterAvailable }))]).map((entry) => (
-                <button key={entry.id} type="button" role="tab" aria-selected={agentChoice === entry.id} className={`edit-seg__item ${agentChoice === entry.id ? 'edit-seg__item--active' : ''}`} onClick={() => setAgentChoice(entry.id)} disabled={!entry.ok} title={entry.ok ? `Use ${entry.label}` : `${entry.label} is not installed`}>
-                  {entry.label}
-                </button>
-              ))}
-            </div>
-          )}
+          <h2 className="text-xl font-bold flex-1 min-w-0">Assistant</h2>
+          <button type="button" onClick={() => setMessages([])} className="edit-text-btn">Clear Chat</button>
+          {onClose && <button type="button" onClick={onClose} className="edit-text-btn edit-text-btn--outline">Close</button>}
         </div>
-        <button
-          type="button"
-          onClick={() => setMessages([])}
-          className="text-[11px] text-gray-400 hover:text-gray-200"
-        >
-          Clear Chat
-        </button>
+        {localAgents.length > 0 && (
+          <div className="edit-seg max-w-full overflow-x-auto" role="tablist" aria-label="Agent">
+            {([{ id: 'gemini' as AgentChoice, label: 'Gemini', ok: true }, ...localAgents.map((a) => ({ id: a.id as AgentChoice, label: a.label, ok: a.installed && a.adapterAvailable }))]).map((entry) => (
+              <button key={entry.id} type="button" role="tab" aria-selected={agentChoice === entry.id} className={`edit-seg__item ${agentChoice === entry.id ? 'edit-seg__item--active' : ''}`} onClick={() => setAgentChoice(entry.id)} disabled={!entry.ok} title={entry.ok ? `Use ${entry.label}` : `${entry.label} is not installed`}>
+                {entry.label}
+              </button>
+            ))}
+          </div>
+        )}
       </header>
 
       {coachEnabled ? (

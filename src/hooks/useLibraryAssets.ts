@@ -1,3 +1,4 @@
+import { loadedProjectLabel } from '../utils/projectName.ts';
 import { useEffect, useMemo, useState } from 'react';
 import { backend } from '../backend/client.ts';
 import { MediaItem, RecentProject, ReferenceItem, ShotPrompt } from '../types';
@@ -234,7 +235,7 @@ export const useLibraryAssets = ({
       const results = await Promise.allSettled(
         candidates.map(async (project) => {
           const loaded = await loadProjectFromFolder(project.path);
-          const projectName = loaded.name || project.name || 'Untitled Project';
+          const projectName = loadedProjectLabel(loaded, project.name, project.path);
           return [
             ...mapMediaAssets(loaded.mediaItems || [], loaded.projectHub?.shotPrompts || [], projectName, project.path, 'recent'),
             ...mapReferenceAssets(loaded.references || [], projectName, project.path, 'recent'),

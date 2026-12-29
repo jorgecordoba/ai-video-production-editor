@@ -31,7 +31,7 @@ const LibraryVideoPicker: React.FC<LibraryVideoPickerProps> = ({ shotLabel, medi
     const selected = videos.find((item) => item.id === selectedId) || null;
 
     return (
-        <div className="fixed inset-0 z-[120] flex items-center justify-center bg-black/70 p-4" role="dialog" aria-modal="true" aria-label={`Use a Library video for shot ${shotLabel}`} onClick={busy ? undefined : onCancel}>
+        <div className="studio-workspace fixed inset-0 z-[120] flex items-center justify-center bg-black/70 p-4" role="dialog" aria-modal="true" aria-label={`Use a Library video for shot ${shotLabel}`} onClick={busy ? undefined : onCancel}>
             {/* Inline background: inside .project-hub the theme turns bg-gray-900 + border-gray-700 into a translucent card. */}
             <div data-testid="library-video-picker" className="flex max-h-[86vh] w-[min(860px,95vw)] flex-col rounded-lg border border-gray-700 shadow-2xl" style={{ backgroundColor: 'var(--app-panel, #111827)' }} onClick={(event) => event.stopPropagation()}>
                 <div className="flex items-center justify-between gap-3 border-b border-gray-700 px-4 py-3">
@@ -46,7 +46,7 @@ const LibraryVideoPicker: React.FC<LibraryVideoPickerProps> = ({ shotLabel, medi
                         placeholder="Filter by name, prompt or source"
                         data-testid="library-video-filter"
                         className="w-60 rounded-md border border-gray-700 px-2 py-1 text-xs text-white focus:outline-none"
-                        style={{ backgroundColor: '#0b1220' }}
+                        style={{ backgroundColor: 'var(--app-panel)' }}
                     />
                 </div>
                 <div className="flex-1 overflow-y-auto p-4">

@@ -4,14 +4,15 @@ import { hub, setActivePhase } from '../state.ts';
 import { projectStore, setStoryBible } from '../../project/session.ts';
 import { PHASE_DESCRIPTIONS } from '../phases.ts';
 import { observer } from '../../state/observer.ts';
-import { getNextPhase, getNextReadinessItem, getPhaseDone, getProgressPercent, getProjectLabel, getQuickstartStatus, getReadinessItems } from '../progress.ts';
+import { getProjectName } from '../../app/access.ts';
+import { getNextPhase, getNextReadinessItem, getPhaseDone, getProgressPercent, getQuickstartStatus, getReadinessItems } from '../progress.ts';
 import { getActiveToolParent, getAllowedPhaseIds, getPhases } from '../phase.ts';
 import { getRemovedScenes, getShotsOutOfSync, getSyncByScene } from '../scriptSync.ts';
 
 export const HubNav = observer(function HubNav() {
     const { activePhase } = hub.get();
     const { storyBible } = projectStore.get();
-    const projectLabel = getProjectLabel();
+    const projectLabel = getProjectName();
     const allowedPhaseIds = getAllowedPhaseIds();
     const quickstartStatus = getQuickstartStatus();
     const progressPercent = getProgressPercent();

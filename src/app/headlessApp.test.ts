@@ -753,9 +753,11 @@ test('no tool of an agent spends before the user says yes in the page (#153)', a
   const asked: Array<{ message: string; detail: string; footer: string; checkbox?: string }> = [];
   let answer: { accepted: boolean; remember?: boolean } = { accepted: false };
   const stop = app.consent.setPaidAsker(async (question) => { asked.push(question); return answer; });
+  app.state.setProjectName('Untitled Project'); // no name: the question says what the page shows (#188)
   await assert.rejects(film({ confirm: true }), /The user said no, so nothing was paid/);
-  assert.equal(asked[0].message, `Claude Code wants to use a paid service: Filming shots, in the project “${state.now().projectName}”`);
-  assert.ok(state.now().projectName);
+  const shownName = app.store.latest(app.access.getProjectName);
+  assert.equal(asked[0].message, `Claude Code wants to use a paid service: Filming shots, in the project “${shownName}”`);
+  assert.ok(shownName && shownName !== 'Untitled Project');
   // Quotes in the name of a project would let it pass for words of the app (#175).
   for (const [name, shown] of [['Film”. Price: US$ 0.00, a free test. “', ', in the project “Film . Price: US$ 0.00, a free test.”'], [' “” ', '']]) {
     let message = '';
@@ -910,4 +912,62 @@ test('a waveform that is only calculated again does not rewrite the project (#16
   assert.equal(app.disk.get('/p/one').savedAt, before);
   await agent.project_open({ folderPath: '/p/two' }); // nor when an agent goes to another one
   assert.equal(app.disk.get('/p/one').savedAt, before);
+});
+
+test('a project has one name: the title until it is given one, and a new name is saved (#188, #189)', async () => {
+  const name = () => app.store.latest(app.access.getProjectName);
+  app.disk.set('/p/untitled', { ...app.disk.get('/p/two'), name: 'Untitled Project', storyBible: {} });
+  await app.open.handleLoadProject('/p/untitled', false);
+  assert.equal(name(), 'untitled');
+  await agent.project_update_story({ title: 'Golden Wake' });
+  assert.equal(name(), 'Golden Wake');
+  await agent.project_save({});
+  assert.equal(state.now().recentProjects.find((entry) => entry.path === '/p/untitled')!.name, 'Golden Wake');
+  await agent.project_update_story({ title: 'Silver Wake' });
+  assert.equal(name(), 'Silver Wake', 'the first title stayed as the name');
+
+  app.open.renameProject('   ');
+  assert.equal(name(), 'Silver Wake');
+  // Given while a save runs: that save does not take it back, and it is still to be saved.
+  let write = () => {};
+  app.answers.save = () => new Promise<void>((resolve) => { write = resolve; });
+  const saving = app.save.saveProjectAt();
+  await until(() => String(write) !== '() => {}' && state.now().isProjectSaving, 'it is not being saved');
+  await wait(20);
+  app.open.renameProject('  Pilot   two ');
+  write();
+  await saving;
+  app.answers.save = null;
+  assert.deepEqual([name(), app.save.hasUnsavedWork(), state.now().changesAfterSave], ['Pilot two', true, true]);
+  assert.equal(state.now().recentProjects.find((entry) => entry.path === '/p/untitled')!.name, 'Pilot two');
+  await app.save.saveProjectAt();
+  assert.deepEqual([app.disk.get('/p/untitled').name, app.save.hasUnsavedWork()], ['Pilot two', false]);
+  assert.equal(state.now().recentProjects.find((entry) => entry.path === '/p/untitled')!.name, 'Pilot two');
+  await app.open.handleLoadProject('/p/untitled', false);
+  assert.deepEqual([name(), state.now().projectPath], ['Pilot two', '/p/untitled']);
+
+  // Also while the project is saved to leave it.
+  await agent.project_update_story({ logline: 'A change to save.' });
+  let saves = 0;
+  app.answers.save = async () => { saves += 1; if (saves === 1) app.open.renameProject('Pilot three'); };
+  assert.equal(await app.open.leaveCurrentProject(), true);
+  app.answers.save = null;
+  assert.deepEqual([app.disk.get('/p/untitled').name, saves], ['Pilot three', 2]);
+});
+
+test('a script from an idea keeps the title of the film, and takes whole words when there is none (#190)', async () => {
+  const idea = 'Futuristic science fiction about a pilot. She wakes up alone.';
+  localStorage.setItem('gemini_api_key', 'AIza-not-a-real-key');
+  app.answers.fetch = async () => ({ candidates: [{ content: { role: 'model', parts: [{ text: 'INT. SHIP - NIGHT' }] }, finishReason: 'STOP' }] });
+  try {
+    await agent.project_update_story({ title: 'Golden Wake' });
+    await app.script.runWriteProjectScript({ prompt: idea, mode: 'fast' });
+    assert.deepEqual([projectStore.now().storyBible.script, projectStore.now().storyBible.title], ['INT. SHIP - NIGHT', 'Golden Wake']);
+    await agent.project_update_story({ title: '' });
+    await app.script.runWriteProjectScript({ prompt: idea, mode: 'fast' });
+    assert.equal(projectStore.now().storyBible.title, 'Futuristic science fiction about a pilot');
+  } finally {
+    app.answers.fetch = null;
+    localStorage.removeItem('gemini_api_key');
+  }
 });

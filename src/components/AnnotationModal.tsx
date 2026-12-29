@@ -200,7 +200,7 @@ const AnnotationModal: React.FC<AnnotationModalProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/70 p-6">
+    <div className="studio-workspace fixed inset-0 z-[70] flex items-center justify-center bg-black/70 p-6">
       <div className="app-card flex h-[80vh] w-full max-w-6xl overflow-hidden">
         <div className="flex flex-1 items-center justify-center bg-black p-4">
           <canvas

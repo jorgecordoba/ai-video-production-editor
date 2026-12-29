@@ -30,6 +30,8 @@ interface HeaderProps {
     onNewProject?: () => void;
     onOpenProject?: () => void;
     onSaveProjectAs?: () => void;
+    /** Missing when the open project cannot be changed. */
+    onRenameProject?: () => void;
     recentProjects?: Array<{ path: string; name: string }>;
     onOpenRecentProject?: (path: string) => void;
     onSaveProject?: () => void;
@@ -114,6 +116,7 @@ const Header: React.FC<HeaderProps> = ({
     onNewProject,
     onOpenProject,
     onSaveProjectAs,
+    onRenameProject,
     recentProjects,
     onOpenRecentProject,
     onSaveProject,
@@ -289,6 +292,14 @@ const Header: React.FC<HeaderProps> = ({
                                     >
                                         <span>Save Project</span>
                                         <kbd className="app-menu-item__kbd">{typeof navigator !== 'undefined' && /mac/i.test(navigator.platform) ? '⌘S' : 'Ctrl+S'}</kbd>
+                                    </button>
+                                    <button
+                                        onClick={() => { onRenameProject?.(); setShowProjectMenu(false); }}
+                                        disabled={!projectPath || !onRenameProject}
+                                        className="app-menu-item"
+                                        data-testid="project-menu.rename"
+                                    >
+                                        Rename…
                                     </button>
                                     {onSaveProjectAs && (
                                         <button

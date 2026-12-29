@@ -135,6 +135,8 @@ export const app = createStore({
     })(),
     /** "New project" / "Save as" / start-up dialog (#31); null when only the start-up gate may show. */
     projectDialog: null as 'new' | 'saveAs' | null,
+    /** The project whose name is being changed: another one that opens meanwhile does not get it. */
+    renamingSession: null as number | null,
     projectGateBusy: null as string | null,
     projectGateError: null as string | null,
     /** The start-up reopen has finished (or there was nothing to reopen). */
@@ -218,6 +220,7 @@ export const setAutosaveSettings = app.setter('autosaveSettings');
 export const setStartupPreferences = app.setter('startupPreferences');
 export const setStudioAgentYieldedToManualControl = app.setter('studioAgentYieldedToManualControl');
 export const setShowOnboarding = app.setter('showOnboarding');
+export const setRenamingSession = app.setter('renamingSession');
 export const setProjectDialog = app.setter('projectDialog');
 export const setProjectGateBusy = app.setter('projectGateBusy');
 export const setProjectGateError = app.setter('projectGateError');

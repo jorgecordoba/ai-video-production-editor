@@ -11,6 +11,7 @@ import {
     transcribeVideo,
 } from '../services/geminiService';
 import { addScriptRevision } from '../utils/scriptRevisions';
+import { named, titleFromIdea } from '../utils/projectName.ts';
 import { fileToBase64 } from '../utils/helpers';
 import React from 'react';
 import { parseScriptDocument } from '../services/documentParsingService';
@@ -82,7 +83,7 @@ export const runWriteProjectScript = async ({
     );
     try {
         const generatedScript = await inProject(scriptWriter.write(trimmedPrompt, resolvedLength, resolvedMode));
-        updateBible({ script: generatedScript, title: trimmedPrompt.slice(0, 30) });
+        updateBible({ script: generatedScript, title: titleOr(trimmedPrompt) });
         setScriptInputMode('paste');
         fetchStyleSuggestions(generatedScript);
         return {
@@ -96,6 +97,9 @@ export const runWriteProjectScript = async ({
         setIsLoading(false);
     }
 };
+
+/** The title the film has is never replaced; without one, from what was asked (#190). */
+const titleOr = (idea: string) => named(projectStore.now().storyBible.title) || titleFromIdea(idea);
 
 export const handleGenerateScript = async () => {
     const { scriptGenerationPrompt, scriptLength, scriptWritingMode } = hub.get();
@@ -256,7 +260,7 @@ export const handleScriptImageUpload = async (e: React.ChangeEvent<HTMLInputElem
             prompt: scriptGenerationPrompt,
         }));
         const titleBase = scriptGenerationPrompt.trim() || files[0]?.name.replace(/\.[^/.]+$/, '') || 'Image-based Script';
-        updateBible({ script: generatedScript, title: titleBase.slice(0, 60) });
+        updateBible({ script: generatedScript, title: titleOr(titleBase) });
         setScriptInputMode('paste');
         fetchStyleSuggestions(generatedScript);
     } catch (err) {

@@ -256,7 +256,7 @@ export const ShotAdvancedWindow: React.FC<Props> = (props) => {
       role="dialog"
       aria-label={`Advanced filming settings for shot ${props.shotLabel}`}
       data-testid="shot-advanced-window"
-      className="fixed z-[200] w-[min(740px,calc(100vw-16px))] max-h-[88vh] flex flex-col rounded-xl border border-indigo-500/40 bg-gray-900 shadow-2xl shadow-black/60"
+      className="studio-workspace fixed z-[200] w-[min(740px,calc(100vw-16px))] max-h-[88vh] flex flex-col rounded-xl border border-indigo-500/40 bg-[var(--app-bg)] shadow-2xl shadow-black/60"
       style={{ left: position.x, top: position.y }}
     >
       <div

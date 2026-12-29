@@ -13,7 +13,7 @@ import {
 import { backend } from '../../backend/client.ts';
 import { readIncomingUpdate } from '../../utils/incomingUpdate';
 import { fetchCloudProjectMeta } from '../../services/cloudSyncService';
-import { getProjectDisplayName, projectFileMtimeRef } from './open.ts';
+import { projectFileMtimeRef } from './open.ts';
 import { app, setProjectSync, setProjectSyncStatus, setResaveRequest } from '../../app/appState.ts';
 import {
     autosaveTimerRef,
@@ -38,7 +38,7 @@ import {
 import { observer } from '../../state/observer.ts';
 import { cloudQueueRef } from './cloud.ts';
 import { sessionIdRef } from '../../app/studioAgent.ts';
-import { getActiveProfile } from '../../app/access.ts';
+import { getActiveProfile, getProjectName } from '../../app/access.ts';
 
 export const ProjectLifecycle = observer(function ProjectLifecycle() {
     const {
@@ -77,7 +77,7 @@ export const ProjectLifecycle = observer(function ProjectLifecycle() {
     // Auto-sync is only on for a link the user has accepted here: handleLoadProject turns it off for
     // others, and changeProjectSync asks before it is turned on.
     useEffect(() => {
-        if (offered.cloudSync && projectPath && projectSync.provider && projectSync.autoSync !== false) rememberCloudLink(projectSync, getProjectDisplayName(), projectPath);
+        if (offered.cloudSync && projectPath && projectSync.provider && projectSync.autoSync !== false) rememberCloudLink(projectSync, getProjectName(), projectPath);
     }, [projectPath, projectSync, projectName, storyBible.title]);
 
     useEffect(() => {
@@ -213,7 +213,7 @@ export const CloudWatch = observer(function CloudWatch() {
 
                 if (projectSync.provider) {
                     try {
-                        const remote = await fetchCloudProjectMeta(projectSync.provider, projectSync, getProjectDisplayName());
+                        const remote = await fetchCloudProjectMeta(projectSync.provider, projectSync, getProjectName());
                         if (remote && isActive) {
                             setProjectSync((prev) => withCloudResult(prev, remote.sync));
                             if (remote.modifiedAt && projectSync.remoteModifiedAt) {

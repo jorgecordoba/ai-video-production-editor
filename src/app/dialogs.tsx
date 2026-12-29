@@ -7,6 +7,7 @@ import { copyOutsideFiles, selectProjectFolder } from '../services/projectServic
 import ApiKeyModal from '../components/ApiKeyModal';
 import PricingScreen from '../components/PricingScreen';
 import ProjectGate from '../components/ProjectGate';
+import { RenameProjectDialog } from '../components/RenameProjectDialog';
 import {
     app,
     setActiveWorkspace,
@@ -21,6 +22,7 @@ import {
     setProjectDialog,
     setProjectGateError,
     setProjectSync,
+    setRenamingSession,
     setResaveRequest,
     setShortcuts,
     setShowOnboarding,
@@ -32,14 +34,13 @@ import {
     setUiMode,
     setUsageLedger,
 } from './appState.ts';
-import { completeOnboarding, getHasAnyApiKeyConfigured } from './access.ts';
+import { completeOnboarding, getProjectName, getHasAnyApiKeyConfigured } from './access.ts';
 import { formatCloudDate, hasAnyLocalApiKey, ONBOARDING_COMPLETED_KEY, OUTSIDE_FILES_SHOWN } from './appConfig.ts';
 import { observer } from '../state/observer.ts';
 import { cloudQueueRef, pushKey } from '../project/lifecycle/cloud.ts';
 import { lastSavedStateRef } from '../project/lifecycle/save.ts';
-import { projectStore } from '../project/session.ts';
 import { getEffectiveCostRates } from './effectiveCostRates.ts';
-import { createProjectSafely, openProjectSafely, saveProjectAsSafely } from '../project/lifecycle/open.ts';
+import { createProjectSafely, openProjectSafely, renameProject, saveProjectAsSafely } from '../project/lifecycle/open.ts';
 
 export const Onboarding = observer(function Onboarding() {
     const { showOnboarding, theme, startupPreferences, uiMode } = app.get();
@@ -178,8 +179,7 @@ export const SettingsWindow = observer(function SettingsWindow() {
 });
 
 export const PricingWindow = observer(function PricingWindow() {
-    const { usageLedger, costSettings, projectName } = app.get();
-    const { storyBible } = projectStore.get();
+    const { usageLedger, costSettings } = app.get();
     const effectiveCostRates = getEffectiveCostRates();
     return (
         <PricingScreen
@@ -189,14 +189,13 @@ export const PricingWindow = observer(function PricingWindow() {
             effectiveRates={effectiveCostRates}
             onUpdateCostSettings={setCostSettings}
             onUpdateUsage={(update) => setUsageLedger((prev) => ({ ...prev, entries: update(prev.entries) }))}
-            projectName={projectName || storyBible.title || 'Untitled Project'}
+            projectName={getProjectName()}
         />
     );
 });
 
 export const StartDialog = observer(function StartDialog() {
-    const { projectDialog, recentProjects, projectGateBusy, isProjectLoading, projectGateError, projectName } = app.get();
-    const { storyBible } = projectStore.get();
+    const { projectDialog, recentProjects, projectGateBusy, isProjectLoading, projectGateError } = app.get();
     return (
         <ProjectGate
             key={projectDialog || 'start'}
@@ -204,7 +203,7 @@ export const StartDialog = observer(function StartDialog() {
             recentProjects={recentProjects}
             busyLabel={projectGateBusy || (isProjectLoading ? 'Opening the project…' : null)}
             error={projectGateError}
-            defaultName={projectDialog === 'saveAs' ? `${projectName || storyBible.title || 'Untitled Project'} copy` : ''}
+            defaultName={projectDialog === 'saveAs' ? `${getProjectName()} copy` : ''}
             onOpenRecent={(path) => { void openProjectSafely(path); }}
             onOpenFromDisk={() => { void openProjectSafely(); }}
             onPickParentFolder={() => selectProjectFolder()}
@@ -212,4 +211,9 @@ export const StartDialog = observer(function StartDialog() {
             onCancel={projectDialog ? () => { setProjectDialog(null); setProjectGateError(null); } : undefined}
         />
     );
+});
+
+export const RenameProject = observer(function RenameProject() {
+    const close = () => setRenamingSession(null);
+    return <RenameProjectDialog name={getProjectName()} onRename={(name) => { renameProject(name); close(); }} onClose={close} />;
 });

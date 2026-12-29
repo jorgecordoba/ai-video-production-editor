@@ -220,7 +220,7 @@ const VoicePickerModal: React.FC<Props> = ({ title, value, clearLabel = 'Clear v
   const draftIsSelected = (option: VoiceOption) => draft?.provider === option.provider && draft.id === option.id;
 
   return (
-    <div className="fixed inset-0 z-[90] flex items-center justify-center bg-black/60" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+    <div className="studio-workspace fixed inset-0 z-[90] flex items-center justify-center bg-black/60" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
       {/* Inline background: the Project Hub theme turns .bg-gray-900.border-gray-700 into a translucent card. */}
       <div data-testid="voice-picker" className="flex max-h-[88vh] w-[min(900px,95vw)] flex-col rounded-lg border border-gray-700 shadow-2xl" style={{ backgroundColor: 'var(--app-panel, #111827)' }}>
         <div className="flex items-center justify-between border-b border-gray-700 px-4 py-2">

@@ -87,7 +87,7 @@ export const ScriptLineSpeakDialog: React.FC<{ request: ScriptLineSpeakRequest }
 
   const check = checkDirectedLine(text, request.words, { strict: true });
   const dialog = (
-    <div className="fixed inset-0 z-[400] flex items-center justify-center bg-black/60 p-4" role="dialog" aria-modal="true" aria-label={`Speak ${request.speaker}'s line`} data-testid="script-line-dialog">
+    <div className="studio-workspace fixed inset-0 z-[400] flex items-center justify-center bg-black/60 p-4" role="dialog" aria-modal="true" aria-label={`Speak ${request.speaker}'s line`} data-testid="script-line-dialog">
       <div className="flex w-[min(620px,100%)] flex-col gap-3 rounded-xl border border-indigo-500/40 bg-gray-900 p-4 text-sm text-gray-100 shadow-2xl">
         <div>
           <h2 className="text-base font-semibold">Speak {request.speaker}'s line</h2>

@@ -1,3 +1,4 @@
+import { getProjectName } from './access.ts';
 import LocalAiWorkspace from '../workspaces/LocalAiWorkspace';
 import ProjectHubWorkspace from '../workspaces/ProjectHubWorkspace';
 import CloudSyncWorkspace from '../workspaces/CloudSyncWorkspace';
@@ -139,13 +140,13 @@ export const OutfitPage = observer(function OutfitPage() {
 });
 
 export const LibraryPage = observer(function LibraryPage() {
-    const { projectName, projectPath, recentProjects } = app.get();
+    const { projectPath, recentProjects } = app.get();
     const { storyBible, mediaItems, references, shotPrompts } = projectStore.get();
     const sessionWriters = getSessionWriters();
     const mediaById = getMediaById();
     return (
         <AssetLibraryWorkspace
-            currentProjectName={projectName || storyBible.title}
+            currentProjectName={getProjectName()}
             currentProjectPath={projectPath}
             mediaItems={mediaItems}
             references={references}
@@ -212,7 +213,7 @@ export const EditPage = observer(function EditPage() {
 
 export const ImagePage = observer(function ImagePage() {
     const { storyBible, mediaItems, references, shotPrompts, videoRunwayPendingTasks } = projectStore.get();
-    const { apiKeyReady, recentProjects, projectName, projectPath } = app.get();
+    const { apiKeyReady, recentProjects, projectPath } = app.get();
     const sessionWriters = getSessionWriters();
     const effectiveCostRates = getEffectiveCostRates();
     return (
@@ -224,7 +225,7 @@ export const ImagePage = observer(function ImagePage() {
             references={references}
             shotPrompts={shotPrompts}
             recentProjects={recentProjects}
-            currentProjectName={projectName || storyBible.title}
+            currentProjectName={getProjectName()}
             currentProjectPath={projectPath}
             costRates={effectiveCostRates}
             onAnimateImage={handleAnimateImage}
@@ -237,7 +238,7 @@ export const ImagePage = observer(function ImagePage() {
 
 export const VideoPage = observer(function VideoPage() {
     const { storyBible, mediaItems, references, shotPrompts, videoRunwayPendingTasks } = projectStore.get();
-    const { apiKeyReady, recentProjects, projectName, projectPath, videoGenSeed } = app.get();
+    const { apiKeyReady, recentProjects, projectPath, videoGenSeed } = app.get();
     const sessionWriters = getSessionWriters();
     const effectiveCostRates = getEffectiveCostRates();
     return (
@@ -249,7 +250,7 @@ export const VideoPage = observer(function VideoPage() {
             references={references}
             shotPrompts={shotPrompts}
             recentProjects={recentProjects}
-            currentProjectName={projectName || storyBible.title}
+            currentProjectName={getProjectName()}
             currentProjectPath={projectPath}
             costRates={effectiveCostRates}
             seedImage={videoGenSeed}
@@ -261,8 +262,8 @@ export const VideoPage = observer(function VideoPage() {
 });
 
 export const UpscalePage = observer(function UpscalePage() {
-    const { apiKeyReady, recentProjects, projectName, projectPath } = app.get();
-    const { mediaItems, references, shotPrompts, storyBible } = projectStore.get();
+    const { apiKeyReady, recentProjects, projectPath } = app.get();
+    const { mediaItems, references, shotPrompts } = projectStore.get();
     const effectiveCostRates = getEffectiveCostRates();
     const sessionWriters = getSessionWriters();
     return (
@@ -274,7 +275,7 @@ export const UpscalePage = observer(function UpscalePage() {
             references={references}
             shotPrompts={shotPrompts}
             recentProjects={recentProjects}
-            currentProjectName={projectName || storyBible.title}
+            currentProjectName={getProjectName()}
             currentProjectPath={projectPath}
         />
     );
@@ -288,13 +289,13 @@ export const VoicePage = observer(function VoicePage() {
 });
 
 export const ReviewPage = observer(function ReviewPage() {
-    const { reviewData, projectName, profiles, activeProfileId, namingTemplates } = app.get();
+    const { reviewData, profiles, activeProfileId, namingTemplates } = app.get();
     const { storyBible, references, shotPrompts, mediaItems } = projectStore.get();
     return (
         <ReviewWorkspace
             reviewData={reviewData}
             setReviewData={setReviewData}
-            projectName={projectName || storyBible.title}
+            projectName={getProjectName()}
             storyBible={storyBible}
             references={references}
             shotPrompts={shotPrompts}
@@ -331,12 +332,12 @@ export const MoodboardPage = observer(function MoodboardPage() {
 });
 
 export const ExportPage = observer(function ExportPage() {
-    const { mediaItems, storyBible } = projectStore.get();
-    const { projectPath, projectName, mcpExtras } = app.get();
+    const { mediaItems } = projectStore.get();
+    const { projectPath, mcpExtras } = app.get();
     const timelineClips = getTimelineClips();
     const timelineTracks = getTimelineTracks();
     const sequenceMarkers = getSequenceMarkers();
     return (
-        <ExportWorkspace mediaItems={mediaItems} timelineClips={timelineClips} timelineTracks={timelineTracks} markers={sequenceMarkers} projectPath={projectPath} projectName={projectName || storyBible.title || null} hasSavedMix={Boolean(mcpExtras.soundMix)} />
+        <ExportWorkspace mediaItems={mediaItems} timelineClips={timelineClips} timelineTracks={timelineTracks} markers={sequenceMarkers} projectPath={projectPath} projectName={getProjectName() || null} hasSavedMix={Boolean(mcpExtras.soundMix)} />
     );
 });

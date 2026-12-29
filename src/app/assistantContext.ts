@@ -4,7 +4,7 @@ import { app, setAssistantPrefill, setIsAssistantVisible, setStudioAgentYieldedT
 import { getTimelineClips, projectStore, setStoryBible } from '../project/session.ts';
 import { derived } from '../state/store.ts';
 import { assistantExplicitAgentIntentRef, getActiveStudioAgentTask, getActiveStudioAgentTaskSummary, studioAgent } from './studioAgent.ts';
-import { getAllowedWorkspaces } from './access.ts';
+import { getAllowedWorkspaces, getProjectName } from './access.ts';
 
 export const handleAskAssistant = (text: string) => {
     setAssistantPrefill({ text, nonce: Date.now() });
@@ -164,7 +164,6 @@ export const handleAssistantTurnStart = (message: string) => {
 export const getAssistantContext = derived(() => {
     const { storyBible, mediaItems, references, shotPrompts } = projectStore.get();
     const {
-        projectName,
         activeWorkspace,
         selectedClipId,
         playheadPosition,
@@ -183,7 +182,7 @@ export const getAssistantContext = derived(() => {
         storyBible.categorizedMoodboard?.items?.length ||
         storyBible.moodboard?.length ||
         0;
-    const projectLabel = (projectName || storyBible.title || 'Untitled').trim() || 'Untitled';
+    const projectLabel = getProjectName();
     return [
         `Active workspace: ${activeWorkspace}`,
         `Project: ${projectLabel}`,

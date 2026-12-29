@@ -697,7 +697,7 @@ const ReviewWorkspace: React.FC<ReviewWorkspaceProps> = ({
 
       {previewAsset && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-6"
+          className="studio-workspace fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-6"
           onClick={() => setPreviewAsset(null)}
         >
           <div className="app-card w-full max-w-5xl p-4" onClick={(e) => e.stopPropagation()}>

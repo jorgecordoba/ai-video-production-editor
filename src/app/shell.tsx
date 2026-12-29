@@ -1,4 +1,5 @@
 import Header from '../components/Header';
+import { UNTITLED } from '../utils/projectName.ts';
 import { readOnlyMessage } from '../utils/projectVersion';
 import ActivityCenter from '../components/ActivityCenter';
 import StudioAgentStrip from '../components/StudioAgentStrip';
@@ -21,6 +22,7 @@ import {
     handleUpdateProfileRole,
     redo,
     undo,
+    getProjectName,
 } from './access.ts';
 import { handleCloseProject, handleOpenProjectFolder, handleSelectProjectFolder, openProjectSafely } from '../project/lifecycle/open.ts';
 import { handleSaveProject } from '../project/lifecycle/save.ts';
@@ -31,6 +33,7 @@ import {
     setIsAssistantVisible,
     setIsLiveVisible,
     setProjectDialog,
+    setRenamingSession,
     setProjectGateError,
     setProjectMenuOpen,
     setShowAbout,
@@ -50,15 +53,17 @@ import {
     studioAgent,
 } from './studioAgent.ts';
 import { observer } from '../state/observer.ts';
-import { getTimelineTracks, projectStore } from '../project/session.ts';
+import { getProjectSession, getTimelineTracks } from '../project/session.ts';
 import { assistantToolExecutor } from './agentPayments.ts';
 import { getAssistantContext, handleAssistantTurnStart } from './assistantContext.ts';
 import { getAssistantTools } from './assistantTools.ts';
 import { directorToolExecutor, directorTools } from './shortcuts.tsx';
 
+/** Null with no folder and nothing to call it: the header then asks to choose one. */
+const shownProjectName = () => (app.get().projectPath || getProjectName() !== UNTITLED ? getProjectName() : null);
+
 export const AppHeader = observer(function AppHeader() {
     const {
-        projectName,
         projectPath,
         lastSavedAt,
         lastAutoSavedAt,
@@ -83,7 +88,6 @@ export const AppHeader = observer(function AppHeader() {
         studioAgentApprovalBundle,
         selectedClipId,
     } = app.get();
-    const { storyBible } = projectStore.get();
     const canUndo = getCanUndo();
     const canRedo = getCanRedo();
     const isDesktopProjectApi = getIsDesktopProjectApi();
@@ -125,7 +129,7 @@ export const AppHeader = observer(function AppHeader() {
             onRedo={redo}
             canUndo={canUndo}
             canRedo={canRedo}
-            projectName={projectName || storyBible.title}
+            projectName={shownProjectName()}
             projectPath={projectPath}
             lastSavedAt={lastSavedAt}
             lastAutoSavedAt={lastAutoSavedAt}
@@ -134,6 +138,7 @@ export const AppHeader = observer(function AppHeader() {
             isProjectLoading={isProjectLoading}
             onSelectProjectFolder={handleSelectProjectFolder}
             onSaveProject={handleSaveProject}
+            onRenameProject={readOnlyVersion === null ? () => setRenamingSession(getProjectSession()) : undefined}
             {...(isDesktopProjectApi ? {
                 onNewProject: () => { setProjectGateError(null); setProjectDialog('new'); },
                 onOpenProject: () => { void openProjectSafely(); },
@@ -213,8 +218,7 @@ export const AppHeader = observer(function AppHeader() {
 });
 
 export const Sidebar = observer(function Sidebar() {
-    const { activeWorkspace, uiMode, sidebarCollapsed, projectName } = app.get();
-    const { storyBible } = projectStore.get();
+    const { activeWorkspace, uiMode, sidebarCollapsed } = app.get();
     const workspaceNav = getWorkspaceNav();
     const sidebarProjectStatus = getSidebarProjectStatus();
     return (
@@ -224,7 +228,7 @@ export const Sidebar = observer(function Sidebar() {
             onSwitch={handleManualWorkspaceSwitch}
             uiMode={uiMode}
             collapsed={sidebarCollapsed}
-            projectName={projectName || storyBible.title}
+            projectName={shownProjectName()}
             projectStatus={sidebarProjectStatus}
             onOpenProject={() => setProjectMenuOpen(true)}
             onOpenSettings={() => setShowSettings(true)}
@@ -244,14 +248,7 @@ export const AssistantPanel = observer(function AssistantPanel() {
                 onClick={() => setIsAssistantVisible(false)}
                 aria-label="Close assistant"
             />
-            <div className="fixed inset-y-0 right-0 z-[70] w-full max-w-md border-l border-gray-700 bg-gray-900 shadow-2xl">
-                <button
-                    type="button"
-                    onClick={() => setIsAssistantVisible(false)}
-                    className="absolute right-3 top-3 z-10 rounded-md bg-gray-800 px-2 py-1 text-xs text-gray-200 hover:bg-gray-700"
-                >
-                    Close
-                </button>
+            <div className="studio-workspace fixed inset-y-0 right-0 z-[70] w-full max-w-md border-l border-[var(--app-border)] bg-[var(--app-panel)] shadow-2xl">
                 <AIAssistant
                     apiKeyReady={apiKeyReady}
                     tools={assistantTools}
@@ -259,6 +256,7 @@ export const AssistantPanel = observer(function AssistantPanel() {
                     context={assistantContext}
                     onUserTurnStart={handleAssistantTurnStart}
                     prefill={assistantPrefill}
+                    onClose={() => setIsAssistantVisible(false)}
                 />
             </div>
         </>

@@ -22,7 +22,7 @@ export const ScriptRevisionsDialog: React.FC<{
         return () => document.removeEventListener('keydown', onKey);
     }, [onClose]);
     return (
-        <div className="fixed inset-0 z-[200] flex items-center justify-center bg-black/70 p-4">
+        <div className="studio-workspace fixed inset-0 z-[200] flex items-center justify-center bg-black/70 p-4">
             <div role="dialog" aria-modal="true" aria-labelledby="script-revisions-title" data-testid="script-revisions-dialog" className="sync-dialog gap-3 text-sm" style={{ maxWidth: '56rem' }}>
                 <h3 id="script-revisions-title" className="text-base font-bold">Script revisions</h3>
                 {list.length === 0 ? <p className="text-xs text-gray-400">None yet. A revision is saved when Sync with script, deleting a scene or the Script Doctor changes the script.</p> : (

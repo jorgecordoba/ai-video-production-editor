@@ -14,6 +14,8 @@ import { getProjectSession, projectStore } from '../project/session.ts';
 import { askWithQuote, checkedArgs } from '../mcp/paidGuard.ts';
 import { getAssistantTools } from './assistantTools.ts';
 import { findIncompleteStudioAgentTask, studioAgent } from './studioAgent.ts';
+import { getProjectName } from './access.ts';
+import { latest } from '../state/store.ts';
 import { app } from './appState.ts';
 import type { ShotPrompt, StudioAgentCapabilityId } from '../types';
 import type { AskBeforePaid, PaidQuote, ToolCaller } from '../mcp/toolModules';
@@ -232,7 +234,7 @@ export const askToPayFor: AskBeforePaid = (name, args, meta, { details, price = 
     agent: meta?.client || 'An agent',
     caller: meta?.caller,
     action: describeAgentTool(name),
-    project: app.now().projectName || projectStore.now().storyBible.title || undefined,
+    project: latest(getProjectName),
     details: (details?.length ? details : firstLines(argumentLines(args))).map(short),
     price,
     scope: String(getProjectSession()),

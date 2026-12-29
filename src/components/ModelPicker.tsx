@@ -38,6 +38,8 @@ const ModelIcon: React.FC<{ option: ModelPickerOption; size: 'sm' | 'lg' }> = ({
  * model that cannot run stays visible with the reason, so a saved choice is never silently swapped.
  */
 export function ModelPicker<T extends ModelPickerOption>({ options, value, onChange, group, testId = 'model-picker', minWidthClass = 'min-w-[260px]' }: Props<T>) {
+    /** Under its left edge, or its right one where it would leave the page. */
+    const [toLeft, setToLeft] = useState(false);
     const [open, setOpen] = useState(false);
     useModelTogglesVersion(); // re-render when Settings → Models changes
     const [filter, setFilter] = useState<ModelHost | 'all'>('all');
@@ -67,6 +69,13 @@ export function ModelPicker<T extends ModelPickerOption>({ options, value, onCha
             document.removeEventListener('keydown', onKey);
         };
     }, [open]);
+
+    const toggle = () => {
+        const { left = 0, right = 0 } = rootRef.current?.getBoundingClientRect() ?? {};
+        const width = document.documentElement.clientWidth;
+        setToLeft(left + 360 > width && right > width - left);
+        setOpen(!open);
+    };
 
     const pick = (id: T['id']) => {
         onChange(id);
@@ -106,8 +115,8 @@ export function ModelPicker<T extends ModelPickerOption>({ options, value, onCha
                 aria-haspopup="listbox"
                 aria-expanded={open}
                 className="app-input cursor-pointer flex items-center justify-between bg-gray-900 border-gray-700 hover:border-indigo-500/50 py-1.5 px-2 rounded"
-                onClick={() => setOpen(!open)}
-                onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); setOpen(!open); } }}
+                onClick={toggle}
+                onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); toggle(); } }}
             >
                 <div className="flex items-center gap-2 min-w-0">
                     {current && <ModelIcon option={current} size="sm" />}
@@ -117,7 +126,7 @@ export function ModelPicker<T extends ModelPickerOption>({ options, value, onCha
                 <span className="text-gray-500 text-[10px] text-opacity-70 ml-2">▼</span>
             </div>
             {open && (
-                <div className="absolute top-full left-0 mt-1 w-[360px] max-w-[calc(100vw-2rem)] bg-gray-900 border border-indigo-500/30 rounded shadow-2xl shadow-indigo-900/10 flex flex-col max-h-[420px]">
+                <div className={`absolute top-full ${toLeft ? 'right-0' : 'left-0'} mt-1 w-[360px] max-w-[calc(100vw-2rem)] bg-gray-900 border border-indigo-500/30 rounded shadow-2xl shadow-indigo-900/10 flex flex-col max-h-[420px]`}>
                     {grouped.groups.length > 1 && (
                         <div className="flex flex-wrap gap-1 p-2 border-b border-gray-800" data-testid={`${testId}-filters`}>
                             {[{ host: 'all' as const, label: 'All' }, ...grouped.groups.map((group) => ({ host: group.host, label: `${group.label} (${group.options.length})` }))].map((chip) => (

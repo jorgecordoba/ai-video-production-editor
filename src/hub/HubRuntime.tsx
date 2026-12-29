@@ -1,3 +1,4 @@
+import { loadedProjectLabel } from '../utils/projectName.ts';
 import type { ShotPrompt } from '../types';
 import type { BurstReference } from '../services/burstReferences';
 import type { AspectRatioOption, LibraryAsset } from './types.ts';
@@ -457,7 +458,7 @@ const LibraryAssets = observer(function LibraryAssets() {
             const results = await Promise.allSettled(
                 candidates.map(async project => {
                     const loaded = await loadProjectFromFolder(project.path);
-                    const projectName = loaded.name || project.name || 'Untitled Project';
+                    const projectName = loadedProjectLabel(loaded, project.name, project.path);
                     const assets: LibraryAsset[] = [];
 
                     (loaded.mediaItems || [])

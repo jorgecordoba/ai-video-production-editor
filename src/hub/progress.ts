@@ -80,12 +80,6 @@ export const getPhaseDone = derived<Partial<Record<ProductionPhase, boolean>>>((
     };
 });
 
-export const getProjectLabel = derived(() => {
-    const { storyBible } = projectStore.get();
-    const { projectPath } = app.get();
-    return (storyBible.title || projectPath?.split(/[\\/]/).pop() || 'Untitled Project').trim();
-});
-
 export const getProgressPercent = derived(() => getQuickstartStatus().totalCount > 0
         ? Math.round((getQuickstartStatus().completedCount / getQuickstartStatus().totalCount) * 100)
         : 0);

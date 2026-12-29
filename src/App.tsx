@@ -27,13 +27,14 @@ import {
     Onboarding,
     OutsideFilesQuestion,
     PricingWindow,
+    RenameProject,
     SameNameQuestion,
     SettingsWindow,
     StartDialog,
     TakeFailures,
 } from './app/dialogs.tsx';
 import { observer } from './state/observer.ts';
-import { getTimelineClips, projectStore } from './project/session.ts';
+import { getProjectSession, getTimelineClips, projectStore } from './project/session.ts';
 import { getAllowedWorkspaces, getIsDesktopProjectApi, getIsDirector, getShowLiveConversationTool } from './app/access.ts';
 import { getRequestSummaries } from './app/library.ts';
 
@@ -56,6 +57,7 @@ const App = observer(function App() {
         showPricing,
         showDesignSystem,
         projectDialog,
+        renamingSession,
         projectGateBusy,
         startupResolved,
         showAbout,
@@ -155,6 +157,7 @@ const App = observer(function App() {
             {(projectDialog || projectGateBusy || (isDesktopProjectApi && (!startupResolved || !projectPath))) && (
                 <StartDialog />
             )}
+            {renamingSession !== null && renamingSession === getProjectSession() && <RenameProject />}
             {showAbout && (
                 <AboutModal
                     onClose={() => setShowAbout(false)}

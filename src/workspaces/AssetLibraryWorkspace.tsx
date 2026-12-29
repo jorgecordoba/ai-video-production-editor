@@ -1,3 +1,4 @@
+import { loadedProjectLabel } from '../utils/projectName.ts';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { backend } from '../backend/client.ts';
 import { MediaArchiveOrigin, MediaItem, RecentProject, ReferenceItem, ShotPrompt } from '../types';
@@ -358,7 +359,7 @@ const AssetLibraryWorkspace: React.FC<AssetLibraryWorkspaceProps> = ({
       const candidates = recentProjects.filter((project) => project.path && project.path !== currentProjectPath);
       const results = await Promise.allSettled(candidates.map(async (project) => {
         const loaded = await loadProjectFromFolder(project.path);
-        const projectName = loaded.name || project.name || 'Untitled project';
+        const projectName = loadedProjectLabel(loaded, project.name, project.path);
         return [
           ...mapMediaAssets(loaded.mediaItems || [], loaded.projectHub?.shotPrompts || [], projectName, project.path, 'recent'),
           ...mapReferenceAssets(loaded.references || [], projectName, project.path, 'recent'),

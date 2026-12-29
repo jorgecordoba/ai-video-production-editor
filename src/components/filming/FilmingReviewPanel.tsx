@@ -45,7 +45,7 @@ const ShellFrame: React.FC<{ title: string; children: React.ReactNode }> = ({ ti
 };
 
 const Shell: React.FC<{ title: string; testId: string; children: React.ReactNode; footer: React.ReactNode }> = ({ title, testId, children, footer }) => createPortal(
-  <div className="fixed inset-0 z-[220] flex items-center justify-center bg-black/70 p-4" data-testid={testId}>
+  <div className="studio-workspace fixed inset-0 z-[220] flex items-center justify-center bg-black/70 p-4" data-testid={testId}>
     <ShellFrame title={title}>
       <div className="border-b border-gray-700 px-4 py-2 text-sm font-semibold text-white">{title}</div>
       <div className="flex-1 space-y-3 overflow-y-auto px-4 py-3 text-xs text-gray-200">{children}</div>

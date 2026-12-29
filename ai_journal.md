@@ -3721,3 +3721,22 @@ The user chose them from storyboards by Personal - UX Designer, in three rounds:
   - *Neon, second look:* a sound that was ready late stopped a newer one. The key or click that skips never reaches what is behind.
 - **QA (Personal - QA, its own scripts):** the four animations in both themes and four sizes, ten starts without a repeat, skipping, reduced motion, settings, the question about money over the animation: all work. Found, and fixed: a browser whose canvas throws did not start the application.
 - **Tests:** 1805 unit tests, the six E2E groups and both hand-offs.
+
+## 2026-12-29: the light theme can be read, and a project has one name (#183-#190)
+
+Eight things the user saw while trying the app.
+
+- **Light theme (#183-#186):** the pages were written for the dark one, with fixed Tailwind colours. The accent, warm, success and danger colours of the light theme are darker (white on them and they on cream were under 3:1). The last block of `index.css` maps the rest: pale inks to dark ones, dark covers over pictures keep light text, off buttons are fainter but seen. The assistant, Voices and Requests were outside of the mapping; Upscale had its own fixed colours and has a light set now. The assistant's Close is in its header, and its agents have a row.
+- The list of models opens to the left where it would leave the page.
+- **Library (#187):** the panel of an item was as wide as its widest part ("Assign to shot…"), not as its column.
+- **One name (#188):** "Untitled Project" was stored as if it were a name and won over the title. `src/utils/projectName.ts` says what is a name; `getProjectName()` is used everywhere, the agents' tools included. A title is shown but not stored as the name, so a new title is followed.
+- **Rename (#189):** in the project menu; the name only, not the folder.
+- **Title from an idea (#190):** it was the first 30 letters, over the title of the user. Now a title that exists stays; else the first sentence, or whole words up to 60 letters.
+- **From the reviews (all fixed):**
+  - *Neon (HIGH), Security (Claude) and (Alt) (LOW):* the question about money said "Untitled Project" for a project with a title.
+  - *Neon (HIGH):* a name given while the project was saved to leave it was lost. The name is part of what a save compares now.
+  - *Security (both, LOW):* a line of many thousand dots froze the page in `titleFromIdea`; a name from someone else's project could have lines that look like the app's own in the assistant's context (`cleanName`).
+  - *Neon (MEDIUM, LOW):* the Library had one more copy of the old rule; dark text on buttons that fill with colour under the pointer.
+  - Left: the trust of a cloud link is looked up by the stored name (cloud sync is off, `offered.cloudSync`).
+- **QA (Personal - QA, its own scripts):** the names, Rename, the titles, the assistant and the Library's panel at four widths work. In the light theme it found, and it is fixed: "Use video from Library" with white on white; the windows drawn outside of the page (Advanced, the review before filming and others) and Marketing still dark; the "Needs input" mark of the Video page. `theme.mjs` opens the windows of Filming too. Not looked at by eye: every window of Concept and Storyboard, and what each button does under the pointer.
+- **Tests:** 1809 unit tests, the seven E2E groups (`theme` is new) and both hand-offs.
