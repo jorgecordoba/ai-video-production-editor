@@ -287,7 +287,7 @@ export const DirectorPhase = observer(function DirectorPhase() {
                                 Director Voice & Transcript
                             </div>
                             <p className="text-xs text-gray-400 mt-1">
-                                Speak live with Director Mode or import audio, podcasts, interviews, or video clips and turn them into a transcript for Script.
+                                {offered.liveVoice ? 'Speak live with Director Mode or import' : 'Import'} audio, podcasts, interviews, or video clips and turn them into a transcript for Script.
                             </p>
                         </div>
                         <div className="flex flex-wrap items-center gap-2">

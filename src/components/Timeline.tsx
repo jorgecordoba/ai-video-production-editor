@@ -6,7 +6,7 @@ import React, { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import type { MediaItem, TimelineClip, TimelineTrack, WaveformCache } from '../types';
 import { beginTimelineGesture } from '../hooks/timelineGesture';
 import { hasRemovedLook, hasRemovedRamp, isRemovedTitle } from '../playback/basicClip';
-import { clipsOfTrack, editPoints, endOfTimeline, itemsById, kindOfTrack, moveClip, snapTo, trackLabel, trimClip } from '../utils/basicTimeline';
+import { clipsOfTrack, editPoints, endOfTimeline, itemsById, kindOfTrack, moveClip, snapTo, trackLabel, trimClip, waveOfClip } from '../utils/basicTimeline';
 import { markerColorHex, markerLabel, type SequenceMarker } from '../utils/markers';
 import { formatRulerLabel, formatTimecode, pickRulerStep } from '../utils/timecode';
 import { LockIcon, MuteIcon, SoloIcon, UnlockIcon, XIcon } from './icons';
@@ -52,14 +52,6 @@ type LaneProps = Pick<TimelineProps, 'waveforms' | 'selectedClipId'> & {
   onGrab: (event: React.MouseEvent, clip: TimelineClip, part: Drag['part']) => void;
 };
 
-const waveOf = (wave: number[] | undefined, clip: TimelineClip, item?: MediaItem) => {
-  const length = item?.duration;
-  if (!wave?.length || !length) return null;
-  const from = Math.floor(((clip.sourceIn ?? 0) / length) * wave.length);
-  const part = wave.slice(from, Math.max(from + 2, Math.ceil(((clip.sourceOut ?? length) / length) * wave.length)));
-  return part.length > 1 ? part : null;
-};
-
 const Lane = memo(({ track, clips, items, scale, waveforms, selectedClipId, onGrab }: LaneProps) => (
   <>
     {clips.map((clip) => {
@@ -67,7 +59,7 @@ const Lane = memo(({ track, clips, items, scale, waveforms, selectedClipId, onGr
       const width = Math.max(3, (clip.end - clip.start) * scale);
       const name = isRemovedTitle(clip, item) ? `Title: ${clip.textConfig?.content ?? ''}` : item?.name ?? 'Missing file';
       const isOld = hasRemovedLook(clip) || hasRemovedRamp(clip) || isRemovedTitle(clip, item);
-      const wave = item?.type === 'audio' ? waveOf(waveforms[item.id], clip, item) : null;
+      const wave = item?.type === 'audio' ? waveOfClip(waveforms[item.id], clip, item) : null;
       const classes = ['nle-clip', `nle-clip--${track.type}`, clip.id === selectedClipId && 'nle-clip--selected', clip.disabled && 'nle-clip--off', !item && 'nle-clip--missing'].filter(Boolean).join(' ');
       return (
         <div

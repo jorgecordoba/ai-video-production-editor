@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { MediaItem, TimelineClip, TimelineTrack } from '../types';
 import { basicClip } from '../playback/basicClip.ts';
-import { addClip, canAddTrack, clipAt, duplicateClip, editPoints, itemsById, moveClip, removeClip, clipToSplit, setClipVolume, SHORTEST_CLIP, snapTo, splitClip, tidyClip, trackFor, trackLabel, trimClip, trimToSource } from './basicTimeline.ts';
+import { addClip, canAddTrack, clipAt, duplicateClip, editPoints, itemsById, moveClip, removeClip, clipToSplit, setClipVolume, SHORTEST_CLIP, snapTo, splitClip, tidyClip, trackFor, trackLabel, trimClip, trimToSource, waveOfClip } from './basicTimeline.ts';
 
 const media = [{ id: 'film', type: 'video', duration: 10 }, { id: 'still', type: 'image', duration: 5 }] as MediaItem[];
 const items = itemsById(media);
@@ -21,6 +21,16 @@ test('a file goes to the end of its track, or where it is dropped: the later cli
   assert.deepEqual(places(addClip([], media[1], 'v1', 'p', { sourceIn: 0, sourceOut: 12 })), [['p', 0, 12]], 'a picture is shown for as long as asked');
   assert.deepEqual(source(addClip([], { ...media[0], duration: undefined }, 'v1', 'x', { sourceIn: 8, sourceOut: 12 }), 'x'), [8, 12, 4], 'nobody measured the file');
   assert.equal(source(addClip([], { ...media[0], duration: 0.03 }, 'v1', 'x'), 'x')[0], 0);
+});
+
+test('the waveform of a clip is the part it plays, and only a list of numbers is one (#176)', () => {
+  const sound = { id: 'hasOwnProperty', type: 'audio', duration: 10 } as MediaItem;
+  const wave = Array.from({ length: 100 }, (_, index) => index / 100);
+  assert.deepEqual(waveOfClip(wave, clip('a', 0, 3), sound), wave.slice(20, 50));
+  // The cache is a plain record: an item with that id finds a function of every record there.
+  const cache: Record<string, number[]> = {};
+  for (const odd of [cache[sound.id], 'xxxxxxxx', { length: 5 }, 7, null, undefined, [], wave.map(() => 'x'), wave.map(() => ({ toString: 1, valueOf: 1 })), wave.map(() => null)]) assert.equal(waveOfClip(odd, clip('a', 0, 3), sound), null);
+  assert.equal(waveOfClip(wave, clip('a', 0, 3), { ...sound, duration: undefined }), null);
 });
 
 test('moving keeps the length and never overlaps, on its track and on another', () => {

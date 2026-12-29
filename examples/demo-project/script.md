@@ -2,8 +2,6 @@
 
 Short public demo script for AI Video Production Editor.
 
-## Scene 1
-
 EXT. NEON MARKET STREET - NIGHT
 
 Rain turns the street into a mirror. A delivery rider, MIRA VALE, 27, pushes

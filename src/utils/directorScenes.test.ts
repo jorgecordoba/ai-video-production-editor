@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 
 import {
   batchDirectorChunks,
@@ -66,6 +67,12 @@ test('numbers scenes from the first heading and ignores a title preamble', () =>
   ]);
   assert.match(scenes[0].text, /Anna pours coffee/);
   assert.doesNotMatch(scenes[0].text, /fisherman/);
+});
+
+test('the demo script of the first minutes guide is one scene, with its text (#177)', () => {
+  const scenes = splitScriptIntoScenes(readFileSync(new URL('../../examples/demo-project/script.md', import.meta.url), 'utf8'));
+  assert.deepEqual(scenes.map((scene) => [scene.sceneNumber, scene.slugline]), [[1, 'EXT. NEON MARKET STREET - NIGHT']]);
+  assert.match(scenes[0].text, /MIRA VALE/);
 });
 
 test('treats a script without headings as one scene', () => {

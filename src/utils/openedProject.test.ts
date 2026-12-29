@@ -89,6 +89,33 @@ test('a shot or a reference whose fields have the wrong type opens with the rest
   }
 });
 
+test('a Library item with fields of another type opens without them, or is left out (#176)', async () => {
+  const item = (id: unknown, extra: Record<string, unknown> = {}) => ({ id, name: 'take', type: 'video', source: 'upload', path: 'media/take.mp4', ...extra });
+  const poison = { toString: 1, valueOf: 1 }; // cannot be made a text: it failed in every list that looks an item up by its id
+  const opened = await open({
+    name: 'Film',
+    mediaItems: [
+      item('text', { duration: 'long' }), item('number', { duration: 4.5 }), item('none'), item('list', { duration: [3] }), item('endless', { duration: 1e999 }), item('back', { duration: -5 }), item('zero', { duration: 0 }),
+      item('odd', { name: { a: 1 }, source: { a: 1 }, generatedBy: 7, prompt: [], sourceUrl: poison, originUrl: true, path: ['https://a.com/x.mp4'], videoVersions: 'v', analysisNotes: [null, 'kept'] }),
+      item(poison), item(7), item(''), item('no type', { type: { a: 1 } }), item('tag', { type: '123' }),
+    ],
+  });
+  assert.deepEqual(opened.mediaItems.map((media) => [media.id, media.duration]), [['text', undefined], ['number', 4.5], ['none', undefined], ['list', undefined], ['endless', undefined], ['back', undefined], ['zero', 0], ['odd', undefined]]);
+  const odd = opened.mediaItems.at(-1)!;
+  assert.deepEqual([odd.name, odd.source, odd.generatedBy, odd.prompt, odd.sourceUrl, odd.originUrl, odd.url, odd.videoVersions, odd.analysisNotes], ['', undefined, undefined, undefined, undefined, undefined, '', [], ['kept']]);
+  // What the Timeline and Library pages do with each item.
+  for (const media of opened.mediaItems) assert.doesNotThrow(() => [`${media.id}`, media.name.toLowerCase(), media.duration ? media.duration.toFixed(1) : '', (media.generatedBy || '').toLowerCase()]);
+});
+
+test('the Library of another project is read with the same care (#176)', async () => {
+  (globalThis as any).window = { studioBackend: { project: { loadProject: async () => ({ project: { name: 'Other', mediaItems: [{ id: 'a', name: 'a', type: 'video', path: 'media/a.mp4', duration: 'long' }, { id: { toString: 1 }, name: 'b', type: 'audio', path: 'media/b.mp3' }] } }) } } };
+  const { mediaItems } = await loadProjectFromFolder('/other');
+  assert.deepEqual(mediaItems.map((media) => [media.id, media.duration]), [['a', undefined]]);
+  // A list with an address in it is not an address: it was taken as a file outside the project.
+  const other = await open({ references: [{ id: 'r', type: 'character', name: 'Bo', imagePath: ['https://a.com/x.png'] }], projectHub: { shotPrompts: [{ shot: 1, prompt: 'p', imagePath: ['https://a.com/y.png'] }] } });
+  assert.deepEqual([other.references[0].imageUrl ?? null, other.shotPrompts[0].imageUrl ?? null], [null, null]);
+});
+
 test('a project with only empty or wrong values opens like a new one', async () => {
   for (const wrong of [null, 'x', 7, [], [null]]) {
     const keys = ['projectHub', 'reviewData', 'storyBible', 'references', 'avatars', 'mediaItems', 'timelineTracks', 'timelineClips', 'collaboration', 'sync', 'usageLedger', 'costSettings', 'nodeGraph', 'sceneWall', 'designCanvas', 'waveformCache', 'moduleExtras', 'sequenceMarkers', 'namingTemplates', 'name', 'savedAt'];

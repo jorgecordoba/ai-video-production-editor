@@ -2,13 +2,13 @@
 
 This guide is for people who just found the repository and want to open the app, understand the core workflow, and create their first generation project in under 10 minutes.
 
-Prefer to watch? The [4-minute video setup](https://youtu.be/p99IG1m5ybU) covers install, the welcome guide, the studio layout, project folders, and the Project Hub.
+Prefer to watch? The [4-minute video setup](https://youtu.be/p99IG1m5ybU) shows the desktop app of the original project. The steps of a film are the same; the install, the start and many screens are not.
 
 ---
 
 ## 1. Getting the App
 
-You need Node.js 22, or Docker ([DOCKER.md](DOCKER.md)).
+You need Node.js 22.18 or newer, or Docker ([DOCKER.md](DOCKER.md)).
 
 ```bash
 git clone https://github.com/jorgecordoba/ai-video-production-editor.git

@@ -4,7 +4,7 @@ import { isPublicHttpsUrl } from '../utils/publicUrl.ts';
 import { MOST_FILE_BYTES, tooLargeMessage } from '../utils/fileLimits.ts';
 import { imageMime, mapAngleMeta, mapReferenceImages, mapShotImages, mapStoryBibleImages, type ProjectImagePlace } from '../utils/projectImages.ts';
 import { showable } from '../utils/showable.ts';
-import { dropEmptyEntries, listOf, withLists } from '../utils/savedLists.ts';
+import { dropEmptyEntries, listOf, mediaOf, withLists } from '../utils/savedLists.ts';
 import { unknownFieldsOf, type KeptProjectFields } from '../utils/unknownFields.ts';
 import { clearBusyFlags } from '../utils/busyFlags.ts';
 import { audioFileExtension, sanitizeAudioReferences } from '../utils/audioReferences.ts';
@@ -2226,7 +2226,7 @@ export const loadProjectFromFolder = async (folderPath: string, { ask = false }:
   const project = dropEmptyEntries(loaded);
   const addresses = new Set<string>(); // of files a save copies
   const resolveAssetUrl = (value?: string | null) => {
-    if (!value) return null;
+    if (typeof value !== 'string' || !value) return null; // a list with an address in it is not an address (#176)
     // A URL here is a file the save could not read (kept to retry), or an older project's URL.
     if (/^https?:|^data:|^file:|^blob:/.test(value)) {
       const address = fileAddress(value);
@@ -2264,7 +2264,7 @@ export const loadProjectFromFolder = async (folderPath: string, { ask = false }:
   if (project.projectHub) project.projectHub.shotPrompts = listOf(project.projectHub.shotPrompts).map((entry) => withLists(entry));
   project.references = listOf(project.references).map((entry) => withLists(entry));
 
-  const mediaItems = (Array.isArray(project.mediaItems) ? project.mediaItems : []).filter((item) => Boolean(item) && typeof item === 'object').map((item) => ({
+  const mediaItems = mediaOf(project.mediaItems).map((item) => ({
     ...item,
     url: resolveAssetUrl(item.path || null) || '',
   }));
@@ -2475,7 +2475,7 @@ export const loadProjectFromFolder = async (folderPath: string, { ask = false }:
     collaboration: project.collaboration,
     sync: project.sync,
     // Origins are checked here, so items put back from the task journal are covered too.
-    mediaItems: delivered.mediaItems.map(({ archived, tags: savedTags, folderId, ...item }) => {
+    mediaItems: mediaOf(delivered.mediaItems).map(({ archived, tags: savedTags, folderId, ...item }) => {
       const origin = readArchiveOrigin(archived);
       const tags = readTags(savedTags);
       return { ...item, ...(origin ? { archived: origin } : {}), ...(tags ? { tags } : {}), ...(typeof folderId === 'string' && folderIds.has(folderId) ? { folderId } : {}) };

@@ -43,6 +43,15 @@ export const tidyClip = (clip: TimelineClip, items: Items): TimelineClip => {
   return { ...clip, start, end, speed, sourceIn, sourceOut, duration: sourceOut - sourceIn };
 };
 
+/** The part of a sound's waveform that a clip plays. Only a list of numbers counts: the cache of an item called "hasOwnProperty" holds a function (#176). */
+export const waveOfClip = (wave: unknown, clip: TimelineClip, item?: MediaItem): number[] | null => {
+  const length = item?.duration;
+  if (!Array.isArray(wave) || !wave.length || !length) return null;
+  const from = Math.floor(((clip.sourceIn ?? 0) / length) * wave.length);
+  const part = wave.slice(from, Math.max(from + 2, Math.ceil(((clip.sourceOut ?? length) / length) * wave.length)));
+  return part.length > 1 && part.every(Number.isFinite) ? part : null;
+};
+
 export const clipsOfTrack = (clips: TimelineClip[], trackId: string): TimelineClip[] => clips.filter((clip) => clip.trackId === trackId).sort((a, b) => a.start - b.start || (a.id < b.id ? -1 : 1));
 export const endOfTimeline = (clips: TimelineClip[]): number => clips.reduce((most, clip) => Math.max(most, clip.end), 0);
 export const clipAt = (clips: TimelineClip[], trackId: string, time: number) => clips.find((clip) => clip.trackId === trackId && time >= clip.start && time < clip.end);

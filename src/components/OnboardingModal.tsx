@@ -88,7 +88,7 @@ const BEGINNER_TOOLS: Array<{ emoji: string; label: string; description: string 
   { emoji: '🖼️', label: 'Create Images', description: 'Turn text descriptions into cinematic images.' },
   { emoji: '🎥', label: 'Create Videos', description: 'Animate your images into short video clips.' },
   { emoji: '✂️', label: 'Edit Timeline', description: 'Arrange your clips and add music.' },
-  { emoji: '🎵', label: 'Add Sound', description: 'Generate or upload background audio.' },
+  { emoji: '🎵', label: 'Add Sound', description: 'Upload music and sounds, and design voices for your characters.' },
   { emoji: '📤', label: 'Export', description: 'Download your finished video.' },
 ];
 

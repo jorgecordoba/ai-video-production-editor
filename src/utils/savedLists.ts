@@ -26,6 +26,24 @@ export const withLists = <T extends object>(record: T, depth = 0): T => {
   return Object.keys(fixed).length ? { ...record, ...fixed } : record;
 };
 
+const MEDIA_TYPES = new Set(['video', 'image', 'audio']);
+/** Texts of a Library item that the pages write, search and sort without looking. */
+const MEDIA_TEXTS = ['source', 'generatedBy', 'prompt', 'sourceUrl', 'originUrl', 'path'];
+/**
+ * The Library items of a saved project that the pages can use (#176). One without an id of its own or of an unknown
+ * type is left out, as an empty entry is. A text of another type is no text, and a length that is not a number of seconds is no length.
+ */
+export const mediaOf = <T extends object>(saved: T[] | null | undefined): T[] => listOf(saved).flatMap((entry) => {
+  const item = withLists(entry) as Record<string, unknown>;
+  if (typeof item.id !== 'string' || !item.id || !MEDIA_TYPES.has(item.type as string)) return [];
+  const fixed: Record<string, unknown> = {};
+  if (typeof item.name !== 'string') fixed.name = '';
+  for (const name of MEDIA_TEXTS) if (item[name] != null && typeof item[name] !== 'string') fixed[name] = undefined;
+  const length = item.duration;
+  if (length != null && !(typeof length === 'number' && Number.isFinite(length) && length >= 0)) fixed.duration = undefined;
+  return [(Object.keys(fixed).length ? { ...item, ...fixed } : item) as T];
+});
+
 /** Numbers by position (a waveform), or data only its own page understands: a hole there may mean something. */
 const KEPT_AS_SAVED = new Set(['waveformCache', 'moduleExtras']);
 

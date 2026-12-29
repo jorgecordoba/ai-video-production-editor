@@ -20,7 +20,7 @@ const quality = Number(process.env.QUALITY || 92);
 
 // Rainline, without the markdown title block, as a user would paste it.
 const demoScript = readFileSync(resolve(APP_ROOT, 'examples/demo-project/script.md'), 'utf8')
-  .replace(/^# Rainline[\s\S]*?## Scene 1\n\n/, '')
+  .replace(/^# Rainline[\s\S]*?\n(?=EXT\. )/, '')
   .replace(/^## (Scene \d+)\n\n/gm, '');
 
 // A fresh, empty project folder for every take.
