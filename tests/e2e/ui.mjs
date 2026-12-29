@@ -22,6 +22,33 @@ const isInside = async (locator, name) => {
 };
 const styleOf = (locator, name) => locator.evaluate((element, property) => getComputedStyle(element)[property], name);
 
+/** A phone is told that the app needs a bigger screen, and can go on (#214). */
+const phone = async (theme) => {
+  const studio = await startApp({ env: { PROVIDER_MODE: 'mock' }, localStorage: { ui_theme_v1: theme }, size: { width: 390, height: 844 }, open: false });
+  const { page } = studio;
+  try {
+    await page.goto(studio.address);
+    const notice = page.getByRole('dialog', { name: 'Made for bigger screens' });
+    await notice.waitFor();
+    const go = notice.getByRole('button', { name: 'Continue anyway' });
+    await isInside(go, 'Continue anyway');
+    await page.keyboard.press('x'); // the start animation is over it
+    await page.waitForFunction(() => ![...document.querySelectorAll('body > [aria-hidden="true"]')].some((element) => element.style.zIndex === '2147483000'));
+    if (shots) { await page.waitForTimeout(400); await page.screenshot({ path: join(shots, `${theme}-phone.png`) }); }
+    await page.keyboard.press('Enter'); // the start window behind does not hold the keyboard
+    await notice.waitFor({ state: 'detached' });
+    await page.getByTestId('project-gate.open').waitFor();
+    // Rotated, or loaded on a tablet: nothing to say. A computer's window made narrow keeps its work in view.
+    await page.setViewportSize(TABLET);
+    await page.reload();
+    await page.getByTestId('project-gate.open').waitFor();
+    assert.equal(await notice.count(), 0);
+    await page.setViewportSize({ width: 600, height: 844 });
+    await page.waitForTimeout(100);
+    assert.equal(await notice.count(), 0, 'a narrowed window is covered');
+  } finally { await studio.close(); }
+};
+
 const checks = async (theme) => {
   const studio = await startApp({ env: { PROVIDER_MODE: 'mock' }, localStorage: { ui_theme_v1: theme }, size: BIG });
   const { page } = studio;
@@ -48,6 +75,21 @@ const checks = async (theme) => {
         await isInside(page.locator('.post-pagebar__page--active'), `the page bar of ${workspace} at ${size.width}`);
       }
     }
+
+    // The header has room for a long name and all its buttons (#207).
+    const name = page.locator('.toolbar-project__name');
+    const own = await name.textContent();
+    await name.evaluate((element) => { element.textContent = 'The Extremely Long Documentary Title About Storms and Lighthouses in Winter'; });
+    for (const width of [820, 1000, 1180, 1400, 1401, 1900]) {
+      await page.setViewportSize({ width, height: 800 });
+      const [first, project] = [await boxOf(page.locator('.app-toolbar__trailing > *').first()), await boxOf(page.locator('.toolbar-project'))];
+      const [last, mode] = [await boxOf(page.locator('.app-toolbar__crumb').last()), await boxOf(page.getByTestId('provider-mode'))];
+      assert.ok(project.right <= first.left && last.right <= mode.left, `the header is one thing over another at ${width}`);
+      await isInside(page.locator('.toolbar-avatar'), `the profile at ${width}`);
+      if (width === 1180) await see('header-long');
+    }
+    await name.evaluate((element, text) => { element.textContent = text; }, own);
+    await page.setViewportSize(BIG);
 
     // The Library: the ring of the selected card stays under the pointer (#205), and a tablet has the panel (#197).
     await goToWorkspace(page, 'asset_library');
@@ -94,7 +136,9 @@ const checks = async (theme) => {
     await settings.locator('input[type="password"]').first().fill('not-a-key');
     // A key of the page does nothing behind a window.
     await settings.getByRole('button', { name: /^Startup/ }).focus();
-    await page.keyboard.press('1');
+    const markers = await page.locator('.nle-ruler__marker').count();
+    for (const key of ['m', '1']) await page.keyboard.press(key);
+    assert.equal(await page.locator('.nle-ruler__marker').count(), markers, 'M marked behind Settings');
     assert.equal(await page.locator('[data-automation-id="edit.saveFrame"]').count(), 1, 'a key changed the page behind Settings');
     const answers = [];
     page.on('dialog', (dialog) => { answers.push(dialog.message()); void (answers.length === 1 ? dialog.dismiss() : dialog.accept()); });
@@ -126,8 +170,8 @@ const checks = async (theme) => {
     assert.ok(await activity.evaluate((element) => element.matches(':focus-visible')) && corners !== '0px', 'the corners are lost');
 
     // The assistant's guide shows whole blocks: what does not fit is folded (#208).
-    await page.getByRole('button', { name: 'Open AI tools' }).click();
-    await page.getByTitle('AI Assistant').click();
+    await activity.click();
+    await page.getByRole('button', { name: 'Assistant', exact: true }).click();
     const guide = page.getByText('Quick Start Guide').locator('xpath=ancestor::div[contains(@class, "overflow-y-auto")]');
     assert.ok(await guide.evaluate((element) => element.scrollHeight <= element.clientHeight), 'the guide is cut');
     await page.getByText('Assistant Memory').click();
@@ -136,6 +180,27 @@ const checks = async (theme) => {
     assert.ok(save.bottom <= inGuide.bottom && save.top >= inGuide.top, 'Save Memory is cut');
     await see('assistant');
     await page.keyboard.press('Escape');
+
+    await guide.waitFor({ state: 'detached' });
+    assert.equal(await page.locator('.app-toolbar__drawer').count(), 1, 'Escape closed Activity, behind the assistant');
+    await page.waitForTimeout(50);
+    assert.ok(await page.locator('[data-assistant-button]').evaluate((element) => element === document.activeElement), 'the focus is back at the button (#207)');
+    await page.keyboard.press('Escape');
+    await page.locator('.app-toolbar__drawer').waitFor({ state: 'detached' });
+
+    // On a very wide screen a page to read stays together, and the Library uses all of it (#215).
+    await page.setViewportSize({ width: 3440, height: 1440 });
+    const isTogether = async (locator, name) => {
+      const box = await locator.evaluate((element) => { const own = element.getBoundingClientRect(); const page = element.parentElement.getBoundingClientRect(); return { width: own.width, left: own.left - page.left, right: page.right - own.right, rem: Number.parseFloat(getComputedStyle(document.documentElement).fontSize) }; });
+      assert.ok(box.width <= 110 * box.rem + 1 && Math.abs(box.left - box.right) < 20, `${name} is not in the middle: ${JSON.stringify(box)}`);
+    };
+    await goToWorkspace(page, 'project');
+    await isTogether(page.locator('.project-hub__inner'), 'Project Hub');
+    await see('hub-wide');
+    await goToWorkspace(page, 'requests');
+    await isTogether(page.getByRole('heading', { name: 'Artist Requests' }).locator('xpath=ancestor::div[contains(@class, "mx-auto")]'), 'Requests');
+    await see('requests-wide');
+    await page.setViewportSize(BIG);
 
     // Burst Frame has the colours of the theme (#195).
     await goToWorkspace(page, 'project');
@@ -171,4 +236,5 @@ const checks = async (theme) => {
     console.log(`ok: ${theme}`);
   } finally { await studio.close(); }
 };
-try { await checks('dark'); await checks('light'); } finally { clean(work); }
+// Each theme has its own app: both at the same time.
+try { await Promise.all(['dark', 'light'].map(async (theme) => { await phone(theme); await checks(theme); })); } finally { clean(work); }

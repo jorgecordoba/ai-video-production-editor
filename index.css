@@ -363,6 +363,7 @@ body[data-theme="light"] .app-toolbar {
 }
 
 .toolbar-project {
+  min-width: 0;
   display: inline-flex;
   align-items: center;
   gap: 0.5rem;
@@ -430,6 +431,10 @@ body[data-theme="light"] .app-toolbar {
 }
 
 .toolbar-segmented__item {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
   min-height: 1.6rem;
   padding: 0 0.62rem;
   cursor: pointer;
@@ -478,6 +483,8 @@ body[data-theme="light"] .toolbar-segmented__item--active {
   background: rgb(var(--app-muted-rgb) / 0.14);
   color: var(--app-text);
 }
+
+.toolbar-activity__icon { width: 0.95rem; height: 0.95rem; }
 
 .toolbar-activity__dot {
   width: 0.45rem;
@@ -1225,6 +1232,14 @@ body[data-theme="light"] .status-card {
   font-weight: 600;
 }
 
+/* The buttons at the end take what they need, and a long project name is cut. */
+@media (max-width: 1400px) {
+  .app-toolbar__row { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .app-toolbar__crumb-hint { display: none; }
+  .app-toolbar__center > .relative { min-width: 0; max-width: 24rem; }
+  .toolbar-project { max-width: 100%; }
+}
+
 @media (max-width: 900px) {
   .app-toolbar__row {
     grid-template-columns: auto minmax(0, 1fr) auto;
@@ -1232,6 +1247,7 @@ body[data-theme="light"] .status-card {
 
   .app-toolbar__crumb-hint,
   .toolbar-project__status-text,
+  .toolbar-activity__label--extra,
   .app-toolbar .toolbar-segmented {
     display: none;
   }
@@ -1804,108 +1820,6 @@ body[data-theme="light"] .app-toggle {
 
 .project-hub-hero__tools {
   margin-top: 0.8rem;
-}
-
-.ai-tool-dock {
-  position: fixed;
-  right: 1.25rem;
-  bottom: 1.25rem;
-  z-index: 50;
-  max-width: calc(100vw - 2rem);
-}
-
-.ai-tool-dock__panel {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 0.55rem;
-}
-
-.ai-tool-dock__menu {
-  display: grid;
-  gap: 0.45rem;
-  min-width: 13rem;
-  padding: 0.42rem;
-  border: 1px solid var(--apple-hairline);
-  border-radius: 0.65rem;
-  background:
-    linear-gradient(180deg, var(--apple-surface-strong), rgb(var(--app-panel-rgb) / 0.82)),
-    rgb(var(--app-panel-rgb) / 0.94);
-  box-shadow: var(--apple-shadow), var(--apple-inner-light);
-  backdrop-filter: blur(22px) saturate(1.16);
-  animation: fadeIn 160ms ease-out;
-}
-
-.ai-tool-dock__trigger,
-.ai-tool-dock__item {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.58rem;
-  cursor: pointer;
-  border: 1px solid var(--apple-hairline);
-  color: var(--app-text);
-  text-align: left;
-  transition: background 150ms ease, border-color 150ms ease, transform 150ms ease, box-shadow 150ms ease;
-}
-
-.ai-tool-dock__trigger {
-  min-height: 3.1rem;
-  padding: 0.42rem 0.78rem 0.42rem 0.52rem;
-  border-radius: 999px;
-  background:
-    linear-gradient(180deg, rgb(var(--app-accent-rgb) / 0.22), rgb(var(--app-accent-rgb) / 0.1)),
-    rgb(var(--app-panel-rgb) / 0.92);
-  box-shadow: var(--apple-inner-light), 0 14px 32px rgb(0 0 0 / 0.2);
-}
-
-.ai-tool-dock__item {
-  width: 100%;
-  min-height: 3rem;
-  padding: 0.48rem 0.58rem;
-  border-radius: 0.5rem;
-  background: rgb(var(--app-bg-rgb) / 0.18);
-}
-
-.ai-tool-dock__trigger:hover,
-.ai-tool-dock__item:hover {
-  border-color: rgb(var(--app-accent-rgb) / 0.32);
-  background: rgb(var(--app-card-rgb) / 0.92);
-  transform: translateY(-1px);
-}
-
-.ai-tool-dock__trigger:focus-visible,
-.ai-tool-dock__item:focus-visible {
-  outline: 2px solid var(--app-accent);
-  outline-offset: 2px;
-}
-
-.ai-tool-dock__trigger-icon,
-.ai-tool-dock__item-icon {
-  width: 1.15rem;
-  height: 1.15rem;
-  flex: 0 0 auto;
-  color: var(--app-accent-strong);
-}
-
-.ai-tool-dock__trigger span,
-.ai-tool-dock__item span {
-  display: grid;
-  min-width: 0;
-}
-
-.ai-tool-dock__trigger strong,
-.ai-tool-dock__item strong {
-  color: var(--app-text);
-  font-size: 0.82rem;
-  font-weight: 780;
-  line-height: 1.05;
-}
-
-.ai-tool-dock__trigger small,
-.ai-tool-dock__item small {
-  color: var(--app-muted);
-  font-size: 0.66rem;
-  line-height: 1.15;
 }
 
 .workspace-hero {
@@ -3118,6 +3032,7 @@ body[data-theme="light"] .fx-tile__thumb {
 }
 
 .project-hub input[type="text"],
+.project-hub input:not([type]),
 .project-hub input[type="number"],
 .project-hub input[type="email"],
 .project-hub input[type="password"],
@@ -3125,6 +3040,7 @@ body[data-theme="light"] .fx-tile__thumb {
 .project-hub textarea,
 .project-hub select,
 .studio-workspace input[type="text"],
+.studio-workspace input:not([type]),
 .studio-workspace input[type="number"],
 .studio-workspace input[type="email"],
 .studio-workspace input[type="password"],
@@ -3171,6 +3087,7 @@ body[data-theme="studio"] .studio-workspace textarea {
 }
 
 .project-hub input[type="text"]:focus,
+.project-hub input:not([type]):focus,
 .project-hub input[type="number"]:focus,
 .project-hub input[type="email"]:focus,
 .project-hub input[type="password"]:focus,
@@ -3178,6 +3095,7 @@ body[data-theme="studio"] .studio-workspace textarea {
 .project-hub textarea:focus,
 .project-hub select:focus,
 .studio-workspace input[type="text"]:focus,
+.studio-workspace input:not([type]):focus,
 .studio-workspace input[type="number"]:focus,
 .studio-workspace input[type="email"]:focus,
 .studio-workspace input[type="password"]:focus,
@@ -3250,27 +3168,6 @@ body[data-theme="studio"] .studio-workspace textarea {
   .project-hub-readiness-item__state {
     grid-column: 2;
     justify-self: start;
-  }
-
-  .ai-tool-dock {
-    right: -0.125rem;
-    bottom: 0.85rem;
-  }
-
-  .ai-tool-dock__trigger {
-    width: 2.75rem;
-    min-height: 2.75rem;
-    justify-content: center;
-    padding: 0;
-    border-radius: 999px 0 0 999px;
-  }
-
-  .ai-tool-dock__trigger span {
-    display: none;
-  }
-
-  .ai-tool-dock__menu {
-    min-width: min(13rem, calc(100vw - 1.5rem));
   }
 }
 
@@ -3869,8 +3766,11 @@ body[data-theme="light"] .studio-workspace select, body[data-theme="light"] .pro
 .studio-workspace ::-webkit-scrollbar-track, .project-hub ::-webkit-scrollbar-track { background: transparent; }
 
 /* Project hub: navigation column ----------------------------------------- */
+/* On a very wide screen, pages to read and fill in stay together (#215). */
+:root { --page-max: 110rem; }
 .project-hub__scroll { padding: 1.25rem 1.5rem; }
-.project-hub__inner { display: grid; grid-template-columns: 17rem minmax(0, 1fr); gap: 1.25rem; align-items: start; margin: 0; }
+.project-hub__inner { display: grid; grid-template-columns: 17rem minmax(0, 1fr); gap: 1.25rem; align-items: start; max-width: var(--page-max); margin: 0 auto; }
+.project-hub__inner--wide { max-width: none; } /* a canvas uses all the room */
 .project-hub__inner > *:not(.project-hub__nav) { grid-column: 2; min-width: 0; }
 .project-hub__nav { grid-column: 1; grid-row: 1 / span 60; position: sticky; top: 0; display: grid; gap: 0.9rem; align-self: start; padding: 1rem; border: 1px solid var(--shell-hairline); border-radius: 0.9rem; background: rgb(var(--app-panel-rgb) / 0.55); }
 @media (max-width: 1100px) { .project-hub__inner { grid-template-columns: minmax(0, 1fr); } .project-hub__inner > *:not(.project-hub__nav) { grid-column: 1; } .project-hub__nav { grid-column: 1; grid-row: auto; position: static; } }
@@ -4009,8 +3909,7 @@ body[data-theme="light"] .studio-workspace select, body[data-theme="light"] .pro
 .lib-packs__head { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; }
 .lib-packs__head h3 { margin: 0; font-size: 1rem; font-weight: 650; }
 .lib-packs__head p { margin: 0.2rem 0 0; color: var(--app-muted); font-size: 0.78rem; }
-/* Below: the room of the floating AI Tools button. */
-.lib-inspector { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 1rem; width: 20rem; min-height: 0; padding: 1.25rem 1.25rem 5.5rem; border-left: 1px solid var(--shell-hairline); background: rgb(var(--app-panel-rgb) / 0.5); overflow: auto; }
+.lib-inspector { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 1rem; width: 20rem; min-height: 0; padding: 1.25rem; border-left: 1px solid var(--shell-hairline); background: rgb(var(--app-panel-rgb) / 0.5); overflow: auto; }
 .lib-inspector__preview { aspect-ratio: 16 / 10; border-radius: 0.6rem; background: rgb(var(--app-bg-rgb) / 0.6); box-shadow: 0 0 0 1px var(--shell-hairline); overflow: hidden; }
 .lib-inspector__preview .lib-card__media { object-fit: contain; }
 .lib-inspector__body { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: 0.65rem; align-content: start; }
@@ -4034,7 +3933,7 @@ body[data-theme="light"] .studio-workspace select, body[data-theme="light"] .pro
 .lib-toast { position: fixed; left: 50%; bottom: 1.5rem; z-index: 80; transform: translateX(-50%); max-width: min(560px, 90vw); padding: 0.45rem 0.85rem; border: 1px solid var(--shell-hairline); border-radius: 0.5rem; background: var(--app-panel); color: var(--app-text); font-size: 0.78rem; box-shadow: 0 8px 24px rgb(0 0 0 / 0.35); pointer-events: none; }
 .lib-quicklook__body { display: grid; place-items: center; min-height: 0; background: #000; }
 .lib-quicklook__body img, .lib-quicklook__body video { max-width: 100%; max-height: 80vh; object-fit: contain; }
-@media (max-width: 1360px) { .lib-inspector { width: 18rem; padding: 1rem 1rem 5.5rem; } }
+@media (max-width: 1360px) { .lib-inspector { width: 18rem; padding: 1rem; } }
 .lib-inspector__close { display: none; }
 /* No room for a third column: the panel opens over the grid, and has its own way out. */
 @media (max-width: 1100px) {
@@ -5551,3 +5450,4 @@ body[data-theme="light"] :is(.toolbar-button, .edit-icon-btn, .edit-text-btn, .e
 /* The names of the Relight presets are over the dark lower part of their pictures, in every theme. */
 .relight-tile__name { display: block; color: #f3f4f6; font-size: 11px; font-weight: 500; text-align: left; text-shadow: 0 1px 2px rgb(0 0 0 / 0.8); }
 .relight-tile__name--on { color: #fcd34d; }
+.small-screen-notice__btn { min-height: 44px; padding: 0 1.25rem; border: 1px solid var(--app-border-strong); background: var(--app-panel); color: var(--app-text); }

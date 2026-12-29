@@ -2,7 +2,7 @@ import { LostPaidRequests } from './components/LostPaidRequests';
 import { ProjectNotice } from './components/ProjectNotice';
 import PostPageBar from './components/PostPageBar';
 import { isPostPage } from './components/PostPageBar';
-import FloatingActionButton from './components/FloatingActionButton';
+import { SmallScreenNotice } from './components/SmallScreenNotice';
 import DesignSystemSheet from './components/DesignSystemSheet';
 import AboutModal from './components/AboutModal';
 import { PriceUpdateStatusBar } from './components/PriceUpdateStatusBar';
@@ -11,8 +11,6 @@ import { handleOpenProjectFolder } from './project/lifecycle/open.ts';
 import {
     app,
     setAgentActivityOpen,
-    setIsAssistantVisible,
-    setIsLiveVisible,
     setProjectNotice,
     setShowAbout,
     setShowDesignSystem,
@@ -35,7 +33,7 @@ import {
 } from './app/dialogs.tsx';
 import { observer } from './state/observer.ts';
 import { getProjectSession, getTimelineClips, projectStore } from './project/session.ts';
-import { getAllowedWorkspaces, getIsDesktopProjectApi, getIsDirector, getShowLiveConversationTool } from './app/access.ts';
+import { getAllowedWorkspaces, getIsDesktopProjectApi, getIsDirector } from './app/access.ts';
 import { getRequestSummaries } from './app/library.ts';
 
 const App = observer(function App() {
@@ -68,7 +66,6 @@ const App = observer(function App() {
     const requestSummaries = getRequestSummaries();
     const allowedWorkspaces = getAllowedWorkspaces();
     const timelineClips = getTimelineClips();
-    const showLiveConversationTool = getShowLiveConversationTool();
     return (
         <div className="app-shell app-frame">
             <AppRuntime />
@@ -112,12 +109,6 @@ const App = observer(function App() {
                 </div>
             </div>
 
-            <FloatingActionButton
-                onAssistantClick={() => setIsAssistantVisible(true)}
-                onLiveClick={() => setIsLiveVisible(true)}
-                showLiveAction={showLiveConversationTool}
-            />
-
             {isAssistantVisible && (
                 <AssistantPanel />
             )}
@@ -154,9 +145,11 @@ const App = observer(function App() {
             />
 
             {/* Stays up while a project is being opened from it (its busy label shows): the editor is not used without a project. */}
-            {(projectDialog || projectGateBusy || (isDesktopProjectApi && (!startupResolved || !projectPath))) && (
-                <StartDialog />
-            )}
+            <SmallScreenNotice>
+                {(projectDialog || projectGateBusy || (isDesktopProjectApi && (!startupResolved || !projectPath))) && (
+                    <StartDialog />
+                )}
+            </SmallScreenNotice>
             {renamingSession !== null && renamingSession === getProjectSession() && <RenameProject />}
             {showAbout && (
                 <AboutModal

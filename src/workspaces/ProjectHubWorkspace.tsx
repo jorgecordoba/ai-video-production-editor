@@ -159,7 +159,7 @@ const ProjectHubWorkspace = observer(function ProjectHubWorkspace() {
                 )}
 
                 <div className="h-full overflow-y-auto project-hub__scroll custom-scrollbar">
-                    <div className="project-hub__inner">
+                    <div className={`project-hub__inner ${activePhase === 'scene_wall' ? 'project-hub__inner--wide' : ''}`}>
                         {error && (
                             <div className="pk-alert pk-alert--danger mb-4 flex justify-between items-start gap-3" role="alert">
                                 <span className="min-w-0 break-words">{error.length > 400 ? `${error.slice(0, 400)}…` : error}</span>

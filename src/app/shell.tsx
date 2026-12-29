@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import Header from '../components/Header';
 import { UNTITLED } from '../utils/projectName.ts';
 import { readOnlyMessage } from '../utils/projectVersion';
@@ -23,6 +24,7 @@ import {
     redo,
     undo,
     getProjectName,
+    getShowLiveConversationTool,
 } from './access.ts';
 import { handleCloseProject, handleOpenProjectFolder, handleSelectProjectFolder, openProjectSafely } from '../project/lifecycle/open.ts';
 import { handleSaveProject } from '../project/lifecycle/save.ts';
@@ -83,6 +85,7 @@ export const AppHeader = observer(function AppHeader() {
         sidebarCollapsed,
         agentActivityOpen,
         activityDrawerOpen,
+        isAssistantVisible,
         projectMenuOpen,
         latestAgentActivity,
         studioAgentApprovalBundle,
@@ -181,6 +184,8 @@ export const AppHeader = observer(function AppHeader() {
                 running: runningAgentTurns,
                 onToggle: () => setAgentActivityOpen((value) => !value),
             } : undefined}
+            assistant={{ open: isAssistantVisible, onToggle: () => setIsAssistantVisible((value) => !value) }}
+            onOpenLive={getShowLiveConversationTool() ? () => setIsLiveVisible(true) : undefined}
             activity={{
                 open: activityDrawerOpen,
                 onToggle: () => setActivityDrawerOpen((value) => !value),
@@ -240,6 +245,10 @@ export const AssistantPanel = observer(function AssistantPanel() {
     const { apiKeyReady, assistantPrefill } = app.get();
     const assistantTools = getAssistantTools();
     const assistantContext = getAssistantContext();
+    // However it closes, the keyboard is back at its button.
+    useEffect(() => () => {
+        setTimeout(() => { if (document.activeElement === document.body) document.querySelector<HTMLElement>('[data-assistant-button]')?.focus(); });
+    }, []);
     return (
         <>
             <button

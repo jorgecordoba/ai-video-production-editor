@@ -157,9 +157,7 @@ try {
       assert.ok(Date.now() < until, 'the new name was not saved');
       await page.waitForTimeout(250);
     }
-    await page.getByRole('button', { name: 'Open AI tools' }).click();
-    await check('ai-tools');
-    await page.getByTitle('AI Assistant').click();
+    await page.getByRole('button', { name: 'Assistant', exact: true }).click();
     await page.getByRole('heading', { name: 'Assistant' }).waitFor();
     await check('assistant');
     await page.keyboard.press('Escape');

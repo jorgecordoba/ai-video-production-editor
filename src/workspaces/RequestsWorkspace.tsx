@@ -58,6 +58,7 @@ const RequestsWorkspace: React.FC<RequestsWorkspaceProps> = ({
 
   return (
     <div className="studio-workspace h-full overflow-y-auto px-6 py-6">
+      <div className="mx-auto max-w-[var(--page-max)]">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <p className="text-xs uppercase tracking-[0.3em] text-slate-400">Requests</p>
@@ -123,6 +124,7 @@ const RequestsWorkspace: React.FC<RequestsWorkspaceProps> = ({
             </div>
           </div>
         ))}
+      </div>
       </div>
     </div>
   );

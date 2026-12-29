@@ -396,8 +396,7 @@ const checks = {
 
       // The assistant: the agent works through the same tools.
       const assistant = page.getByPlaceholder(/^Ask anything/);
-      await page.locator('.ai-tool-dock__panel > button').click();
-      await page.getByTitle('AI Assistant').click();
+      await page.getByRole('button', { name: 'Assistant', exact: true }).click();
       await assistant.fill('CALL [["project_update_story",{"logline":"Written from the chat."}]]');
       await assistant.press('Enter');
       await until('the chat agent', () => codex.read().some(({ prompt }) => prompt));

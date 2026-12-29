@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { backend } from '../backend/client.ts';
-import { AppLogoIcon, UndoIcon, RedoIcon, InfoIcon, SettingsIcon, FolderIcon, ChevronRightIcon } from './icons';
+import { AppLogoIcon, AudioIcon, MagicWandIcon, UndoIcon, RedoIcon, InfoIcon, SettingsIcon, FolderIcon, ChevronRightIcon } from './icons';
 import { Theme, UserProfile } from '../types';
 import { UIMode, UI_MODE_META } from '../config/uiModes';
 import { modeLabel, providerMode } from '../utils/providerMode';
@@ -68,6 +68,10 @@ interface HeaderProps {
     onProjectMenuOpenChange?: (open: boolean) => void;
     /** Reopens the Agent activity window; shown once an agent turn has run this session. */
     agentActivity?: { open: boolean; running: number; onToggle: () => void };
+    /** One click away on every page (#207). */
+    assistant?: { open: boolean; onToggle: () => void };
+    /** The voice session, when it is offered. */
+    onOpenLive?: () => void;
 }
 
 const SidebarToggleIcon: React.FC<{ className?: string }> = ({ className }) => (
@@ -142,6 +146,8 @@ const Header: React.FC<HeaderProps> = ({
     breadcrumb,
     activity,
     agentActivity,
+    assistant,
+    onOpenLive,
     projectMenuOpen,
     onProjectMenuOpenChange,
 }) => {
@@ -412,6 +418,28 @@ const Header: React.FC<HeaderProps> = ({
                         >
                             <span className="toolbar-activity__dot" />
                             <span className="toolbar-activity__label">{agentActivity.running > 0 ? `Agents · ${agentActivity.running}` : 'Agents'}</span>
+                        </button>
+                    )}
+
+                    {assistant && (
+                        <button
+                            type="button"
+                            className={`toolbar-activity ${assistant.open ? 'toolbar-activity--open' : ''}`}
+                            data-assistant-button
+                            onClick={assistant.onToggle}
+                            aria-pressed={assistant.open}
+                            aria-label="Assistant"
+                            title="Ask the AI assistant"
+                        >
+                            <MagicWandIcon className="toolbar-activity__icon" />
+                            <span className="toolbar-activity__label toolbar-activity__label--extra">Assistant</span>
+                        </button>
+                    )}
+
+                    {onOpenLive && (
+                        <button type="button" className="toolbar-activity" onClick={onOpenLive} aria-label="Live conversation" title="Live conversation">
+                            <AudioIcon className="toolbar-activity__icon" />
+                            <span className="toolbar-activity__label toolbar-activity__label--extra">Live</span>
                         </button>
                     )}
 
