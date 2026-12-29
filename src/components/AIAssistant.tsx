@@ -644,7 +644,7 @@ const AIAssistant: React.FC<AIAssistantProps> = ({ apiKeyReady, tools, toolExecu
       </header>
 
       {coachEnabled ? (
-        <div className="p-4 border-b border-gray-700 bg-gray-900/40 max-h-[42vh] overflow-y-auto">
+        <div className="p-4 border-b border-gray-700 bg-gray-900/40 max-h-[52vh] overflow-y-auto">
           <div className="flex items-start justify-between gap-3">
             <div>
               <h3 className="text-sm font-semibold text-white">Quick Start Guide</h3>
@@ -715,9 +715,9 @@ const AIAssistant: React.FC<AIAssistantProps> = ({ apiKeyReady, tools, toolExecu
               </button>
             </div>
           </div>
-          <div className="mt-3 bg-gray-900 border border-gray-700 rounded-lg p-3">
-            <div className="text-[10px] uppercase tracking-wide text-gray-500 mb-2">Assistant Memory</div>
-            <p className="text-[10px] text-gray-400 mb-2">Tell the assistant how to behave. Supports chat commands: <code>/remember ...</code> and <code>/clear-memory</code>.</p>
+          <details className="mt-3 bg-gray-900 border border-gray-700 rounded-lg p-3" onToggle={(event) => { if (event.currentTarget.open) event.currentTarget.scrollIntoView({ block: 'nearest' }); }}>
+            <summary className="cursor-pointer text-[10px] uppercase tracking-wide text-gray-500">Assistant Memory</summary>
+            <p className="text-[10px] text-gray-400 my-2">Tell the assistant how to behave. Supports chat commands: <code>/remember ...</code> and <code>/clear-memory</code>.</p>
             <textarea
               value={memoryDraft}
               onChange={(event) => setMemoryDraft(event.target.value)}
@@ -737,9 +737,10 @@ const AIAssistant: React.FC<AIAssistantProps> = ({ apiKeyReady, tools, toolExecu
                 Feedback: {feedbackStats.up} helpful / {feedbackStats.down} needs work
               </div>
             </div>
-          </div>
-          <div className="mt-3">
-            <div className="text-[10px] uppercase tracking-wide text-gray-500 mb-2">Go to</div>
+          </details>
+          <details className="mt-3 bg-gray-900 border border-gray-700 rounded-lg p-3" onToggle={(event) => { if (event.currentTarget.open) event.currentTarget.scrollIntoView({ block: 'nearest' }); }}>
+            <summary className="cursor-pointer text-[10px] uppercase tracking-wide text-gray-500">Quick actions</summary>
+            <div className="text-[10px] uppercase tracking-wide text-gray-500 my-2">Go to</div>
             <div className="flex flex-wrap gap-2">
               {QUICK_ACTIONS.map((action) => (
                 <button
@@ -765,7 +766,7 @@ const AIAssistant: React.FC<AIAssistantProps> = ({ apiKeyReady, tools, toolExecu
                 </button>
               ))}
             </div>
-          </div>
+          </details>
         </div>
       ) : (
         <div className="p-3 border-b border-gray-700 bg-gray-900/40 flex items-center justify-between">

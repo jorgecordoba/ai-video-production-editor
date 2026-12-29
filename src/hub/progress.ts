@@ -1,3 +1,4 @@
+import { listOf } from '../utils/savedLists';
 import type { ProductionPhase } from './types.ts';
 import { derived } from '../state/store.ts';
 import { projectStore } from '../project/session.ts';
@@ -9,24 +10,29 @@ import { openSettings } from './appLinks.ts';
 import { getActiveToolParent, getPhases } from './phase.ts';
 
 export const getQuickstartStatus = derived(() => {
-    const { shotPrompts } = projectStore.get();
+    const { shotPrompts, references, storyBible } = projectStore.get();
     const { apiKeyReady } = app.get();
-    const moodboardCount = getMoodboardCount();
+    // The step says Concept, so what is there counts too, not only the moodboard (#201).
+    const referenceImages = getMoodboardCount() + references.filter((ref) => Boolean(ref.imageUrl)).length;
     const canUseSceneWall = getSceneWallFeatureAvailable();
     const sceneWallEnabled = getSceneWallEnabled();
     const shotCount = shotPrompts.length;
     const generatedShotImages = shotPrompts.filter((shot) => Boolean(shot.imageUrl)).length;
     const renderedVideos = shotPrompts.filter((shot) => Boolean(shot.videoUrl)).length;
     const hasApi = apiKeyReady;
-    const hasMoodboard = moodboardCount > 0;
+    const hasReferences = referenceImages > 0;
+    // Who made shots without a script is not sent back to write one.
+    const hasScript = Boolean(storyBible.script?.trim()) || shotCount > 0;
     const hasFirstShots = shotCount >= 3 || generatedShotImages >= 1;
     const hasFirstRender = renderedVideos >= 1;
     const hasSceneWall = !canUseSceneWall || sceneWallEnabled;
-    const checklist = [hasApi, hasMoodboard, hasFirstShots, hasFirstRender];
+    const checklist = [hasApi, hasScript, hasReferences, hasFirstShots, hasFirstRender];
     const totalCount = checklist.length;
     return {
         hasApi,
-        hasMoodboard,
+        hasScript,
+        hasReferences,
+        referenceImages,
         hasFirstShots,
         hasFirstRender,
         hasSceneWall,
@@ -76,7 +82,7 @@ export const getPhaseDone = derived<Partial<Record<ProductionPhase, boolean>>>((
         storyboard: shotPrompts.some((shot) => Boolean(shot.imageUrl)),
         filming: shotPrompts.some((shot) => Boolean(shot.videoUrl)),
         review: Boolean(reviewFeedback),
-        marketing: (storyBible.extraAssets?.assets || []).some((asset) => Boolean(asset.imageUrl)),
+        marketing: listOf(storyBible.extraAssets?.assets).some((asset) => Boolean(asset?.imageUrl)),
     };
 });
 
@@ -93,7 +99,6 @@ export const getReadinessItems = derived<Array<{
         onAction?: () => void;
     }>>(() => {
     const quickstartStatus = getQuickstartStatus();
-    const moodboardCount = getMoodboardCount();
     return [
         {
             id: 'api',
@@ -104,10 +109,18 @@ export const getReadinessItems = derived<Array<{
             onAction: () => openSettings?.(),
         },
         {
+            id: 'script',
+            label: 'Story written',
+            detail: quickstartStatus.hasScript ? 'The story base is there.' : 'Write or import the script, or let the AI Writer start it.',
+            complete: quickstartStatus.hasScript,
+            actionLabel: 'Open Script',
+            onAction: () => setActivePhase('script'),
+        },
+        {
             id: 'references',
             label: 'References in place',
-            detail: quickstartStatus.hasMoodboard ? `${moodboardCount} reference image(s) available.` : 'Collect the first look references in Concept.',
-            complete: quickstartStatus.hasMoodboard,
+            detail: quickstartStatus.hasReferences ? `${quickstartStatus.referenceImages} reference image(s) available.` : 'Collect the first look references in Concept.',
+            complete: quickstartStatus.hasReferences,
             actionLabel: 'Add References',
             onAction: () => setActivePhase('concept'),
         },

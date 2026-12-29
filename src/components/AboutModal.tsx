@@ -1,5 +1,6 @@
 import React from 'react';
 import { InfoIcon, DownloadIcon } from './icons';
+import { useDialogKeys } from './useDialogKeys';
 import { version } from '../../package.json';
 
 interface AboutModalProps {
@@ -7,8 +8,9 @@ interface AboutModalProps {
 }
 
 const AboutModal: React.FC<AboutModalProps> = ({ onClose }) => {
+  const box = useDialogKeys<HTMLDivElement>(onClose);
   return (
-    <div className="fixed inset-0 bg-black/80 backdrop-blur-sm flex items-center justify-center z-[80]">
+    <div ref={box} role="dialog" aria-modal="true" aria-labelledby="about-title" className="fixed inset-0 bg-black/80 backdrop-blur-sm flex items-center justify-center z-[80]">
       <div className="app-modal w-full max-w-md flex flex-col overflow-hidden">
         <header className="flex justify-between items-center p-6 app-modal-header">
           <div className="flex items-center gap-3">
@@ -16,11 +18,11 @@ const AboutModal: React.FC<AboutModalProps> = ({ onClose }) => {
               <InfoIcon className="w-6 h-6 text-sky-300" />
             </div>
             <div>
-              <h2 className="text-xl font-bold">About Software</h2>
+              <h2 id="about-title" className="text-xl font-bold">About Software</h2>
               <p className="text-xs app-muted" data-testid="about.version">AI Video Studio {version}</p>
             </div>
           </div>
-          <button onClick={onClose} className="app-muted hover:text-white">
+          <button onClick={onClose} aria-label="Close" className="app-muted hover:text-white">
             &times;
           </button>
         </header>

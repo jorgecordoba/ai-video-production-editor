@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  contextMemoryNote,
   createReviewQueue,
   sanitizeTakeRecord,
   shotsStillReady,
@@ -223,4 +224,11 @@ test('Film all names the reference images of a shot (#71)', () => {
   ], 0);
   assert.equal(lines[0], 'Shot 1A · Omni · 8 s · about US$ 0.50 · reference images: Mara, Dock');
   assert.equal(lines[1], 'Shot 1B · Omni · 8 s · about US$ 0.50');
+});
+
+test('the review counts only the images of context memory that go with the take (#200)', () => {
+  const suggested = [{ imageUrl: 'pier' }, { imageUrl: 'dock' }];
+  assert.deepEqual(contextMemoryNote([], [{ source: undefined }]), []);
+  assert.deepEqual(contextMemoryNote(suggested, [{ source: undefined }, { source: 'context memory' }]), ['Context memory added 1 image for this take (marked "context memory").']);
+  assert.deepEqual(contextMemoryNote(suggested, [{ source: undefined }]), ['Context memory found 2 images, but this take sends none of them.']);
 });

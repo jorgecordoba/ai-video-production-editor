@@ -35,7 +35,8 @@ export const BackendQuestions: React.FC<{ backend: Pick<StudioBackendClient, 'co
       if (event.key === 'Escape') { event.preventDefault(); box.querySelector<HTMLElement>('[data-cancel]')?.click(); return; }
       if (!isInside || (event.key === 'Tab' && document.activeElement === (event.shiftKey ? parts[0] : parts.at(-1)))) {
         event.preventDefault();
-        (event.key === 'Tab' && event.shiftKey ? parts.at(-1) : parts[0])?.focus();
+        // From outside, back to the no: never to a box that says yes for longer.
+        (!isInside ? box.querySelector<HTMLElement>('[data-cancel]') : event.shiftKey ? parts.at(-1) : parts[0])?.focus();
       }
     };
     window.addEventListener('keydown', onKeyDown, true);

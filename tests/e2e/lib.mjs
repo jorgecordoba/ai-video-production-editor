@@ -110,6 +110,8 @@ export const startApp = async ({ home, localStorage = {}, env = {}, fakes = [], 
         for (const name of [root, ...path.slice(root.length + 1).split('/')]) {
           const entry = picker.locator('[data-testid="folder-picker.entry"]').filter({ hasText: new RegExp(`^\\S+ ${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}( · project)?$`) });
           await entry.click();
+          // Inside the folder, or with the file marked: Choose takes what is shown.
+          await where.waitForFunction((last) => { const box = document.querySelector('[data-testid="backend-question"]'); return box?.querySelector('[data-testid="folder-picker.path"]')?.textContent.endsWith(last) || box?.querySelector('[aria-pressed="true"]'); }, name);
         }
         if (!accept) return;
         await picker.getByTestId('backend-question.accept').click();
@@ -130,7 +132,7 @@ export const startApp = async ({ home, localStorage = {}, env = {}, fakes = [], 
 /** Opens a project from the start screen. */
 export const openProject = async ({ page, pickInPage }, folder) => {
   await page.getByTestId('project-gate.open').click();
-  await pickInPage(join(folder, 'project.json'));
+  await pickInPage(folder);
   await page.getByTestId('project-gate').waitFor({ state: 'detached', timeout: 60_000 });
 };
 

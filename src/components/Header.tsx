@@ -387,6 +387,7 @@ const Header: React.FC<HeaderProps> = ({
                         <button
                             type="button"
                             className={`toolbar-activity toolbar-activity--${activity.tone} ${activity.open ? 'toolbar-activity--open' : ''}`}
+                            data-activity-button
                             onClick={activity.onToggle}
                             aria-pressed={activity.open}
                             title={activity.open ? 'Hide activity' : 'Show activity'}
@@ -456,16 +457,16 @@ const Header: React.FC<HeaderProps> = ({
                                                 </div>
                                             ))}
                                         </div>
-                                        <div className="mt-2 flex items-center gap-2">
+                                        <div className="mt-2 flex flex-wrap items-center gap-2">
                                             <input
-                                                className="app-input app-input--compact"
+                                                className="app-input app-input--compact basis-full"
                                                 placeholder="New profile"
                                                 value={newProfileName}
                                                 onChange={(e) => setNewProfileName(e.target.value)}
                                                 aria-label="New profile name"
                                             />
                                             <select
-                                                className="app-select app-select--compact"
+                                                className="app-select app-select--compact flex-1"
                                                 value={newProfileRole || 'artist'}
                                                 onChange={(e) => setNewProfileRole(e.target.value as UserProfile['role'])}
                                                 aria-label="New profile role"

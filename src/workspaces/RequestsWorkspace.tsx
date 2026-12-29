@@ -82,7 +82,7 @@ const RequestsWorkspace: React.FC<RequestsWorkspaceProps> = ({
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <div className="text-sm font-semibold">
-                  {request.type} · {request.targetName} · {request.action}
+                  {[request.type, request.targetName, request.action].filter(Boolean).join(' · ')}
                 </div>
                 {request.note && <div className="text-xs text-slate-400 mt-1">{request.note}</div>}
               </div>

@@ -1,4 +1,5 @@
 import React, { useState, useRef, useMemo, useCallback, useEffect } from 'react';
+import { isWindowOpen } from '../components/useDialogKeys';
 import { StoryBible } from '../types';
 import {
     CategorizedMoodboard,
@@ -713,6 +714,7 @@ const MoodboardWorkspace: React.FC<MoodboardWorkspaceProps> = ({ storyBible, set
             return Boolean(el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable));
         };
         const onKeyDown = (event: KeyboardEvent) => {
+            if (isWindowOpen()) return;
             if (event.code === 'Space' && !isTyping(event.target)) {
                 spaceHeldRef.current = true;
                 event.preventDefault();
@@ -783,7 +785,7 @@ const MoodboardWorkspace: React.FC<MoodboardWorkspaceProps> = ({ storyBible, set
             if (event.code === 'Space') spaceHeldRef.current = false;
         };
         const onPaste = (event: ClipboardEvent) => {
-            if (isTyping(event.target)) return;
+            if (isTyping(event.target) || isWindowOpen()) return;
             const files = Array.from(event.clipboardData?.files || []).filter((file) => file.type.startsWith('image/'));
             if (files.length > 0) {
                 event.preventDefault();

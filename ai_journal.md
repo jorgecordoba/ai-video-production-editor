@@ -3757,3 +3757,17 @@ First of the 22 bugs of the full interface review by Personal - UX Designer (#19
 - Now the score is only in `similarityScore`. `withoutSavedScores` (`src/utils/contextSuggestions.ts`) takes the text out of the shots of a project when it is loaded: the purposes of its references, the two prompts that continuity passes save and the text that "Reuse this prompt" copies. The rest of the text stays. Takes already made keep the record of what was really sent.
 - **Tests:** the review before an image in `mock.mjs` has no score, with an old saved reference too (it failed on the old code); a unit test for the cleaning.
 - **From the reviews (all fixed):** *Neon (MEDIUM):* "Reuse this prompt" of an old take brought the text back. *Security (Claude) (MEDIUM):* a long run of spaces in a project made the cleaning slow. *Security (Alt) (LOW):* an empty entry. *Neon (LOW):* the test did not look for the text that stays.
+
+## 2026-12-29: nineteen bugs of the interface review (#194-#206, #208-#213)
+
+The user gave one yes for all of them. #207 and #214 are decided by the design proposals B3 and B2.
+
+- **Windows and keys (#198):** `useDialogKeys` (`src/components/useDialogKeys.ts`) gives Settings and About the focus, the Tab trap and Escape; only the window in front (highest z-index) reacts. Settings asks before it closes when something that waits for Save was changed. Escape also closes Activity and the assistant. With a window open no key edits the page behind and no second window opens; page shortcuts still work, because leaving a page cancels a money review.
+- **Lost colours (#195):** the `--edit-*` colours had gone with an old style file; they are back for both themes, so switches and chosen options can be seen.
+- **Small screens (#197, #194, #206):** under 1100 px the panel of a Library item is a drawer with Close; the bar Media / Edit / Deliver keeps its height; the narrow sidebar shows lines and not cut headings.
+- **Review before filming (#200):** an image is marked "context memory" only when context memory added it, and the note counts those. No "0 of 0 sent".
+- **Project Hub (#201):** pictures of Concept count as references. **Open from disk (#202)** has one window, for the folder.
+- The rest are styles and texts: #196, #199, #203, #204, #205, #208-#213.
+- **Tests:** `tests/e2e/ui.mjs` (new, both themes), more pages in `theme.mjs`, unit tests for #200 and #201, and in `mock.mjs` no window opens behind a money review.
+- **From the reviews (all fixed):** *Neon (HIGH):* the question of Settings was asked for shortcuts, which save by themselves, and not for the provider choices, which don't. *Neon and Security (Alt) (MEDIUM):* keys reached the page behind a window, and Settings could take the focus from a money review. *Neon (MEDIUM):* the focus went back under somebody who was already typing; `perf.mjs` still picked a file; the note of context memory could count a start frame. *Security (Claude) (LOW):* a held key could press the button that got the focus back. *Security (Alt) (LOW):* a damaged project stopped the progress; "Start again" lost unsaved keys.
+- **From Personal - UX Designer (all applied):** the guide of the assistant still cut its last buttons, so memory and quick actions are folded; a rule for the header hid the size buttons of the Library and the switches of the Storyboard on a tablet; Burst Frame had a dark box with light fields in the light theme.

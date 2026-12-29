@@ -325,3 +325,16 @@ export const shotsStillReady = <S extends { shot: number; videoUrl?: string }>(
   const now = latest.find((entry) => entry.shot === shot.shot);
   return Boolean(now) && !isFilming(shot.shot) && (now!.videoUrl || '') === (shot.videoUrl || '');
 });
+
+/** The source of an image that is sent only because context memory picked it. */
+export const CONTEXT_MEMORY = 'context memory';
+
+/** What the review says about the images of context memory: only those that go with the take were added (#200). */
+export const contextMemoryNote = (suggested: Array<{ imageUrl?: string }>, sent: Array<{ source?: string }>): string[] => {
+  if (!suggested.length) return [];
+  const added = sent.filter((image) => image.source === CONTEXT_MEMORY).length;
+  const images = (count: number) => `${count} image${count === 1 ? '' : 's'}`;
+  return [added
+    ? `Context memory added ${images(added)} for this take (marked "${CONTEXT_MEMORY}").`
+    : `Context memory found ${images(suggested.length)}, but this take sends none of them.`];
+};

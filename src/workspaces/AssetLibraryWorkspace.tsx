@@ -30,6 +30,7 @@ import { LocalLibraryPanel } from '../components/LocalLibraryPanel';
 import { saveVideoFrameAsMedia, type FrameSource } from '../services/videoFrameStill';
 import { FRAME_LOADING_MESSAGE, frameErrorNotice, frameSaveBlocker, noticeText, projectChangedFrameNotice, savedFrameNotice } from '../utils/videoFrameStill';
 import { BoxIcon, ImageIcon, VideoIcon, MusicNoteIcon, TagIcon, SearchIcon, DownloadIcon, UploadIcon, XIcon, GridIcon, ListIcon, FolderIcon } from '../components/icons';
+import { isWindowOpen } from '../components/useDialogKeys';
 import MediaImage, { isExrMedia } from '../components/MediaImage';
 
 /**
@@ -483,6 +484,7 @@ const AssetLibraryWorkspace: React.FC<AssetLibraryWorkspaceProps> = ({
     const onKey = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
       if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return;
+      if (isWindowOpen()) return;
       // While quick look is open, Escape closes it first (focus may be on the player or its buttons).
       if (quickLook && event.key === 'Escape') { event.preventDefault(); setQuickLook(null); return; }
       // Ctrl/Cmd+Shift+E saves the quick-look frame, as in the Edit source monitor.
@@ -858,6 +860,7 @@ const AssetLibraryWorkspace: React.FC<AssetLibraryWorkspaceProps> = ({
         const shared = pickedAssets.filter((asset) => asset.media && asset.origin === 'current').map((asset) => asset.tags || []).reduce<string[] | null>((common, tags) => (common === null ? tags : common.filter((tag) => tags.some((other) => other.toLowerCase() === tag.toLowerCase()))), null) || [];
         return (
           <aside className="lib-inspector lib-inspector--many" data-testid="library-selection">
+            <button type="button" className="app-button app-tertiary text-xs lib-inspector__close" onClick={() => { setPicked(new Set()); setSelectedId(null); }}>Close</button>
             <div className="lib-inspector__body">
               <div className="lib-inspector__name">{pickedAssets.length} selected</div>
               {ids.size < pickedAssets.length && <p className="lib-note">{pickedAssets.length - ids.size} of them {pickedAssets.length - ids.size === 1 ? 'is' : 'are'} in use by shots, references or another project and {pickedAssets.length - ids.size === 1 ? 'keeps' : 'keep'} no tags or folder.</p>}
@@ -871,6 +874,7 @@ const AssetLibraryWorkspace: React.FC<AssetLibraryWorkspaceProps> = ({
 
       {selected && pickedAssets.length <= 1 && collection !== 'stock' && collection !== 'packs' && (
         <aside className="lib-inspector">
+          <button type="button" className="app-button app-tertiary text-xs lib-inspector__close" onClick={() => { setPicked(new Set()); setSelectedId(null); }}>Close</button>
           <div className="lib-inspector__preview">{renderPreview(selected)}</div>
           <div className="lib-inspector__body">
             <div className="lib-inspector__name">{selected.name}</div>

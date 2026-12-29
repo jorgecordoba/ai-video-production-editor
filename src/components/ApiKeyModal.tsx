@@ -1,6 +1,7 @@
 
 import { STARTUP_PAGES } from '../config/workspaceNav';
 import React, { useState, useEffect, useRef } from 'react';
+import { useDialogKeys } from './useDialogKeys';
 import OutputFoldersSettings from './OutputFoldersSettings';
 import DesktopSettingsImport from './DesktopSettingsImport';
 import ProviderModeSettings from './ProviderModeSettings';
@@ -263,29 +264,32 @@ const ApiKeyModal: React.FC<ApiKeyModalProps> = ({
         }
     };
 
+    const keyFields = [
+        ['gemini_api_key', googleKey, setGoogleSaved],
+        ['replicate_api_key', replicateKey, setReplicateSaved],
+        ['xai_api_key', xaiKey, setXaiSaved],
+        ['elevenlabs_api_key', elevenLabsKey, setElevenLabsSaved],
+        ['fal_api_key', falKey, setFalSaved],
+        ['ltx_api_key', ltxKey, setLtxSaved],
+        ['runway_api_key', runwayKey, setRunwaySaved],
+        ['brave_search_api_key', braveSearchKey, setBraveSearchSaved],
+        [HIGGSFIELD_API_KEY_STORAGE_KEY, higgsfieldKey, setHiggsfieldSaved],
+        [BYTEPLUS_API_KEY_STORAGE_KEY, byteplusKey, setByteplusSaved],
+        [MACHGEN_API_KEY_STORAGE_KEY, machgenKey, setMachgenSaved],
+        [SANDAI_API_KEY_STORAGE_KEY, sandaiKey, setSandaiSaved],
+        [WAVESPEED_API_KEY_STORAGE_KEY, wavespeedKey, setWavespeedSaved],
+        [UNSPLASH_ACCESS_KEY_STORAGE_KEY, unsplashKey, setUnsplashSaved],
+    ] as const;
+    const isChanged = (storageKey: string, value: string) => value.trim() !== (shown.current[storageKey] ?? '');
+
     const handleSaveKey = async () => {
         setError('');
         setCloudError('');
 
         try {
             // Only what was changed here: another tab may have saved a key since. An emptied field removes its key.
-            for (const [storageKey, value, setSaved] of [
-                ['gemini_api_key', googleKey, setGoogleSaved],
-                ['replicate_api_key', replicateKey, setReplicateSaved],
-                ['xai_api_key', xaiKey, setXaiSaved],
-                ['elevenlabs_api_key', elevenLabsKey, setElevenLabsSaved],
-                ['fal_api_key', falKey, setFalSaved],
-                ['ltx_api_key', ltxKey, setLtxSaved],
-                ['runway_api_key', runwayKey, setRunwaySaved],
-                ['brave_search_api_key', braveSearchKey, setBraveSearchSaved],
-                [HIGGSFIELD_API_KEY_STORAGE_KEY, higgsfieldKey, setHiggsfieldSaved],
-                [BYTEPLUS_API_KEY_STORAGE_KEY, byteplusKey, setByteplusSaved],
-                [MACHGEN_API_KEY_STORAGE_KEY, machgenKey, setMachgenSaved],
-                [SANDAI_API_KEY_STORAGE_KEY, sandaiKey, setSandaiSaved],
-                [WAVESPEED_API_KEY_STORAGE_KEY, wavespeedKey, setWavespeedSaved],
-                [UNSPLASH_ACCESS_KEY_STORAGE_KEY, unsplashKey, setUnsplashSaved],
-            ] as const) {
-                if (value.trim() === (shown.current[storageKey] ?? '')) continue;
+            for (const [storageKey, value, setSaved] of keyFields) {
+                if (!isChanged(storageKey, value)) continue;
                 try { await saveKey(storageKey, value); } catch (reason) { throw new Error(`${storageKey.replace(/_(api|access)_key$/, '').replace('_', ' ')}: ${reason instanceof Error ? reason.message : String(reason)}`); }
                 shown.current[storageKey] = value.trim();
                 setSaved(Boolean(value.trim()));
@@ -321,6 +325,13 @@ const ApiKeyModal: React.FC<ApiKeyModalProps> = ({
     const [retiredKeys, setRetiredKeys] = useState<string[]>(() => savedRetiredKeys());
     type SettingsSection = 'providers' | 'models' | 'agents' | 'connect' | 'cloud' | 'shortcuts' | 'startup' | 'autosave';
     const [section, setSection] = useState<SettingsSection>('providers');
+    // What waits for Save must not be lost by a stray Escape (#198). The other sections save by themselves.
+    const hasUnsaved = () => keyFields.some(([storageKey, value]) => isChanged(storageKey, value))
+        || dropboxClientId.trim() !== getCloudClientId('dropbox') || googleDriveClientId.trim() !== getCloudClientId('google-drive')
+        || googleProvider !== getGoogleModelProvider() || videoProvider !== getVideoProviderPreference() || byteDanceProvider !== getByteDanceProviderPreference();
+    const canLeave = () => !hasUnsaved() || window.confirm('Close Settings without saving your changes?');
+    const close = onClose && (() => { if (canLeave()) onClose(); });
+    const box = useDialogKeys<HTMLDivElement>(close);
     const [showAllProviders, setShowAllProviders] = useState(false);
     const [localAgents, setLocalAgents] = useState<LocalAgentInfo[]>([]);
     const refreshLocalAgents = () => { if (isLocalAgentsAvailable()) listLocalAgents().then(setLocalAgents); };
@@ -460,7 +471,7 @@ const ApiKeyModal: React.FC<ApiKeyModalProps> = ({
     ];
 
     return (
-        <div className="fixed inset-0 bg-black/60 backdrop-blur-md flex items-center justify-center z-50 p-4" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+        <div ref={box} className="fixed inset-0 bg-black/60 backdrop-blur-md flex items-center justify-center z-50 p-4" role="dialog" aria-modal="true" aria-labelledby="settings-title">
             <div className="settings">
                 <aside className="settings__nav">
                     <div className="settings__brand">
@@ -475,7 +486,7 @@ const ApiKeyModal: React.FC<ApiKeyModalProps> = ({
                             </button>
                         ))}
                     </nav>
-                    {onClose && <button type="button" className="edit-text-btn settings__close" onClick={onClose}>Close</button>}
+                    {onClose && <button type="button" className="edit-text-btn settings__close" onClick={close}>Close</button>}
                 </aside>
 
                 <div className="settings__main">
@@ -622,7 +633,7 @@ const ApiKeyModal: React.FC<ApiKeyModalProps> = ({
                                 <div className="pk-card pk-card--quiet">
                                     <div className="pk-card__head">
                                         <span><span className="pk-card__title" style={{ display: 'block' }}>Welcome walkthrough</span><span className="pk-hint">Replay the first-run tour any time.</span></span>
-                                        <button type="button" className="edit-text-btn edit-text-btn--outline" onClick={() => onRestartOnboarding?.()}>Start again</button>
+                                        <button type="button" className="edit-text-btn edit-text-btn--outline" onClick={() => { if (canLeave()) onRestartOnboarding?.(); }}>Start again</button>
                                     </div>
                                 </div>
                                 <DesktopSettingsImport />

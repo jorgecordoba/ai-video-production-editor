@@ -159,7 +159,7 @@ export const FilmingReviewPanel: React.FC<{
       )}
 
       <div className="space-y-1">
-        <div className={LABEL}>Reference images ({sentRefs} of {refs.length} sent)</div>
+        <div className={LABEL}>Reference images{refs.length > 0 && ` (${sentRefs} of ${refs.length} sent)`}</div>
         {refs.length === 0 ? <div className="text-[11px] text-gray-500">None for this model{request.subject ? '' : ' and shot'}.</div> : (
           <div className="flex flex-wrap gap-2">
             {refs.map((image) => {

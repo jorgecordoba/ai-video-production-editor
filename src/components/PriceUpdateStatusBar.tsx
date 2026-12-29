@@ -15,7 +15,7 @@ export const PriceUpdateStatusBar: React.FC = () => {
   return createPortal(
     <div role="status" data-automation-id="prices.status" data-state={status.state}
       style={{ zIndex: 2147483001 }} // above the start animation (SplashOverlay), which covers the first seconds
-      className="pointer-events-none fixed bottom-3 left-3 rounded-lg border border-white/10 bg-gray-900/95 px-3 py-2 text-xs text-gray-200 shadow-lg">
+      className="pointer-events-none fixed left-1/2 top-3 w-max max-w-[90vw] -translate-x-1/2 rounded-lg border border-[var(--app-border)] bg-[var(--app-panel)] px-3 py-2 text-xs text-[var(--app-text)] shadow-lg">
       {status.message}
     </div>,
     document.body,

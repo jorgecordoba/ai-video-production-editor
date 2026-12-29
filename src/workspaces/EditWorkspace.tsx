@@ -6,6 +6,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { MediaItem, TimelineClip, TimelineTrack, WaveformCache } from '../types';
 import { AddIcon, DownloadIcon, ExportIcon, FitViewIcon, MagnetIcon, MarkInIcon, PauseIcon, PlayIcon, ScissorsIcon, SkipBackIcon, SkipForwardIcon, StepBackIcon, StepForwardIcon, TrashIcon, UploadIcon, ZoomInIcon, ZoomOutIcon, CameraIcon } from '../components/icons';
 import MediaImage from '../components/MediaImage';
+import { isWindowOpen } from '../components/useDialogKeys';
 import PreviewPlayer from '../components/PreviewPlayer';
 import TimecodeField from '../components/TimecodeField';
 import Timeline, { MEDIA_DRAG_TYPE } from '../components/Timeline';
@@ -178,7 +179,7 @@ const EditWorkspace: React.FC<EditWorkspaceProps> = (props) => {
 
   const keys = useRef<(event: KeyboardEvent) => void>(() => undefined);
   keys.current = (event) => {
-    if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || isTyping(event.target)) return;
+    if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || isTyping(event.target) || isWindowOpen()) return;
     const key = event.key.toLowerCase();
     const run = key === 'm' ? (event.shiftKey ? () => goToMarker(nextMarker(markers, playhead)) : mark)
       : key === 'n' ? props.onToggleSnapping

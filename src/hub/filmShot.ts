@@ -38,7 +38,7 @@ import { audioReferencePayloads, filmingModelTakesAudio, formatClipLength, isPub
 import { pickVideoModel } from '../utils/modelAutoSelect';
 import { pickVideoAspect, pickVideoDuration, videoModelSpec } from '../services/videoModels';
 import { runwayInputImageCount } from '../services/runwayVideoRequest';
-import { filmingTakeRecord, withoutExcluded, withTakeRecords } from '../utils/filmingReview';
+import { CONTEXT_MEMORY, contextMemoryNote, filmingTakeRecord, withoutExcluded, withTakeRecords } from '../utils/filmingReview';
 import { generateVideo } from '../services/videoGenerationDispatch';
 import { paidTaskEnder } from '../services/paidSubmit';
 import { parseKlingMultiPrompt } from '../utils/klingText';
@@ -279,6 +279,9 @@ export const handleGenerateShotVideo = async (shotNumber: number, opts: { confir
             .filter((ref) => ref.imageUrl)
             .map((ref) => ({ id: `gemini-${ref.id}`, url: ref.imageUrl!, label: ref.name || 'Continuity reference', role: 'other', purpose: ref.purpose || 'continuity', source: 'context' }));
         let labelledImages = asStarted(() => selectShotFilmingImages(shot, filming, geminiReferences));
+        // What the shot sends anyway was not added by context memory (#200).
+        const ownUrls = new Set([...shotExtraReferences.map((ref) => ref.imageUrl), ...klingBindings.map((item) => item.url), ...asStarted(() => selectShotFilmingImages(shot, filming, [])).map((image) => image.url)]);
+        const sourceOf = (url: string) => (!ownUrls.has(url) && geminiReferences.some((ref) => ref.url === url) ? { source: CONTEXT_MEMORY } : {});
         // Omni references (#71): the Library's rule for the open project, checked before anything is read (no
         // plain http or network address from a shared project file).
         const unsafeReference = videoModel === GEMINI_OMNI_FLASH_MODEL
@@ -365,11 +368,11 @@ export const handleGenerateShotVideo = async (shotNumber: number, opts: { confir
                     : asStarted(() => shotSendsEndFrame(shot, { ...filming, videoModel: model })) && (!videoModelSpec(model)?.request || Boolean(referencePayload)));
             return [
                 ...(sendsStart ? [{ url: referenceImageUrl!, label: 'start frame', purpose: 'composition, pose and the opening moment', kind: 'start' as const }] : []),
-                ...labelledImages.map((image) => ({ url: image.url, label: image.label, purpose: image.purpose, kind: image.isStartFrame ? 'start' as const : 'reference' as const })),
+                ...labelledImages.map((image) => ({ url: image.url, label: image.label, purpose: image.purpose, kind: image.isStartFrame ? 'start' as const : 'reference' as const, ...(image.isStartFrame ? {} : sourceOf(image.url)) })),
                 // Kling element bindings travel apart from the labelled images (fal Kling branches only).
                 ...(takesKlingElements && flags.isKlingFalVideoModel
                     ? klingBound.filter((item) => !labelledImages.some((image) => image.url === item.url))
-                        .map((item) => ({ url: item.url, label: item.name, purpose: 'Kling element, named in the text', kind: 'reference' as const }))
+                        .map((item) => ({ url: item.url, label: item.name, purpose: 'Kling element, named in the text', kind: 'reference' as const, ...sourceOf(item.url) }))
                     : []),
                 ...(sendsEnd ? [{ url: shot.endFrameUrl!, label: 'end frame', purpose: 'the final frame', kind: 'end' as const }] : []),
             ];
@@ -448,7 +451,7 @@ export const handleGenerateShotVideo = async (shotNumber: number, opts: { confir
                 costTitle: asStarted(() => filmingPriceTitle(activeForReview, filming, Boolean(burstPrompt))),
                 costFor: (excludedUrls) => asStarted(() => filmingCostLabel(activeForReview, filming, secondsFor(activeForReview), runwayImageCount(reviewImages.filter((image) => image.kind !== 'reference' || !excludedUrls.includes(image.url))), Boolean(burstPrompt))),
                 notes: [
-                    ...(filmingContextImageSuggestions.length ? [`Context memory added ${filmingContextImageSuggestions.length} image${filmingContextImageSuggestions.length === 1 ? '' : 's'} for this take (marked "context memory").`] : []),
+                    ...contextMemoryNote(filmingContextImageSuggestions, reviewImages),
                     ...(filmingContinuityAnchors.length ? [`Continuity anchors added to the text: ${filmingContinuityAnchors.join(', ')}.`] : []),
                     ...(isKlingFalVideoModel && klingMultiPrompt?.length ? ['Kling films the multi-shot segments of the Advanced settings instead of this text: editing it changes nothing. In them, the images are @Element1, @Element2 … in the order shown.'] : []),
                     ...(activeForReview === GEMINI_OMNI_FLASH_MODEL && hasReferences && referencePayload ? [`${GEMINI_OMNI_MIX_NOTE} Untick the references to send only the frames.`] : []),

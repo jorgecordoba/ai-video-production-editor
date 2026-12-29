@@ -9,7 +9,6 @@ import {
     loadProjectFromFolder,
     openProjectFolder,
     probeProjectFolder,
-    selectProjectFile,
     selectProjectFolder,
     statProjectFile,
 } from '../../services/projectService';
@@ -151,10 +150,8 @@ export const endProjectLoad = () => {
 export const handleLoadProject = async (folderOverride?: string, leavingConfirmed = false, opts: { onError?: (message: string) => void; request?: number; replaced?: boolean } = {}): Promise<boolean> => {
     if (!leavingConfirmed && !confirmLeavingRunningWork()) return false;
     try {
-        let selectedPath = folderOverride || await selectProjectFile();
-        if (!selectedPath) {
-            selectedPath = await selectProjectFolder();
-        }
+        // One window: it marks the folders that are projects, and Cancel is a no (#202).
+        const selectedPath = folderOverride || await selectProjectFolder();
         if (!selectedPath) return false;
         const folderPath = selectedPath.toLowerCase().endsWith('.json')
             ? selectedPath.replace(/[/\\][^/\\]+$/, '')

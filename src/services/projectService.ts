@@ -699,12 +699,6 @@ export const selectProjectFolder = async () => {
   return api.selectFolder();
 };
 
-export const selectProjectFile = async () => {
-  const api = ensureProjectApi();
-  if (!api.selectFile) return null;
-  return api.selectFile();
-};
-
 /**
  * The server was started again, and knows nothing of this page (#152): it asks what it asks when the project is opened, and
  * is told whether the file is still the one this page has (`mtimeMs`). When it is not, a save is refused as one that is late.

@@ -55,10 +55,10 @@ const BurstFrameShotModal: React.FC<Props> = ({ shots, shotNumber, references, v
 
   return (
     <div className="studio-workspace fixed inset-0 z-[90] flex items-center justify-center bg-black/60 p-4" role="dialog" aria-modal="true" aria-label="Burst Frame" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }} data-automation-id="storyboard.burst-frame.modal">
-      <div className="max-h-[92vh] w-full max-w-3xl overflow-y-auto rounded-2xl border border-white/10 bg-[#14161a] p-5 shadow-2xl">
+      <div className="max-h-[92vh] w-full max-w-3xl overflow-y-auto rounded-2xl border border-[var(--app-border)] bg-[var(--app-panel)] text-[var(--app-text)] p-5 shadow-2xl">
         <div className="mb-4 flex items-start justify-between gap-3">
           <div>
-            <h3 className="text-lg font-semibold" style={{ color: "#f4f5f7" }}>Burst Frame</h3>
+            <h3 className="text-lg font-semibold">Burst Frame</h3>
             <p className="text-xs text-gray-400">Turns a shot's storyboard frame, or only its concept references (location, characters, props), into a 5 s video with 20 static shots and hard cuts. Filming uses the prompt word for word, without sound.</p>
           </div>
           <button type="button" className="app-button app-tertiary text-xs" onClick={onClose} data-automation-id="storyboard.burst-frame.close">Close</button>

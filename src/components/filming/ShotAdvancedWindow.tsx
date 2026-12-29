@@ -193,6 +193,19 @@ export const ShotAdvancedWindow: React.FC<Props> = (props) => {
   const [pickingFor, setPickingFor] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const drag = useRef<{ dx: number; dy: number } | null>(null);
+  const box = useRef<HTMLDivElement>(null);
+
+  // A narrower browser window must not leave this one outside of the page.
+  useEffect(() => {
+    const keepInside = () => setPosition((at) => {
+      const x = Math.max(8, Math.min(at.x, window.innerWidth - (box.current?.offsetWidth ?? 0) - 8));
+      const y = Math.max(8, Math.min(at.y, window.innerHeight - (box.current?.offsetHeight ?? 0) - 8));
+      return x === at.x && y === at.y ? at : { x, y };
+    });
+    keepInside();
+    window.addEventListener('resize', keepInside);
+    return () => window.removeEventListener('resize', keepInside);
+  }, []);
 
   useEffect(() => {
     const move = (event: PointerEvent) => {
@@ -253,6 +266,7 @@ export const ShotAdvancedWindow: React.FC<Props> = (props) => {
   // Rendered on <body>: inside the shot card it sat under the sticky Principal Photography bar.
   return createPortal(
     <div
+      ref={box}
       role="dialog"
       aria-label={`Advanced filming settings for shot ${props.shotLabel}`}
       data-testid="shot-advanced-window"

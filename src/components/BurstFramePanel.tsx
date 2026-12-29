@@ -239,7 +239,7 @@ const BurstFramePanel: React.FC<Props> = ({ startImage, prompt, aspectOptions, m
             <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-gray-400">
               <span>Add:</span>
               {availableReferences.filter((ref) => !references.some((entry) => entry.id === ref.id)).map((ref) => (
-                <button key={ref.id} type="button" className="rounded-full border border-white/15 px-2 py-0.5 hover:border-indigo-400" onClick={() => onReferencesChange([...references, ref].slice(0, MAX_REFERENCES))} data-automation-id={`burst-frame.reference-add.${ref.id}`}>
+                <button key={ref.id} type="button" className="rounded-full border border-[var(--app-border)] px-2 py-0.5 hover:border-indigo-400" onClick={() => onReferencesChange([...references, ref].slice(0, MAX_REFERENCES))} data-automation-id={`burst-frame.reference-add.${ref.id}`}>
                   + {ref.name}
                 </button>
               ))}

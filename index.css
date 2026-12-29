@@ -1232,7 +1232,7 @@ body[data-theme="light"] .status-card {
 
   .app-toolbar__crumb-hint,
   .toolbar-project__status-text,
-  .toolbar-segmented {
+  .app-toolbar .toolbar-segmented {
     display: none;
   }
 
@@ -1250,6 +1250,10 @@ body[data-theme="light"] .status-card {
     justify-content: center;
     padding-inline: 0;
   }
+
+  /* As in the collapsed one: a line in the place of each heading. */
+  .app-sidebar .app-sidebar__label { justify-content: center; padding: 0; }
+  .app-sidebar .app-sidebar__label span { display: block; width: 1.4rem; height: 1px; overflow: hidden; background: var(--shell-hairline); color: transparent; }
 }
 
 .app-icon-button {
@@ -3134,6 +3138,7 @@ body[data-theme="light"] .fx-tile__thumb {
 }
 
 body[data-theme="light"] .project-hub input[type="text"],
+body[data-theme="light"] .project-hub input:not([type]),
 body[data-theme="light"] .project-hub input[type="number"],
 body[data-theme="light"] .project-hub input[type="email"],
 body[data-theme="light"] .project-hub input[type="password"],
@@ -3141,6 +3146,7 @@ body[data-theme="light"] .project-hub input[type="url"],
 body[data-theme="light"] .project-hub textarea,
 body[data-theme="light"] .project-hub select,
 body[data-theme="light"] .studio-workspace input[type="text"],
+body[data-theme="light"] .studio-workspace input:not([type]),
 body[data-theme="light"] .studio-workspace input[type="number"],
 body[data-theme="light"] .studio-workspace input[type="email"],
 body[data-theme="light"] .studio-workspace input[type="password"],
@@ -3819,7 +3825,7 @@ body[data-theme="studio"] .studio-workspace textarea {
 
 /* Post page bar (Resolve-style) ------------------------------------------- */
 
-.post-pagebar { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; min-height: 2.6rem; padding: 0.25rem 0.75rem; border-top: 1px solid var(--shell-hairline); background: rgb(var(--app-panel-rgb) / 0.85); backdrop-filter: blur(16px); }
+.post-pagebar { display: grid; flex: none; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; min-height: 2.6rem; padding: 0.25rem 0.75rem; border-top: 1px solid var(--shell-hairline); background: rgb(var(--app-panel-rgb) / 0.85); backdrop-filter: blur(16px); }
 .post-pagebar__summary { color: var(--app-muted); font-size: 0.72rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .post-pagebar__pages { display: inline-flex; align-items: center; gap: 0.15rem; padding: 0.15rem; border-radius: 0.6rem; background: rgb(var(--app-muted-rgb) / 0.08); }
 .post-pagebar__page { display: inline-flex; flex-direction: column; align-items: center; gap: 0.1rem; min-width: 4.4rem; padding: 0.25rem 0.6rem; border: 0; border-radius: 0.45rem; background: transparent; color: var(--app-muted); font-size: 0.7rem; font-weight: 600; cursor: pointer; transition: background 100ms ease, color 100ms ease; }
@@ -3971,7 +3977,7 @@ body[data-theme="light"] .studio-workspace select, body[data-theme="light"] .pro
 .lib-card { display: grid; gap: 0.35rem; border-radius: 0.6rem; cursor: default; }
 .lib-card__frame { position: relative; display: block; width: 100%; aspect-ratio: 4 / 3; overflow: hidden; border: 0; padding: 0; border-radius: 0.6rem; background: rgb(var(--app-bg-rgb) / 0.6); box-shadow: 0 0 0 1px var(--shell-hairline); transition: box-shadow 120ms ease, transform 120ms ease; }
 .lib-card:hover .lib-card__frame { box-shadow: 0 0 0 1px rgb(var(--app-muted-rgb) / 0.3), 0 10px 24px rgb(0 0 0 / 0.25); }
-.lib-card--selected .lib-card__frame { box-shadow: 0 0 0 2px var(--app-accent), 0 10px 24px rgb(0 0 0 / 0.25); }
+.lib-card--selected .lib-card__frame, .lib-card--selected:hover .lib-card__frame { box-shadow: 0 0 0 2px var(--app-accent), 0 10px 24px rgb(0 0 0 / 0.25); }
 .lib-card__media { display: block; width: 100%; height: 100%; object-fit: cover; }
 .lib-card__placeholder { display: grid; place-items: center; align-content: center; gap: 0.25rem; height: 100%; color: var(--app-muted); font-size: 0.7rem; }
 .lib-card__badge { position: absolute; left: 0.45rem; top: 0.45rem; display: inline-flex; align-items: center; gap: 0.25rem; padding: 0.12rem 0.45rem; border-radius: 999px; background: rgb(0 0 0 / 0.55); color: #fff; font-size: 0.66rem; font-weight: 600; text-transform: capitalize; backdrop-filter: blur(6px); }
@@ -4029,7 +4035,15 @@ body[data-theme="light"] .studio-workspace select, body[data-theme="light"] .pro
 .lib-quicklook__body { display: grid; place-items: center; min-height: 0; background: #000; }
 .lib-quicklook__body img, .lib-quicklook__body video { max-width: 100%; max-height: 80vh; object-fit: contain; }
 @media (max-width: 1360px) { .lib-inspector { width: 18rem; padding: 1rem 1rem 5.5rem; } }
-@media (max-width: 1100px) { .lib-workspace { grid-template-columns: 13rem minmax(0, 1fr); } .lib-inspector { display: none; } }
+.lib-inspector__close { display: none; }
+/* No room for a third column: the panel opens over the grid, and has its own way out. */
+@media (max-width: 1100px) {
+  .lib-workspace { position: relative; grid-template-columns: 13rem minmax(0, 1fr); }
+  .lib-inspector { position: absolute; z-index: 20; top: 0; right: 0; bottom: 0; width: min(19rem, 100%); background: var(--app-panel); box-shadow: -12px 0 32px rgb(0 0 0 / 0.28); }
+  .lib-inspector__close { display: inline-flex; justify-self: end; }
+  .lib-toolbar, .lib-toolbar__controls { flex-wrap: wrap; }
+  .mood-topbar__meta { display: none; }
+}
 
 /* Script page (Project hub) ---------------------------------------------- */
 .script-page { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 0.75rem; min-height: calc(100vh - 12rem); }
@@ -4961,6 +4975,9 @@ body[data-theme="light"] .wb-marker { background: rgb(255 255 255 / 0.94); color
 
 /* ─── Panel kit: shared building blocks for the Edit-page browsers (Lookbook, Titles, Music, Auto Cut, Agent) ─── */
 .pk-stack { display: flex; flex-direction: column; gap: 0.6rem; }
+/* Colours of the small controls (.pk-*, .insp__*), wherever they are drawn. */
+body { --edit-hairline: rgb(var(--app-muted-rgb) / 0.14); --edit-hairline-strong: rgb(var(--app-muted-rgb) / 0.24); --edit-surface: rgb(var(--app-panel-rgb) / 0.72); --edit-surface-soft: rgb(var(--app-card-rgb) / 0.55); --edit-control-bg: rgb(var(--app-muted-rgb) / 0.08); --edit-control-hover: rgb(var(--app-muted-rgb) / 0.16); --edit-accent-soft: rgb(var(--app-accent-rgb) / 0.14); --edit-radius: 0.55rem; --edit-shadow: inset 0 1px 0 rgb(255 255 255 / 0.035), 0 14px 34px rgb(0 0 0 / 0.12); }
+body[data-theme="light"] { --edit-hairline: rgb(15 23 42 / 0.1); --edit-hairline-strong: rgb(15 23 42 / 0.18); --edit-surface: rgb(255 255 255 / 0.86); --edit-surface-soft: rgb(255 255 255 / 0.6); --edit-control-bg: rgb(15 23 42 / 0.05); --edit-control-hover: rgb(15 23 42 / 0.09); --edit-shadow: inset 0 1px 0 rgb(255 255 255 / 0.8), 0 10px 26px rgb(15 23 42 / 0.08); }
 .pk-card { display: flex; flex-direction: column; gap: 0.5rem; padding: 0.65rem 0.7rem; border: 1px solid var(--edit-hairline); border-radius: var(--radius-md); background: var(--edit-surface-soft); }
 .pk-card--quiet { background: transparent; border-style: dashed; border-color: var(--edit-hairline-strong); }
 .pk-card--accent { border-color: rgb(var(--app-accent-rgb) / 0.35); background: var(--edit-accent-soft); }
@@ -5014,12 +5031,13 @@ body[data-theme="light"] .wb-marker { background: rgb(255 255 255 / 0.94); color
 .pk-seg { display: grid; gap: 2px; padding: 2px; border-radius: 0.55rem; background: var(--edit-control-bg); border: 1px solid var(--edit-hairline); }
 .pk-seg > button { height: 1.55rem; padding: 0 0.4rem; border: 0; border-radius: 0.42rem; background: transparent; color: var(--app-muted); font-size: var(--fs-2xs); font-weight: 600; white-space: nowrap; cursor: pointer; overflow: hidden; text-overflow: ellipsis; }
 .pk-seg > button:hover:not(:disabled) { color: var(--app-text); }
-.pk-seg > button[aria-pressed="true"], .pk-seg > button[aria-selected="true"] { background: var(--app-panel); color: var(--app-text); box-shadow: 0 1px 2px rgb(0 0 0 / 0.2); }
+.pk-seg > button[aria-pressed="true"], .pk-seg > button[aria-selected="true"] { background: rgb(var(--app-muted-rgb) / 0.28); color: var(--app-text); box-shadow: 0 1px 2px rgb(0 0 0 / 0.2); }
+body[data-theme="light"] .pk-seg > :is(button[aria-pressed="true"], button[aria-selected="true"]) { background: #fff; box-shadow: 0 1px 2px rgb(15 23 42 / 0.25), 0 0 0 1px var(--app-border); }
 .pk-seg > button:disabled { opacity: 0.4; cursor: default; }
 .pk-card__open { color: var(--app-muted); font-size: 1.1rem; line-height: 1; transition: transform 120ms ease; }
 details[open] > summary .pk-card__open { transform: rotate(90deg); }
 .pk-switch { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; font-size: var(--fs-xs); color: var(--app-text); cursor: pointer; }
-.pk-switch input { appearance: none; -webkit-appearance: none; width: 2rem; height: 1.15rem; border-radius: 999px; background: var(--edit-control-hover); position: relative; cursor: pointer; transition: background 120ms ease; flex: none; }
+.pk-switch input { appearance: none; -webkit-appearance: none; width: 2rem; height: 1.15rem; border-radius: 999px; background: rgb(var(--app-muted-rgb) / 0.45); position: relative; cursor: pointer; transition: background 120ms ease; flex: none; }
 .pk-switch input::after { content: ""; position: absolute; top: 2px; left: 2px; width: calc(1.15rem - 4px); height: calc(1.15rem - 4px); border-radius: 999px; background: #fff; box-shadow: 0 1px 2px rgb(0 0 0 / 0.3); transition: transform 120ms ease; }
 .pk-switch input:checked { background: var(--app-accent); }
 .pk-switch input:checked::after { transform: translateX(0.85rem); }
@@ -5351,6 +5369,8 @@ body[data-theme="light"] .settings select { color-scheme: light; }
 .app-input, .app-textarea, .app-select, .app-input-file { border-radius: var(--radius-md); border: 1px solid transparent; background: rgb(var(--app-muted-rgb) / 0.08); box-shadow: none; padding: 0.55rem 0.7rem; font-size: var(--fs-sm); line-height: var(--lh-body); }
 .app-input:hover, .app-textarea:hover, .app-select:hover { background: rgb(var(--app-muted-rgb) / 0.12); }
 .app-input:focus, .app-textarea:focus, .app-select:focus { outline: none; background: var(--app-panel); border-color: var(--app-accent); box-shadow: 0 0 0 3px var(--app-glow); }
+body[data-theme="light"] :is(.app-input, .app-textarea, .app-select):not(:focus) { border-color: var(--app-border); }
+.app-input--compact, .app-select--compact { padding: 0.35rem 0.55rem; font-size: var(--fs-xs); }
 .app-input-file { border-style: dashed; border-color: rgb(var(--app-muted-rgb) / 0.3); cursor: pointer; }
 .app-input-file:hover { border-color: var(--app-accent); }
 
@@ -5364,7 +5384,7 @@ body[data-theme="light"] .settings select { color-scheme: light; }
 .workspace-stat { border-radius: var(--radius-md); box-shadow: none; }
 
 /* Keyboard users always see where they are. */
-button:focus-visible, [role="button"]:focus-visible, a:focus-visible, summary:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--app-accent); outline-offset: 2px; border-radius: inherit; }
+button:focus-visible, [role="button"]:focus-visible, a:focus-visible, summary:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--app-accent); outline-offset: 2px; }
 button:focus:not(:focus-visible) { outline: none; }
 
 /* Sidebar: labels read as quiet section marks, items get a real hit area. */
@@ -5527,3 +5547,7 @@ body[data-theme="light"] :is(.generation-readiness__pill--needed, .guides-disclo
 /* What is off is fainter, but seen. */
 body[data-theme="light"] :is(.studio-workspace, .project-hub, .app-modal, .app-menu) :is(.disabled\:bg-gray-500, .disabled\:bg-gray-600, .disabled\:bg-gray-700, .disabled\:bg-gray-800, .disabled\:bg-gray-800\/80, .disabled\:bg-gray-900):disabled { background-color: #e5e0d8; color: #6b7280; }
 body[data-theme="light"] :is(.toolbar-button, .edit-icon-btn, .edit-text-btn, .edit-seg__item, .mood-tool, .wb-style, .app-button):disabled { opacity: 0.55; }
+
+/* The names of the Relight presets are over the dark lower part of their pictures, in every theme. */
+.relight-tile__name { display: block; color: #f3f4f6; font-size: 11px; font-weight: 500; text-align: left; text-shadow: 0 1px 2px rgb(0 0 0 / 0.8); }
+.relight-tile__name--on { color: #fcd34d; }

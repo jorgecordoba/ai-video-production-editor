@@ -3,6 +3,7 @@ import type { ShortcutAction } from '../types';
 import { Type } from '@google/genai';
 import { useEffect } from 'react';
 import { editPoints, endOfTimeline } from '../utils/basicTimeline';
+import { isWindowOpen } from '../components/useDialogKeys';
 import { postPageForKey } from '../components/PostPageBar';
 import { DEFAULT_TIMELINE_FPS } from '../utils/timecode';
 import { matchesShortcut, SHORTCUT_DEFINITIONS } from '../utils/shortcuts';
@@ -10,6 +11,7 @@ import {
     app,
     setActiveTrackId,
     setActiveWorkspace,
+    setActivityDrawerOpen,
     setIsAssistantVisible,
     setIsPlaying,
     setPlayheadPosition,
@@ -78,7 +80,7 @@ export const directorToolExecutor = {
 };
 
 export const Shortcuts = observer(function Shortcuts() {
-    const { activeWorkspace, activeTrackId, playheadPosition, selectedClipId, shortcuts, isAssistantVisible } = app.get();
+    const { activeWorkspace, activeTrackId, playheadPosition, selectedClipId, shortcuts, isAssistantVisible, activityDrawerOpen } = app.get();
     const canRedo = getCanRedo();
     const canUndo = getCanUndo();
     const isDesktopProjectApi = getIsDesktopProjectApi();
@@ -88,7 +90,7 @@ export const Shortcuts = observer(function Shortcuts() {
     const canOpenDesignSystem = getCanOpenDesignSystem();
     useEffect(() => {
         const handleUndoRedoKeyDown = (event: KeyboardEvent) => {
-            if (event.defaultPrevented || event.altKey) return;
+            if (event.defaultPrevented || event.altKey || isWindowOpen()) return;
             if (isTypingTarget(event.target)) return;
             if (!event.metaKey && !event.ctrlKey) return;
 
@@ -130,7 +132,7 @@ export const Shortcuts = observer(function Shortcuts() {
         if (activeWorkspace !== 'EDIT') return;
 
         const handleKeyDown = (event: KeyboardEvent) => {
-            if (event.defaultPrevented || event.metaKey || event.ctrlKey) return;
+            if (event.defaultPrevented || event.metaKey || event.ctrlKey || isWindowOpen()) return;
             if (isTypingTarget(event.target)) return;
             const key = event.key.toLowerCase();
             const totalDuration = endOfTimeline(timelineClips);
@@ -275,7 +277,8 @@ export const Shortcuts = observer(function Shortcuts() {
                 const combo = shortcuts[definition.id];
                 return combo && matchesShortcut(event, combo);
             });
-            if (!match) return;
+            // To another page is a way out of a window; a second window would open behind it.
+            if (!match || (isWindowOpen() && !match.id.startsWith('workspace_'))) return;
 
             event.preventDefault();
             const action = match.id as ShortcutAction;
@@ -319,13 +322,27 @@ export const Shortcuts = observer(function Shortcuts() {
     useEffect(() => {
         if (!isAssistantVisible) return;
         const onKeyDown = (event: KeyboardEvent) => {
-            if (event.key === 'Escape') {
+            if (event.key === 'Escape' && !event.defaultPrevented && !isWindowOpen()) {
+                event.preventDefault(); // one Escape closes one thing
                 setIsAssistantVisible(false);
             }
         };
         window.addEventListener('keydown', onKeyDown);
         return () => window.removeEventListener('keydown', onKeyDown);
     }, [isAssistantVisible]);
+
+    useEffect(() => {
+        if (!activityDrawerOpen) return;
+        const onKeyDown = (event: KeyboardEvent) => {
+            // The assistant is in front of it, so it closes first.
+            if (event.key !== 'Escape' || event.defaultPrevented || isWindowOpen() || app.get().isAssistantVisible) return;
+            event.preventDefault();
+            setActivityDrawerOpen(false);
+            document.querySelector<HTMLElement>('[data-activity-button]')?.focus();
+        };
+        window.addEventListener('keydown', onKeyDown);
+        return () => window.removeEventListener('keydown', onKeyDown);
+    }, [activityDrawerOpen]);
 
     useEffect(() => {
         const handleShellShortcut = (event: KeyboardEvent) => {
@@ -341,7 +358,7 @@ export const Shortcuts = observer(function Shortcuts() {
                     event.preventDefault();
                     setActiveWorkspace(page);
                 }
-            } else if (event.key === ',' && !event.shiftKey) {
+            } else if (event.key === ',' && !event.shiftKey && !isWindowOpen()) {
                 event.preventDefault();
                 setShowSettings(true);
             }

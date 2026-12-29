@@ -137,7 +137,7 @@ try {
         await page.locator('.lib-card__frame').nth(1).click();
         await page.locator('.lib-card__frame').first().click();
         assert.equal(await panel.getByPlaceholder('Add a tag…').count(), 1, 'the tag field is there more than once');
-        const room = await panel.evaluate((element) => { const edge = element.getBoundingClientRect(); return Math.min(...[...element.children].flatMap((part) => { const box = part.getBoundingClientRect(); return [box.left - edge.left, edge.right - box.right, box.top - edge.top]; })); });
+        const room = await panel.evaluate((element) => { const edge = element.getBoundingClientRect(); return Math.min(...[...element.children].filter((part) => part.offsetParent).flatMap((part) => { const box = part.getBoundingClientRect(); return [box.left - edge.left, edge.right - box.right, box.top - edge.top]; })); });
         const rem = await page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).fontSize));
         assert.ok(room >= rem - 0.5, `the panel leaves ${room} px around its content`);
         if (beyond > 1) faint.push(`library: the panel is cut by ${Math.round(beyond)} px at ${size.width} px`);
@@ -162,6 +162,18 @@ try {
     await page.getByTitle('AI Assistant').click();
     await page.getByRole('heading', { name: 'Assistant' }).waitFor();
     await check('assistant');
+    await page.keyboard.press('Escape');
+    await goToWorkspace(page, 'image_gen');
+    await page.getByRole('button', { name: 'Relight', exact: true }).first().click();
+    await check('relight');
+    // The page of who directs (#196).
+    await page.locator('.toolbar-avatar, [aria-label*="rofile"]').first().click();
+    await check('profile-menu');
+    await page.getByLabel('New profile name').fill('Dir');
+    await page.getByLabel('New profile role').selectOption('director');
+    await page.getByRole('button', { name: 'Add', exact: true }).click();
+    await goToWorkspace(page, 'review');
+    await check('director');
   }
   assert.deepEqual(faint, [], `${faint.length} things cannot be seen well:\n${faint.join('\n')}`);
   console.log(`ok: every page can be read in the ${theme} theme`);

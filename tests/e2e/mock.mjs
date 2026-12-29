@@ -114,6 +114,11 @@ const checks = {
       assert.match(await dialog.innerText(), /suggested by Gemini context memory/);
       assert.match(await page.getByTestId('filming-review.prompt').inputValue(), /Pier - Wet wood\./);
       assert.doesNotMatch(`${await dialog.innerText()} ${await page.getByTestId('filming-review.prompt').inputValue()}`, /similarity/i);
+      // No window opens behind the one that asks for money, which keeps the focus (#198).
+      const before = await focused();
+      await page.keyboard.press('Control+,');
+      assert.equal(await page.getByRole('dialog', { name: 'Settings' }).count(), 0);
+      assert.equal(await focused(), before);
       await page.keyboard.press('Control+Shift+2');
       await review.waitFor({ state: 'detached' });
 
@@ -254,7 +259,7 @@ const checks = {
     const change = async (to) => {
       await page.getByRole('button', { name: /Project menu/ }).first().click();
       await page.getByTestId('project-menu.open').click();
-      await session.pickInPage(join(to, 'project.json'));
+      await session.pickInPage(to);
       await until(page, 'the other project is open', () => page.evaluate((path) => JSON.parse(localStorage.getItem('recent_projects_v1') ?? '[]')[0]?.path === path, to));
     };
     const ask = async () => {

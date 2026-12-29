@@ -2881,7 +2881,7 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
                 <label className="text-xs uppercase tracking-[0.2em] text-gray-400">Script / Scene Description</label>
                 <textarea
                   className="app-input min-h-[150px] font-mono text-sm leading-relaxed"
-                  placeholder="INT. CYBERPUNK BAR - NIGHT\nThe neon lights flicker as Kael walks in..."
+                  placeholder={'INT. CYBERPUNK BAR - NIGHT\nThe neon lights flicker as Kael walks in...'}
                   value={directorScript}
                   onChange={(e) => setDirectorScript(e.target.value)}
                 />
@@ -4337,12 +4337,12 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
                             {preset.image ? (
                               <img src={preset.image} alt={preset.label} className="absolute inset-0 w-full h-full object-cover group-hover:opacity-90 transition-opacity" />
                             ) : (
-                              <div className="absolute inset-0 flex items-center justify-center bg-gray-800 text-gray-500">
+                              <div className="absolute inset-0 flex items-start justify-center bg-gray-800 pt-2 text-gray-500">
                                 <span className="text-[10px] uppercase font-bold text-gray-400">Custom</span>
                               </div>
                             )}
                             <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/50 to-transparent p-2 pt-6">
-                              <span className={`text-[11px] font-medium block text-left ${relightPresetId === preset.id ? 'text-amber-300' : 'text-gray-200'}`}>
+                              <span className={`relight-tile__name ${relightPresetId === preset.id ? 'relight-tile__name--on' : ''}`}>
                                 {preset.label}
                               </span>
                             </div>
