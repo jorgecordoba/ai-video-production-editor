@@ -10,7 +10,8 @@ import { KEPT_KEY } from '../backend/providerKeys.ts';
 import { storedKey } from '../utils/providerMode';
 import { BrainCircuitIcon, LockIcon, CheckCircleIcon, KeyboardIcon, SettingsIcon, FolderIcon, SparklesIcon, InfoIcon } from './icons';
 import { ShortcutAction, ShortcutMap, StudioAgentApprovalMode, StudioAgentControlMode, Workspace } from '../types';
-import { DEFAULT_SHORTCUTS, SHORTCUT_DEFINITIONS } from '../utils/shortcuts';
+import { DEFAULT_SHORTCUTS, getOfferedShortcuts } from '../utils/shortcuts';
+import { getCanOpenDesignSystem } from '../app/access.ts';
 import { offered } from '../config/offered.ts';
 import { buildRedirectUri, clearCloudAuth, getCloudAuth, getCloudClientId, setCloudClientId, startCloudOAuth } from '../services/cloudAuthService';
 import { getGoogleModelProvider, setGoogleModelProvider, GoogleModelProvider } from '../services/googleModelProvider';
@@ -601,7 +602,7 @@ const ApiKeyModal: React.FC<ApiKeyModalProps> = ({
                                     <button type="button" className="edit-text-btn edit-text-btn--outline" onClick={handleResetShortcuts}>Reset to defaults</button>
                                 </div>
                                 <div className="pk-list">
-                                    {SHORTCUT_DEFINITIONS.map((shortcut) => (
+                                    {getOfferedShortcuts(getCanOpenDesignSystem()).map((shortcut) => (
                                         <label key={shortcut.id} className="pk-row settings__shortcut">
                                             <span className="pk-row__body">
                                                 <span className="pk-row__title">{shortcut.label}</span>

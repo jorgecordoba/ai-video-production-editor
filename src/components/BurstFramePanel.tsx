@@ -168,11 +168,11 @@ const BurstFramePanel: React.FC<Props> = ({ startImage, prompt, aspectOptions, m
   return (
     <div className="space-y-3 rounded-xl border border-indigo-500/30 bg-indigo-500/5 p-4" data-automation-id="burst-frame.panel">
       <div>
-        <div className="text-xs uppercase tracking-[0.12em] text-indigo-300">Burst Frame · Phil Langer</div>
+        <div className="text-xs uppercase tracking-[0.12em] text-indigo-300">20 camera angles from one image</div>
         <p className="mt-1 text-sm text-gray-400">
           {fromRefs
-            ? 'No start frame: one frozen moment composed from the references (characters in the location), 20 static shots, hard cuts every 0.25 s, 5 s without sound. Needs a model that takes several reference images.'
-            : 'One start frame, 20 static shots, hard cuts every 0.25 s, 5 s without sound. Subject and set stay identical; only camera and framing change. Works with any model that takes a start frame.'}
+            ? 'Without a start frame, the moment is composed from the references (the characters in the place). You get one silent clip of about 5 seconds: 20 fixed shots with hard cuts, and you pay for one video. Needs a model that takes several reference images.'
+            : 'You get one silent clip of about 5 seconds: 20 fixed shots with hard cuts, and you pay for one video. The subject and the place stay the same; only the camera changes. Works with any model that takes a start frame.'}
         </p>
       </div>
 

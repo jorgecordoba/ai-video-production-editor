@@ -183,7 +183,7 @@ const checks = {
       await page.locator('[data-automation-id="image-gen.status"]').getByText('added to your project').waitFor();
       await goToWorkspace(page, 'video_gen');
       await page.getByPlaceholder('Describe the action, subject, mood').fill('A lamp flickers');
-      await page.getByTestId('video-gen.action-panel').getByRole('button', { name: 'Generate Video' }).click();
+      await page.getByTestId('video-gen.action-panel').getByRole('button', { name: 'Create Video' }).click();
       const take = page.locator('video[src]').first();
       await take.waitFor();
       await until('the take plays', () => take.evaluate((element) => element.readyState >= 1 && element.videoWidth > 0));
@@ -213,7 +213,7 @@ const checks = {
         await openProject(first, folder);
         await goToWorkspace(page, 'video_gen');
         await page.getByPlaceholder('Describe the action, subject, mood').fill('A cat [[mock:ambiguous]]');
-        await page.getByTestId('video-gen.action-panel').getByRole('button', { name: 'Generate Video' }).click();
+        await page.getByTestId('video-gen.action-panel').getByRole('button', { name: 'Create Video' }).click();
         await lost(page).getByText('We do not know if this was charged; check with fal').waitFor();
         await lost(page).getByRole('button', { name: /^Check again/ }).click();
         await lost(page).getByText(/there is nothing new/).waitFor();

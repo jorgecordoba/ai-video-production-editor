@@ -76,7 +76,7 @@ export const WORKSPACE_NAV_GROUPS: WorkspaceNavGroup[] = [
     description: 'Check quality and requests',
     icon: BrainCircuitIcon,
     items: [
-      { id: 'REVIEW', name: 'Director', description: 'Approve and annotate work', icon: ClipboardCheckIcon },
+      { id: 'REVIEW', name: 'Director Review', description: 'Approve and annotate work', icon: ClipboardCheckIcon },
       { id: 'REQUESTS', name: 'Requests', description: 'Handle change requests', icon: ListIcon },
     ],
   },

@@ -16,7 +16,6 @@ import {
     getCanRedo,
     getCanUndo,
     getIsDesktopProjectApi,
-    getSidebarProjectStatus,
     getWorkspaceNav,
     handleCreateProfile,
     handleSwitchProfile,
@@ -225,7 +224,6 @@ export const AppHeader = observer(function AppHeader() {
 export const Sidebar = observer(function Sidebar() {
     const { activeWorkspace, uiMode, sidebarCollapsed } = app.get();
     const workspaceNav = getWorkspaceNav();
-    const sidebarProjectStatus = getSidebarProjectStatus();
     return (
         <AppSidebar
             nav={workspaceNav}
@@ -233,9 +231,6 @@ export const Sidebar = observer(function Sidebar() {
             onSwitch={handleManualWorkspaceSwitch}
             uiMode={uiMode}
             collapsed={sidebarCollapsed}
-            projectName={shownProjectName()}
-            projectStatus={sidebarProjectStatus}
-            onOpenProject={() => setProjectMenuOpen(true)}
             onOpenSettings={() => setShowSettings(true)}
         />
     );

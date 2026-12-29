@@ -232,7 +232,7 @@ export const startHttpBackend = async () => {
   const [, given] = /^#studio-key=([\w-]+)$/.exec(window.location.hash) ?? [];
   if (given) {
     localStorage.setItem(KEY, given); // of this origin, with its port, for its other tabs too
-    window.history.replaceState(null, '', window.location.pathname);
+    window.history.replaceState(null, '', window.location.pathname + (window.location.search || '')); // the key goes, ?dev stays
   }
   const own = window.fetch.bind(window);
   try {

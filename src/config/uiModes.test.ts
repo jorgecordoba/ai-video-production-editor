@@ -12,8 +12,8 @@ test('there are two modes, and who had Standard gets Pro (#180)', () => {
 
 test('the last pages have one name in each mode, and Simple opens Local AI from Settings (#216)', () => {
   const pages = ['ASSET_LIBRARY', 'EDIT', 'EXPORT'] as const;
-  assert.deepEqual(pages.map((page) => getPageBarLabel(page, 'beginner')), ['Upload', 'Edit', 'Download']);
-  assert.deepEqual(pages.map((page) => getPageBarLabel(page, 'pro')), ['Media', 'Edit', 'Deliver']);
+  assert.deepEqual(pages.map((page) => getPageBarLabel(page, 'beginner')), ['Library', 'Edit', 'Download']);
+  assert.deepEqual(pages.map((page) => getPageBarLabel(page, 'pro')), ['Library', 'Edit', 'Deliver']);
   assert.ok(isOpenedFromSettings('LOCAL_AI', 'beginner') && getAllowedWorkspacesForMode('beginner').includes('LOCAL_AI'), 'it can still be opened');
   assert.ok(!isOpenedFromSettings('LOCAL_AI', 'pro'));
 });

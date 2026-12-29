@@ -76,7 +76,7 @@ export const WORKSPACE_TOOL_MODULE: StudioToolModule = {
         if (!known) throw new Error(`Unknown page ${id}. Use workspace_list.`);
         const allowed = getExtra(ctx, 'allowedWorkspaces');
         if (allowed && !allowed.includes(id)) {
-          const role = id === 'REVIEW' ? ' The Director page needs the director role.' : id === 'REQUESTS' ? ' The Requests page is for the artist role.' : '';
+          const role = id === 'REVIEW' ? ' The Director Review page needs the director role.' : id === 'REQUESTS' ? ' The Requests page is for the artist role.' : '';
           throw new Error(`${known.name} is not available in the current UI mode (${getExtra(ctx, 'uiMode') ?? 'unknown'}).${role} Its tools still work without opening it.`);
         }
         ctx.actions.setActiveWorkspace(id);

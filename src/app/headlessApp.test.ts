@@ -7,7 +7,7 @@ import { rememberCloudLink } from '../utils/cloudLink.ts';
 const app = await startHeadlessApp({
   projects: 'services/projectService.ts', session: 'project/session.ts', state: 'app/appState.ts', tools: 'app/agentTools.ts', open: 'project/lifecycle/open.ts', save: 'project/lifecycle/save.ts', film: 'hub/filmShot.ts',
   cloud: 'project/lifecycle/cloud.ts', usage: 'app/usage.ts', rates: 'app/costRates.ts', effective: 'app/effectiveCostRates.ts', hub: 'hub/state.ts', reviewGate: 'hub/reviewGate.ts', director: 'hub/director.ts', writers: 'project/lifecycle/sessionWriters.ts',
-  store: 'state/store.ts', references: 'hub/references.ts', tracker: 'utils/usageTracker.ts', agentState: 'app/studioAgent.ts', sync: 'hub/scriptSync.ts', status: 'hub/status.ts', access: 'app/access.ts', offered: 'config/offered.ts', paid: 'services/paidMedia.ts', journal: 'utils/runwayTaskJournal.ts', pending: 'utils/runwayPendingTasks.ts', jobs: 'services/providerTasks.ts', consent: 'services/paidConsent.ts', payments: 'app/agentPayments.ts', assistant: 'app/assistantTools.ts', library: 'app/library.ts', script: 'hub/script.ts', filming: 'hub/filmingSettings.ts', batch: 'hub/filmBatch.ts', guard: 'mcp/paidGuard.ts', progress: 'hub/progress.ts', phase: 'hub/phase.ts', personas: 'hub/personas.ts', memory: 'services/geminiEmbeddingService.ts',
+  store: 'state/store.ts', references: 'hub/references.ts', tracker: 'utils/usageTracker.ts', agentState: 'app/studioAgent.ts', sync: 'hub/scriptSync.ts', automation: 'hub/automation.ts', status: 'hub/status.ts', access: 'app/access.ts', offered: 'config/offered.ts', paid: 'services/paidMedia.ts', journal: 'utils/runwayTaskJournal.ts', pending: 'utils/runwayPendingTasks.ts', jobs: 'services/providerTasks.ts', consent: 'services/paidConsent.ts', payments: 'app/agentPayments.ts', assistant: 'app/assistantTools.ts', library: 'app/library.ts', script: 'hub/script.ts', filming: 'hub/filmingSettings.ts', batch: 'hub/filmBatch.ts', guard: 'mcp/paidGuard.ts', progress: 'hub/progress.ts', phase: 'hub/phase.ts', personas: 'hub/personas.ts', memory: 'services/geminiEmbeddingService.ts',
 });
 const { projectAgentExecutor: agent } = app.tools;
 const { projectStore } = app.session;
@@ -106,14 +106,14 @@ test('autosave runs once for a change, and never for a project nobody touched', 
 
 test('what is not on disk yet is said, and a page that closes would ask', async () => {
   await agent.project_open({ folderPath: '/p/one' });
-  const says = () => { app.save.saveSoonIfChanged(); return [state.now().changesAfterSave, app.access.getSidebarProjectStatus().label, app.save.hasUnsavedWork()]; };
-  assert.deepEqual(says(), [false, 'Saved', false]);
+  const says = () => { app.save.saveSoonIfChanged(); return [state.now().changesAfterSave, app.save.hasUnsavedWork()]; };
+  assert.deepEqual(says(), [false, false]);
   app.state.setWaveformCache({ sound: [1] });
-  assert.deepEqual(says(), [false, 'Saved', false], 'a waveform is not work of the user');
+  assert.deepEqual(says(), [false, false], 'a waveform is not work of the user');
   await agent.project_upsert_shots({ shots: [{ shot: 1, description: 'The harbour at dawn' }] });
-  assert.deepEqual(says(), [true, 'Changes not saved', true]);
+  assert.deepEqual(says(), [true, true]);
   await agent.project_save({});
-  assert.deepEqual(says(), [false, 'Saved', false]);
+  assert.deepEqual(says(), [false, false]);
   app.state.setReadOnlyVersion('9.0');
   await agent.project_upsert_shots({ shots: [{ shot: 1, description: 'Kept nowhere' }] }).catch(() => undefined);
   assert.deepEqual([app.save.hasUnsavedWork(), app.save.losesWorkIfClosed()], [false, true], 'a read-only project cannot be saved, but the page asks');
@@ -1034,4 +1034,13 @@ test('Simple has four steps, keeps the others under More steps, and hides nothin
 test('context memory reads the text of the custom persona only while that one is chosen (#216)', () => {
   const text = (directorPersona: string) => app.memory.buildProjectContextText({ title: 'Harbour', directorPersonaPrompt: 'Cold light', directorPersona });
   assert.deepEqual([text('none'), text('custom')], ['Project: Harbour', 'Project: Harbour\nDirector intent: Cold light']);
+});
+
+test('an older name of 2.39:1 is read as 2.39:1, and agents see each format once (#223)', async () => {
+  const { automation, hub } = app;
+  assert.equal(automation.setModelsTool({ aspectRatio: '239:100' }).aspectRatio, '2.39:1');
+  assert.equal(hub.hub.now().referenceAspectRatio, '2.39:1');
+  const { current, options } = automation.getModelsTool().aspectRatio;
+  assert.deepEqual([current, options.filter((ratio: string) => /239|2\.39/.test(ratio))], ['2.39:1', ['2.39:1']]);
+  hub.setReferenceAspectRatio('16:9');
 });

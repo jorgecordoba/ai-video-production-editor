@@ -98,8 +98,8 @@ const WALKTHROUGH_STEPS: WalkthroughStep[] = [
   {
     id: 'image-gen',
     title: 'Generate look development',
-    description: 'Use Image Gen and Moodboard to lock style before video generation.',
-    action: { id: 'open-image-gen', label: 'Open Image Gen', tool: 'navigateWorkspace', args: { workspace: 'IMAGE_GEN' } },
+    description: 'Use Images and Moodboard to lock style before video generation.',
+    action: { id: 'open-image-gen', label: 'Open Images', tool: 'navigateWorkspace', args: { workspace: 'IMAGE_GEN' } },
   },
   {
     id: 'moodboard',
@@ -111,7 +111,7 @@ const WALKTHROUGH_STEPS: WalkthroughStep[] = [
     id: 'review',
     title: 'Review and iterate',
     description: 'Collect feedback, lock shots, and adjust decisions.',
-    action: { id: 'open-review', label: 'Open Review', tool: 'navigateWorkspace', args: { workspace: 'REVIEW' } },
+    action: { id: 'open-review', label: 'Open Director Review', tool: 'navigateWorkspace', args: { workspace: 'REVIEW' } },
   },
 ];
 

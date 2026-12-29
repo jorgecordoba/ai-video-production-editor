@@ -21,6 +21,7 @@ import { isOfferableLibraryAudioUrl } from '../utils/libraryImages';
 import { RUNWAY_API_MODEL } from '../services/runwayVideoOptions';
 import { RUNWAY_VIDEO_SPECS as RUNWAY_API_SPECS, runwayInputImageCount } from '../services/runwayVideoRequest';
 import { useLibraryAssets } from '../hooks/useLibraryAssets';
+import { getReadinessLine, type GenerationReadinessItem } from '../utils/generationReadiness';
 import { estimateGenerationCost, formatUnitSummary, formatUsd, rateTitle } from '../utils/generationPricing';
 import { structurePromptForModel } from '../utils/modelPromptGuides';
 import { pickVideoModel } from '../utils/modelAutoSelect';
@@ -70,13 +71,6 @@ interface VideoGenerationWorkspaceProps {
   runwayPendingTasks?: RunwayPendingTask[];
   onRunwayPendingTasksChange?: (update: (prev: RunwayPendingTask[]) => RunwayPendingTask[]) => void;
 }
-
-type GenerationReadinessItem = {
-  label: string;
-  detail: string;
-  title?: string;
-  state: 'ready' | 'needed' | 'optional';
-};
 
 const REQUIRED_GUIDE_READINESS_LABELS = new Set(['Start frame', 'Reference', 'Motion ref', 'Ref video', 'Audio']);
 
@@ -461,16 +455,16 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
       units: estimatedDurationSeconds,
     });
   }, [costRates, estimatedDurationSeconds, modelId, runway.costEstimate, omniResolution]);
-  const generationCostDetail = useMemo(() => {
-    if (modelSpec?.host === 'local') return 'Runs on your computer; not billed. Download the model in Local AI first.';
-    if (!generationCostEstimate) return 'No price mapping found for the selected model.';
-    const base = runway.costDetail(formatUnitSummary(generationCostEstimate.units, generationCostEstimate.unitLabel)) ?? `Based on ${formatUnitSummary(generationCostEstimate.units, generationCostEstimate.unitLabel)}.`;
-    if (needsAudio) return `${base} Final cost can vary with uploaded audio length.`;
-    if (settingsGroup === 'pixverse' && pixverseGenerateAudio) {
-      return `${base} PixVerse audio generation can increase the final provider cost above the base 720p estimate.`;
-    }
-    return base;
-  }, [generationCostEstimate, modelId, needsAudio, pixverseGenerateAudio, runway]);
+  /** What can change the price, or what a free model needs: always on screen, as hover does not exist on touch. */
+  const generationCostNote = useMemo(() => {
+    if (modelSpec?.host === 'local') return 'Download the model in Local AI first.';
+    if (!generationCostEstimate) return '';
+    return [
+      runway.costDetail(formatUnitSummary(generationCostEstimate.units, generationCostEstimate.unitLabel)),
+      needsAudio && 'Final cost can vary with uploaded audio length.',
+      settingsGroup === 'pixverse' && pixverseGenerateAudio && 'PixVerse audio generation can increase the final provider cost above the base 720p estimate.',
+    ].filter(Boolean).join(' ');
+  }, [generationCostEstimate, modelSpec, needsAudio, pixverseGenerateAudio, runway, settingsGroup]);
   const selectedModelBadges = useMemo(() => {
     const durationLabel = durationConfig.supported
       ? `${durationConfig.options[0]}-${durationConfig.options[durationConfig.options.length - 1]}s`
@@ -621,6 +615,7 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
     () => generationReadinessItems.filter((item) => item.state === 'needed'),
     [generationReadinessItems],
   );
+  const readinessLine = useMemo(() => getReadinessLine(generationReadinessItems), [generationReadinessItems]);
   const generationGuideBlockers = useMemo(
     () => generationBlockers.filter((item) => REQUIRED_GUIDE_READINESS_LABELS.has(item.label)),
     [generationBlockers],
@@ -1141,38 +1136,6 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
               <div className="workspace-hero__icon apple-symbol">
                 <VideoIcon className="w-6 h-6" />
               </div>
-              <div className="workspace-stat-grid">
-                <div className="workspace-stat">
-                  <VideoIcon className="workspace-stat__icon" />
-                  <div>
-                    <div className="workspace-stat__value">{modelOption?.label || 'Model'}</div>
-                    <div className="workspace-stat__label">Engine</div>
-                  </div>
-                </div>
-                <div className="workspace-stat">
-                  <SparklesIcon className="workspace-stat__icon" />
-                  <div>
-                    <div className="workspace-stat__value">{normalizedDurationSeconds}s</div>
-                    <div className="workspace-stat__label">Duration</div>
-                  </div>
-                </div>
-                <div className="workspace-stat">
-                  <UploadIcon className="workspace-stat__icon" />
-                  <div>
-                    <div className="workspace-stat__value">{aspectRatio}</div>
-                    <div className="workspace-stat__label">Format</div>
-                  </div>
-                </div>
-                <div className="workspace-stat">
-                  <SparklesIcon className="workspace-stat__icon" />
-                  <div>
-                    <div className="workspace-stat__value">
-                      {generationBlockers.length === 0 ? 'Ready' : `${generationBlockers.length} needed`}
-                    </div>
-                    <div className="workspace-stat__label">Readiness</div>
-                  </div>
-                </div>
-              </div>
             </div>
 
             <div className="grid gap-4 xl:grid-cols-[minmax(0,1.25fr)_minmax(320px,0.9fr)]">
@@ -1183,9 +1146,12 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
                     Write what should happen in the clip. This should be enough for a first result.
                   </p>
                 </div>
-                <label className="flex items-center gap-2 text-xs text-gray-300" data-automation-id="burst-frame.toggle">
-                  <input type="checkbox" checked={burstMode} onChange={(event) => setBurstMode(event.target.checked)} />
-                  Burst Frame (Phil Langer): 20 shots from one start frame
+                <label className="flex items-start gap-2 text-xs text-gray-300" data-automation-id="burst-frame.toggle">
+                  <input type="checkbox" className="mt-0.5" checked={burstMode} onChange={(event) => setBurstMode(event.target.checked)} />
+                  <span>
+                    20 camera angles from one image (Burst Frame)
+                    <span className="block text-[11px] text-gray-500">One silent clip of about 5 seconds with hard cuts. You pay for one video.</span>
+                  </span>
                 </label>
                 {burstMode && (
                   <BurstFramePanel
@@ -1240,11 +1206,6 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
                     <div className="text-[10px] uppercase tracking-[0.14em] text-gray-500">Selected model</div>
                     <div className="text-sm font-semibold text-gray-100">{modelOption?.label || 'Unknown model'}</div>
                   </div>
-                  {generationCostEstimate && (
-                    <div className="text-right text-xs text-gray-400" title={rateTitle(generationCostEstimate.rate)} data-automation-id="video-gen.cost">
-                      {`${formatUsd(generationCostEstimate.providerUsd)} est.`}
-                    </div>
-                  )}
                 </div>
                 <p className="mt-2 text-sm text-gray-300">{selectedModelGuidance}</p>
                 <div className="mt-3 flex flex-wrap gap-2">
@@ -1293,11 +1254,6 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
                 </p>
               </div>
               </div>
-              {generationCostEstimate && (
-                <div className="rounded-xl border border-white/8 bg-black/10 px-3 py-2 text-sm text-gray-300" title={rateTitle(generationCostEstimate.rate)}>
-                  {`Estimated provider cost: ${formatUsd(generationCostEstimate.providerUsd)}`}
-                </div>
-              )}
             </div>
             </div>
 
@@ -1978,30 +1934,15 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
           <aside className="space-y-4">
             <section className="app-panel p-5" data-testid="video-gen.action-panel">
               <div className="flex flex-col gap-3">
-                <div className="generation-readiness">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <div className="text-[10px] uppercase tracking-[0.14em] text-gray-500">Generation readiness</div>
-                      <div className="text-sm font-semibold text-gray-100">
-                        {generationBlockers.length === 0 ? 'Ready to generate' : `${generationBlockers.length} item${generationBlockers.length === 1 ? '' : 's'} needed`}
-                      </div>
-                    </div>
-                    <span className={`generation-readiness__pill ${generationBlockers.length === 0 ? 'generation-readiness__pill--ready' : 'generation-readiness__pill--needed'}`}>
-                      {generationBlockers.length === 0 ? 'Ready' : 'Needs input'}
-                    </span>
-                  </div>
-                  <div className="generation-readiness__grid">
-                    {generationReadinessItems.map((item) => (
-                      <div key={`${item.label}-${item.detail}`} className={`generation-readiness-item generation-readiness-item--${item.state}`}>
-                        <span className="generation-readiness-dot" />
-                        <div className="min-w-0">
-                          <div className="generation-readiness-item__label">{item.label}</div>
-                          <div className="generation-readiness-item__detail" title={item.title}>{item.detail}</div>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
+                <ul className="readiness-line" data-testid="video-gen.readiness">
+                  {readinessLine.map((note) => (
+                    <li key={note.label} className={`readiness-line__item readiness-line__item--${note.state}`}>
+                      <span className="readiness-line__dot" aria-hidden="true" />
+                      <span className="sr-only">{note.state === 'needed' ? 'Needed: ' : 'Ready: '}</span>
+                      {note.text}
+                    </li>
+                  ))}
+                </ul>
                 {/* Beside Generate, not in the collapsible options: it must be seen before paying (#70). */}
                 {omniAudioWarning && (
                   <div role="alert" className="rounded border border-amber-400/60 p-2 text-xs text-amber-300 space-y-2" data-testid="video-gemini-omni-audio-warning">
@@ -2016,31 +1957,24 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
                     <button type="button" className="app-button app-secondary text-xs" onClick={() => setStoryboardReferenceAssets([])}>Remove the references</button>
                   </div>
                 )}
-                <button
-                  onClick={handleGenerate}
-                  disabled={!canStartGeneration}
-                  className="app-button app-primary w-full disabled:opacity-50 disabled:cursor-not-allowed"
-                >
-                  <SparklesIcon className="w-4 h-4" />
-                  {isGenerating
-                    ? 'Generating...'
-                    : generationBlockers.length > 0
-                      ? `Complete ${generationBlockers.length} item${generationBlockers.length === 1 ? '' : 's'}`
-                      : 'Generate Video'}
-                </button>
-                <div className="rounded-lg border border-sky-500/30 bg-sky-500/10 p-3 text-xs text-sky-100">
-                  <div className="flex items-center justify-between text-[10px] uppercase tracking-wide">
-                    <span>Estimated Cost</span>
+                <div className="flex flex-wrap items-center gap-3">
+                  <button
+                    onClick={handleGenerate}
+                    disabled={!canStartGeneration}
+                    className="app-button app-primary disabled:opacity-50 disabled:cursor-not-allowed"
+                    title={generationBlockers.length > 0 ? readinessLine.filter((note) => note.state === 'needed').map((note) => note.text).join('\n') : undefined}
+                  >
+                    <SparklesIcon className="w-4 h-4" />
+                    {isGenerating ? 'Generating...' : 'Create Video'}
+                  </button>
+                  <div className="text-sm text-gray-200" title={generationCostEstimate ? rateTitle(generationCostEstimate.rate) : undefined} data-automation-id="video-gen.cost">
+                    {generationCostEstimate
+                      ? <><span className="font-medium">{`~${formatUsd(generationCostEstimate.providerUsd)}`}</span> <span className="text-xs text-gray-400">est.</span></>
+                      : <span className="text-xs text-gray-400">{modelSpec?.host === 'local' ? 'Free: runs on your computer' : 'No price in the app; the provider bills it'}</span>}
                   </div>
-                  {generationCostEstimate ? (
-                    <div className="mt-2 text-sm text-white" title={rateTitle(generationCostEstimate.rate)}>
-                      Provider price: {formatUsd(generationCostEstimate.providerUsd)}
-                    </div>
-                  ) : (
-                    <div className="mt-2 text-sm text-white">Price estimate unavailable for this model.</div>
-                  )}
-                  <div className="text-[11px] app-muted mt-1">{generationCostDetail}</div>
+                  <span className="ml-auto text-[11px] text-gray-500">{normalizedDurationSeconds}s · {aspectRatio}</span>
                 </div>
+                {generationCostNote && <p className="text-[11px] app-muted">{generationCostNote}</p>}
                 {runway.pendingTasks.length > 0 && (
                   <RunwayPendingTasksNotice
                     tasks={runway.pendingTasks}

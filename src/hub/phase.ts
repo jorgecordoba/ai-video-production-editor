@@ -36,28 +36,6 @@ export const getPostScriptPhase = derived<ProductionPhase>(() => {
     return allowedPhaseIds[0] || 'script';
 });
 
-export const getBackFromWorldbuildingPhase = derived<ProductionPhase>(() => {
-    const allowedPhaseIds = getAllowedPhaseIds();
-    if (allowedPhaseIds.includes('script')) return 'script';
-    if (allowedPhaseIds.includes('library')) return 'library';
-    return allowedPhaseIds[0] || 'script';
-});
-
-export const getNextFromWorldbuildingPhase = derived<ProductionPhase>(() => {
-    const allowedPhaseIds = getAllowedPhaseIds();
-    if (allowedPhaseIds.includes('concept')) return 'concept';
-    if (allowedPhaseIds.includes('storyboard')) return 'storyboard';
-    return allowedPhaseIds[0] || 'script';
-});
-
-export const getConceptLandingPhase = derived<ProductionPhase>(() => {
-    const allowedPhaseIds = getAllowedPhaseIds();
-    const nextFromWorldbuildingPhase = getNextFromWorldbuildingPhase();
-    return allowedPhaseIds.includes('concept')
-        ? 'concept'
-        : nextFromWorldbuildingPhase;
-});
-
 export const getInitialPhaseValue = derived<ProductionPhase>(() => {
     const allowedPhaseIds = getAllowedPhaseIds();
     if (allowedPhaseIds.includes('script')) return 'script';

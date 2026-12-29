@@ -223,6 +223,9 @@ const AssetLibraryWorkspace: React.FC<AssetLibraryWorkspaceProps> = ({
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
   const [tagFilter, setTagFilter] = useState<string[]>([]);
   const [quickLook, setQuickLook] = useState<QuickLook | null>(null);
+  /** The size in pixels of what Quick Look shows; of another file, it is not known yet. */
+  const [measured, setQuickLookSize] = useState<{ url?: string | null; width: number; height: number } | null>(null);
+  const quickLookSize = measured && measured.width > 0 && measured.url === quickLook?.url ? measured : null;
   const quickLookVideoRef = useRef<HTMLVideoElement | null>(null);
   // An object, so the same text twice restarts the timer.
   const [notice, setNoticeState] = useState<{ text: string } | null>(null);
@@ -909,9 +912,10 @@ const AssetLibraryWorkspace: React.FC<AssetLibraryWorkspaceProps> = ({
 
       {quickLook && (
         <div className="lib-quicklook" onClick={() => setQuickLook(null)}>
-          <div className="lib-quicklook__panel" onClick={(e) => e.stopPropagation()}>
+          <div className={`lib-quicklook__panel ${quickLookSize && quickLookSize.width <= 640 ? 'lib-quicklook__panel--small' : ''}`} onClick={(e) => e.stopPropagation()}>
             <div className="lib-quicklook__head">
               <span>{quickLook.name}</span>
+              {quickLookSize && <small data-testid="quick-look-size">{quickLookSize.width} × {quickLookSize.height} px</small>}
               {quickLook.frame && onAddGeneratedMedia && (
                 <button
                   type="button"
@@ -926,8 +930,8 @@ const AssetLibraryWorkspace: React.FC<AssetLibraryWorkspaceProps> = ({
               )}
               <button type="button" className="toolbar-button toolbar-button--icon" onClick={() => setQuickLook(null)} aria-label="Close"><XIcon className="w-4 h-4" /></button>
             </div>
-            <div className="lib-quicklook__body">
-              {quickLook.kind === 'video' ? <video ref={quickLookVideoRef} src={quickLook.url} controls autoPlay /> : quickLook.kind === 'audio' ? <audio src={quickLook.url} controls /> : <MediaImage item={quickLook} alt={quickLook.name} />}
+            <div className={`lib-quicklook__body ${quickLook.kind === 'audio' ? '' : 'lib-quicklook__body--stage'}`}>
+              {quickLook.kind === 'video' ? <video ref={quickLookVideoRef} src={quickLook.url} controls autoPlay onLoadedMetadata={({ currentTarget }) => setQuickLookSize({ url: quickLook.url, width: currentTarget.videoWidth, height: currentTarget.videoHeight })} /> : quickLook.kind === 'audio' ? <audio src={quickLook.url} controls /> : <MediaImage item={quickLook} alt={quickLook.name} onLoad={({ currentTarget }) => setQuickLookSize({ url: quickLook.url, width: currentTarget.naturalWidth, height: currentTarget.naturalHeight })} />}
             </div>
           </div>
         </div>

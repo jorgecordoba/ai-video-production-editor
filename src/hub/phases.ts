@@ -30,10 +30,10 @@ export const ALL_PHASES: Array<{ id: ProductionPhase; label: string; icon: React
     { id: 'worldbuilding', label: 'World', icon: LandscapeIcon, kind: 'step' },
     { id: 'concept', label: 'Concept', icon: UserCircleIcon, kind: 'step' },
     { id: 'storyboard', label: 'Storyboard', icon: GridIcon, kind: 'step' },
-    { id: 'director', label: 'Director', icon: ClapperboardIcon, kind: 'tool', parent: 'storyboard' },
+    { id: 'director', label: 'AI Shot Director', icon: ClapperboardIcon, kind: 'tool', parent: 'storyboard' },
     { id: 'scene_wall', label: 'Scene Wall', icon: ListIcon, kind: 'tool', parent: 'storyboard' },
     { id: 'filming', label: 'Filming', icon: FilmIcon, kind: 'step' },
-    { id: 'review', label: 'Review', icon: ClipboardCheckIcon, kind: 'step' },
+    { id: 'review', label: 'Continuity Check', icon: ClipboardCheckIcon, kind: 'step' },
     { id: 'marketing', label: 'Marketing', icon: SparklesIcon, kind: 'step' },
 ];
 
@@ -51,6 +51,6 @@ export const PHASE_DESCRIPTIONS: Record<ProductionPhase, string> = {
     scene_wall: 'Reels and scene cards for long scripts',
     storyboard: 'Shots and frames, scene by scene',
     filming: 'Film the frames, scene by scene',
-    review: 'Continuity check and approval',
+    review: 'Pacing, drift and approval',
     marketing: 'Posters, thumbnails, promo',
 };

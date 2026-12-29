@@ -39,7 +39,7 @@ const video = (page) => {
     panel,
     generate: async (prompt) => {
       await page.getByPlaceholder('Describe the action, subject, mood').fill(prompt);
-      await panel.getByRole('button', { name: 'Generate Video' }).click();
+      await panel.getByRole('button', { name: 'Create Video' }).click();
     },
   };
 };
@@ -167,7 +167,7 @@ const checks = {
       await panel.getByText(/refused by moderation/i).first().waitFor();
       await generate('A cat [[mock:ambiguous]]');
       await panel.getByText(/refused by moderation/i).first().waitFor({ state: 'detached' });
-      await panel.getByRole('button', { name: 'Generate Video' }).waitFor();
+      await panel.getByRole('button', { name: 'Create Video' }).waitFor();
       const lost = page.getByTestId('lost-paid-requests');
       await lost.getByText('We do not know if this was charged; check with fal').waitFor();
       await page.screenshot({ path: join(ROOT, 'test-results/mock-lost.png') });

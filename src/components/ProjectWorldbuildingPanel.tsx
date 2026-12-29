@@ -55,12 +55,6 @@ import { clampPercent, kindLabel, containerLabel, toggleListValue, Field, Chips,
 type ProjectWorldbuildingPanelProps = {
   value?: WorldbuildingState;
   onChange: (next: WorldbuildingState) => void;
-  onBack: () => void;
-  backLabel: string;
-  onNext: () => void;
-  nextLabel: string;
-  onOpenConcept: () => void;
-  conceptLabel: string;
   scriptReady: boolean;
   conceptCount: number;
 };
@@ -85,12 +79,6 @@ const SECTIONS: Array<{ id: SectionId; label: string; icon: React.FC<{ className
 export const ProjectWorldbuildingPanel: React.FC<ProjectWorldbuildingPanelProps> = ({
   value,
   onChange,
-  onBack,
-  backLabel,
-  onNext,
-  nextLabel,
-  onOpenConcept,
-  conceptLabel,
   scriptReady,
   conceptCount,
 }) => {
@@ -740,9 +728,6 @@ export const ProjectWorldbuildingPanel: React.FC<ProjectWorldbuildingPanelProps>
         </nav>
         <div className="wb-bar__right">
           <span className={`wb-pill ${readyCount === readiness.length ? 'wb-pill--ready' : ''}`} title="Universe, map, factions and places">{readyCount}/{readiness.length} ready</span>
-          <button type="button" className="wb-btn wb-btn--quiet" onClick={onBack} title={`Back to ${backLabel}`}><ChevronLeftIcon className="w-4 h-4" />{backLabel}</button>
-          <button type="button" className="wb-btn" onClick={onOpenConcept} title={`Open ${conceptLabel} with world context`}><SparklesIcon className="w-4 h-4" />{conceptLabel}</button>
-          <button type="button" className="wb-btn wb-btn--primary" onClick={onNext}>Next: {nextLabel}<ChevronRightIcon className="w-4 h-4" /></button>
         </div>
       </div>
 

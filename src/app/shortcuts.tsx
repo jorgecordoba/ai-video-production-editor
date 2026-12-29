@@ -6,7 +6,7 @@ import { editPoints, endOfTimeline } from '../utils/basicTimeline';
 import { isWindowOpen } from '../components/useDialogKeys';
 import { postPageForKey } from '../components/PostPageBar';
 import { DEFAULT_TIMELINE_FPS } from '../utils/timecode';
-import { matchesShortcut, SHORTCUT_DEFINITIONS } from '../utils/shortcuts';
+import { getOfferedShortcuts, matchesShortcut } from '../utils/shortcuts';
 import {
     app,
     setActiveTrackId,
@@ -273,7 +273,7 @@ export const Shortcuts = observer(function Shortcuts() {
 
             if (isTypingTarget(event.target)) return;
 
-            const match = SHORTCUT_DEFINITIONS.find((definition) => {
+            const match = getOfferedShortcuts(canOpenDesignSystem).find((definition) => {
                 const combo = shortcuts[definition.id];
                 return combo && matchesShortcut(event, combo);
             });

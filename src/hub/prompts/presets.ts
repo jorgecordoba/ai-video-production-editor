@@ -290,9 +290,8 @@ export const ASPECT_RATIO_OPTIONS: Array<{ value: AspectRatioOption; label: stri
     { value: '3:4', label: '3:4', icon: { w: 14, h: 18 } },
     { value: '1:1', label: '1:1', icon: { w: 14, h: 14 } },
     { value: '21:9', label: '21:9', icon: { w: 24, h: 10 } },
-    { value: '2.39:1', label: '2.39', icon: { w: 24, h: 10 } },
-    { value: '235:100', label: '235:100', icon: { w: 24, h: 10 } },
-    { value: '239:100', label: '239:100', icon: { w: 24, h: 10 } },
+    { value: '235:100', label: '2.35:1', icon: { w: 24, h: 10 } },
+    { value: '2.39:1', label: '2.39:1', icon: { w: 24, h: 10 } },
 ];
 
 export const CONTEXT_TAG_OPTIONS = [

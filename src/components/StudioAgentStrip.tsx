@@ -96,7 +96,7 @@ const StudioAgentStrip: React.FC<StudioAgentStripProps> = ({
     },
     {
       key: 'phase-review',
-      label: 'Review Phase',
+      label: 'Continuity Check',
       capabilityId: 'set_project_phase',
       input: { phase: 'review' },
     },

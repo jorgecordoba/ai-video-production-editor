@@ -24,7 +24,7 @@ try {
   assert.ok(await page.locator('[data-studio-action="project-phase:script"]').first().isVisible());
   await studio.missing('');
   await page.getByTestId('phase-failed').getByRole('button', { name: 'Try again' }).click();
-  await page.getByRole('heading', { name: 'Project Review & Analysis' }).waitFor();
+  await page.getByRole('heading', { name: 'Continuity Check & Analysis' }).waitFor();
   assert.ok(studio.errors.length > 0);
   studio.errors.length = 0; // the ones asked for
   console.log('ok - a phase that cannot be read does not take the app with it');

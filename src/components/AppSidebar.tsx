@@ -2,12 +2,7 @@ import React from 'react';
 import type { Workspace } from '../types';
 import type { UIMode } from '../config/uiModes';
 import type { ResolvedWorkspaceNav } from '../config/workspaceNav';
-import { FolderIcon, SettingsIcon } from './icons';
-
-export type SidebarProjectStatus = {
-  label: string;
-  tone: 'ready' | 'busy' | 'attention';
-};
+import { SettingsIcon } from './icons';
 
 interface AppSidebarProps {
   nav: ResolvedWorkspaceNav;
@@ -15,9 +10,6 @@ interface AppSidebarProps {
   onSwitch: (workspace: Workspace) => void;
   uiMode: UIMode;
   collapsed: boolean;
-  projectName?: string | null;
-  projectStatus: SidebarProjectStatus;
-  onOpenProject?: () => void;
   onOpenSettings?: () => void;
 }
 
@@ -30,9 +22,6 @@ const AppSidebar: React.FC<AppSidebarProps> = ({
   activeWorkspace,
   onSwitch,
   collapsed,
-  projectName,
-  projectStatus,
-  onOpenProject,
   onOpenSettings,
 }) => {
   return (
@@ -88,23 +77,6 @@ const AppSidebar: React.FC<AppSidebarProps> = ({
       </div>
 
       <div className="app-sidebar__footer">
-        <button
-          type="button"
-          className="app-sidebar__project"
-          onClick={onOpenProject}
-          title={projectName ? `${projectName} · ${projectStatus.label}` : 'Choose a project folder'}
-        >
-          <span className="app-sidebar__project-icon">
-            <FolderIcon className="w-4 h-4" />
-          </span>
-          <span className="app-sidebar__project-text">
-            <span className="app-sidebar__project-name">{projectName || 'No project folder'}</span>
-            <span className={`app-sidebar__project-status app-sidebar__project-status--${projectStatus.tone}`}>
-              <span className="app-sidebar__project-dot" />
-              {projectStatus.label}
-            </span>
-          </span>
-        </button>
         <button
           type="button"
           className="app-sidebar__item app-sidebar__item--utility"

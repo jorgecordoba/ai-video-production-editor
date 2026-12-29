@@ -1,5 +1,5 @@
 /**
- * Storyboard › "Fill scene with Burst Frame". One frame of the scene (its
+ * Storyboard › "Fill scene from one image". One frame of the scene (its
  * establishing/first shot, any shot frame or a reference image) becomes a
  * 5-second burst of 20 continuity-locked compositions; the video is split
  * into 20 stills and the user decides which still goes where: fill the
@@ -8,6 +8,7 @@
  */
 import React, { useEffect, useMemo, useState } from 'react';
 import type { MediaItem, ReferenceItem, ShotPrompt } from '../types';
+import { useDialogKeys } from './useDialogKeys';
 import { usePricesVersion } from '../hooks/usePricesVersion';
 import { rateTitle } from '../utils/generationPricing';
 import type { BurstLighting, BurstSubjectKind } from '../services/burstFrame';
@@ -47,6 +48,7 @@ const readLastModel = () => {
 };
 
 const BurstScenePanel: React.FC<Props> = ({ sceneNumber, scenes, onChangeScene, sceneText, shotPrompts, setShotPrompts, getHighestShotNumber, references, addMedia, analysisReady, formatShotLabel, onClose }) => {
+  const box = useDialogKeys<HTMLDivElement>(onClose);
   const shots = useMemo(() => sceneShots(shotPrompts, sceneNumber), [shotPrompts, sceneNumber]);
   const slugline = scenes.find((scene) => scene.sceneNumber === sceneNumber)?.slugline || shots[0]?.sceneSlugline || `SCENE ${sceneNumber}`;
   const sources = useMemo<Source[]>(() => {
@@ -180,14 +182,14 @@ const BurstScenePanel: React.FC<Props> = ({ sceneNumber, scenes, onChangeScene, 
 
   return (
     <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-6" data-automation-id="burst-scene.panel">
-      <div className="bg-gray-900 border border-gray-700 rounded-2xl shadow-2xl w-full max-w-6xl max-h-[92vh] overflow-hidden flex flex-col">
-        <div className="p-4 border-b border-gray-800 flex items-center justify-between gap-4">
+      <div ref={box} role="dialog" aria-modal="true" aria-label="Fill scene from one image" className="app-modal w-full max-w-6xl max-h-[92vh] overflow-hidden flex flex-col">
+        <div className="app-modal-header p-4 flex items-center justify-between gap-4">
           <div>
-            <h3 className="text-lg font-bold text-white">Fill scene with Burst Frame</h3>
-            <p className="text-xs text-gray-400">One frame → 20 still compositions with hard cuts (same subject, set and light; only the camera changes). You choose which stills go into the storyboard.</p>
+            <h3 className="text-lg font-bold text-white">Fill scene from one image</h3>
+            <p className="text-xs text-gray-400">One image of the scene becomes a silent clip of about 5 seconds with 20 camera angles (Burst Frame), and you pay for one video. You choose which of the 20 stills go into the storyboard.</p>
           </div>
           <div className="flex items-center gap-3">
-            <select className="bg-gray-800 text-white text-xs font-bold py-1 px-2 rounded" value={sceneNumber} onChange={(e) => onChangeScene(Number(e.target.value))} data-automation-id="burst-scene.scene">
+            <select aria-label="Scene" className="app-select app-select--compact" value={sceneNumber} onChange={(e) => onChangeScene(Number(e.target.value))} data-automation-id="burst-scene.scene">
               {scenes.map((scene) => <option key={scene.sceneNumber} value={scene.sceneNumber}>Scene {scene.sceneNumber} · {scene.slugline}</option>)}
             </select>
             <button onClick={onClose} className="text-gray-400 hover:text-white text-xl font-bold" aria-label="Close">&times;</button>
@@ -214,7 +216,7 @@ const BurstScenePanel: React.FC<Props> = ({ sceneNumber, scenes, onChangeScene, 
 
             <label className="block text-[10px] uppercase tracking-wide text-gray-500">
               Video model (start frame)
-              <select className="mt-1 w-full bg-gray-800 text-white text-xs py-1.5 px-2 rounded normal-case" value={modelId} onChange={(e) => setModelId(e.target.value)} disabled={running} data-automation-id="burst-scene.model">
+              <select className="app-select app-select--compact mt-1 !w-full min-w-0 normal-case" value={modelId} onChange={(e) => setModelId(e.target.value)} disabled={running} data-automation-id="burst-scene.model">
                 {BURST_MODELS.map((entry) => <option key={entry.id} value={entry.id}>{entry.label}</option>)}
               </select>
             </label>
@@ -230,12 +232,12 @@ const BurstScenePanel: React.FC<Props> = ({ sceneNumber, scenes, onChangeScene, 
 
             <div className="grid grid-cols-2 gap-2 text-[10px] uppercase tracking-wide text-gray-500">
               <label>Subject
-                <select className="mt-1 w-full bg-gray-800 text-white text-xs py-1 px-2 rounded normal-case" value={subjectKind} onChange={(e) => setSubjectKind(e.target.value as BurstSubjectKind)}>
+                <select className="app-select app-select--compact mt-1 !w-full min-w-0 normal-case" value={subjectKind} onChange={(e) => setSubjectKind(e.target.value as BurstSubjectKind)}>
                   {SUBJECTS.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
                 </select>
               </label>
               <label>Light
-                <select className="mt-1 w-full bg-gray-800 text-white text-xs py-1 px-2 rounded normal-case" value={lighting} onChange={(e) => setLighting(e.target.value as BurstLighting)}>
+                <select className="app-select app-select--compact mt-1 !w-full min-w-0 normal-case" value={lighting} onChange={(e) => setLighting(e.target.value as BurstLighting)}>
                   <option value="continuous">Same as source</option>
                   <option value="time-of-day">Time-of-day variants (18–20)</option>
                 </select>
@@ -285,7 +287,7 @@ const BurstScenePanel: React.FC<Props> = ({ sceneNumber, scenes, onChangeScene, 
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="text-[10px] uppercase tracking-wide text-gray-500">Burst stills</div>
               {sceneJobs.length > 1 && (
-                <select className="bg-gray-800 text-white text-xs py-1 px-2 rounded" value={job?.id ?? ''} onChange={(e) => setJobId(e.target.value)}>
+                <select className="app-select app-select--compact" value={job?.id ?? ''} onChange={(e) => setJobId(e.target.value)}>
                   {sceneJobs.map((entry) => <option key={entry.id} value={entry.id}>{new Date(entry.createdAt).toLocaleTimeString()} · {entry.modelLabel} · {entry.status}</option>)}
                 </select>
               )}

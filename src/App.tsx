@@ -74,7 +74,8 @@ const App = observer(function App() {
             <div className="app-frame__body">
                 <Sidebar />
                 <div className="app-frame__content">
-                    {uiMode === 'pro' && !isDirector && requestSummaries.length > 0 && (
+                    {/* The Requests page says the same itself. */}
+                    {uiMode === 'pro' && !isDirector && activeWorkspace !== 'REQUESTS' && requestSummaries.length > 0 && (
                         <div className="app-banner">
                             <div>
                                 <div className="app-banner__title">Director requests</div>

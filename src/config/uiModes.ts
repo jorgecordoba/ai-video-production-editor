@@ -50,7 +50,6 @@ const MODE_WORKSPACES: Record<UIMode, Workspace[]> = {
 
 const BEGINNER_LABELS: Partial<Record<Workspace, string>> = {
     PROJECT: 'My Project',
-    ASSET_LIBRARY: 'Upload',
     IMAGE_GEN: 'Make Image',
     VIDEO_GEN: 'Make Video',
     VOICE: 'Make Voice',
@@ -60,8 +59,8 @@ const BEGINNER_LABELS: Partial<Record<Workspace, string>> = {
 
 /** The bar of the last pages has short names; in Simple they are those of the sidebar (#216). */
 const PAGE_BAR_LABELS: Record<UIMode, Partial<Record<Workspace, string>>> = {
-    beginner: { ASSET_LIBRARY: 'Upload', EDIT: 'Edit', EXPORT: 'Download' },
-    pro: { ASSET_LIBRARY: 'Media', EDIT: 'Edit', EXPORT: 'Deliver' },
+    beginner: { ASSET_LIBRARY: 'Library', EDIT: 'Edit', EXPORT: 'Download' },
+    pro: { ASSET_LIBRARY: 'Library', EDIT: 'Edit', EXPORT: 'Deliver' },
 };
 
 export const getPageBarLabel = (workspace: Workspace, mode: UIMode): string => PAGE_BAR_LABELS[mode][workspace] ?? workspace;

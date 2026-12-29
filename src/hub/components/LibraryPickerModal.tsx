@@ -17,7 +17,7 @@ export const LibraryPickerModal: React.FC<{
             <div className="bg-gray-900 border border-gray-700 rounded-2xl shadow-2xl w-full max-w-6xl max-h-[90vh] overflow-hidden" onClick={(e) => e.stopPropagation()}>
                 <div className="p-4 border-b border-gray-800 flex items-center justify-between">
                     <div>
-                        <div className="text-sm font-bold text-white">Asset Library</div>
+                        <div className="text-sm font-bold text-white">Library</div>
                         <div className="text-xs text-gray-400">Pick an image from recent projects.</div>
                     </div>
                     <button onClick={onClose} className="text-gray-400 hover:text-white text-xl font-bold">&times;</button>

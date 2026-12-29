@@ -1,4 +1,4 @@
-import { ShortcutAction, ShortcutMap } from '../types';
+import type { ShortcutAction, ShortcutMap } from '../types';
 
 type ShortcutSpec = {
   key: string;
@@ -16,9 +16,12 @@ export const SHORTCUT_DEFINITIONS: Array<{ id: ShortcutAction; label: string; de
   { id: 'open_about', label: 'Open About', description: 'About & Updates modal' },
   { id: 'workspace_project', label: 'Workspace: Project', description: 'Switch to Project Hub' },
   { id: 'workspace_edit', label: 'Workspace: Edit', description: 'Switch to Editor' },
-  { id: 'workspace_review', label: 'Workspace: Review', description: 'Switch to the review of the project' },
+  { id: 'workspace_review', label: 'Workspace: Director Review', description: 'Switch to Director Review, or to Continuity Check without the director role' },
   { id: 'workspace_requests', label: 'Workspace: Requests', description: 'Switch to Requests' },
 ];
+
+/** Without the developer flag its keys are free, also when an older version saved them (#223). */
+export const getOfferedShortcuts = (canOpenDesignSystem: boolean) => SHORTCUT_DEFINITIONS.filter(({ id }) => id !== 'open_design_system' || canOpenDesignSystem);
 
 export const DEFAULT_SHORTCUTS: ShortcutMap = {
   toggle_pricing: 'mod+shift+p',

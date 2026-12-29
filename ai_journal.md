@@ -3795,3 +3795,19 @@ Design proposal B1 of Personal - UX Designer, approved by the user. Before, Simp
 - **Tests:** the steps, the personas and damaged persona data in `headlessApp.test.ts`; Simple in both themes in `ui.mjs`, also what was begun in Pro.
 - **From the reviews (all fixed):** *Neon (HIGH):* a persona filter set in Pro hid shots with no way to clear it; a tool of Make Image that was working went out of view on the change to Simple. *(MEDIUM):* the project group was hidden together with the personas; the LoRA was remembered in render. *Security (Claude) and Security (Alt):* the text of a custom persona that was no longer chosen still went to context memory; damaged persona data could stop Project Hub. *Personal - UX Designer:* the moodboard of Script, the dot of the optional steps, the card of Local AI, a hover colour in the light theme. The name Upload against Library is #217.
 - **After them:** Neon, Security (Claude) and Personal - UX Designer approved the fixes; Personal - QA passed the seven points it was given (steps, personas, Make Image, names, Local AI, nothing lost on saving, damaged personas). What is left is #218: the moodboard section of Script says there is nothing when there is.
+
+## 2026-12-29: the last design proposals, B5 to B9 (#217, #220-#224)
+
+Proposals of Personal - UX Designer. The user saw a picture of each one, now and proposed, and said yes to all, and to "Library" as the one name of the media page.
+
+- **Video (#220):** the four tiles, the readiness grid and three of the four prices are gone. One line says what is missing, and the price is once beside "Create Video". The user did not know what Burst Frame did nor who the name beside it was: it is now "20 camera angles from one image", and "Fill scene from one image" in the Storyboard. The credit stays in the code.
+- **One look (#221):** Onboarding has the accent of the theme and one primary button; Images has one tab bar; Continuity Check has one "Run Analysis", and "Re-run Analysis" when there is a result.
+- **Less repetition (#222):** no project card in the sidebar, no links to other steps in the bar of World, one button in "Next step", no "Director requests" strip on Requests. Mode is in the profile menu only at 900 px or less, where the header hides it; the theme switch of that menu was hidden there by mistake.
+- **Names (#217, #222):** Library, AI Shot Director, Continuity Check, Director Review.
+- **#223:** Design System only with `?dev`; 2.35:1 and 2.39:1 once each.
+- **#224:** Quick Look has a minimum stage and the size in pixels; the steps are a strip under 1100 px.
+- **Tests:** unit tests for the readiness line, the shortcuts, the formats and the local sizes; `ui.mjs` checks each point in both themes.
+- **From the reviews (all fixed):** *Neon (MEDIUM), Security (Claude) (LOW):* Runway's price conditions (minimum, draft, images) were only on hover. *Neon (MEDIUM):* a local workflow made 2.39:1 as 16:9; an agent was told the old name of the format. *Security (Claude) (LOW):* "No price for this model" sounded free; Burst Frame promised exactly 5 seconds. *Security (Alt):* no findings.
+- **From Personal - UX Designer (all applied):** the window "Fill scene from one image" could not be read in the light theme and Escape did not close it; a small image in Quick Look has a stage; "More steps" is round in the strip.
+- **From Personal - QA:** `?dev` was lost when the page took its key out of the address: fixed, with a test. It also said that the character cards of Concept keep 3:4 with every format: that is meant (they are portraits); places, props and branding follow the format.
+- **Left:** #225, no price for the Seedance models in "Fill scene from one image" (it was so before).

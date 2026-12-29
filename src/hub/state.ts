@@ -51,7 +51,7 @@ export const hub = createStore({
     mergeDialogOpen: false,
     /** Shot shown in the Burst Frame dialog (Storyboard → "Burst Frame"). */
     burstShotNumber: null as number | null,
-    /** Scene whose "Fill scene with Burst Frame" panel is open. */
+    /** Scene whose "Fill scene from one image" panel is open. */
     burstSceneNumber: null as number | null,
     hubSceneNumber: null as number | null,
     filmingFocusShot: null as number | null,
@@ -290,7 +290,9 @@ export const setReferenceLoraScale = hub.setter('referenceLoraScale');
 export const setRunwayFilming = hub.setter('runwayFilming');
 export const setGeminiOmniFilming = hub.setter('geminiOmniFilming');
 export const setAdvancedShotNumber = hub.setter('advancedShotNumber');
-export const setReferenceAspectRatio = hub.setter('referenceAspectRatio');
+/** 239:100 is the same format as 2.39:1 under an older name (#223). */
+const storeAspectRatio = hub.setter('referenceAspectRatio');
+export const setReferenceAspectRatio = (ratio: AspectRatioOption) => storeAspectRatio(ratio === '239:100' ? '2.39:1' : ratio);
 export const setImageSize = hub.setter('imageSize');
 export const setUseGeminiContextMemory = hub.setter('useGeminiContextMemory');
 export const setUseStoryboardContinuityAutoRefine = hub.setter('useStoryboardContinuityAutoRefine');

@@ -106,10 +106,10 @@ export const StoryboardPhaseBar = observer(function StoryboardPhaseBar() {
                         <button
                             onClick={() => setBurstSceneNumber(effectiveSceneNumber !== null && burstScenes.some((scene) => scene.sceneNumber === effectiveSceneNumber) ? effectiveSceneNumber : burstScenes[0].sceneNumber)}
                             className="app-button app-secondary"
-                            title="One frame of the scene becomes 20 continuity-locked stills (hard cuts); you pick which fill the scene's shots"
-                            data-automation-id="storyboard.burst-frame"
+                            title="Makes one video with 20 camera angles of an image of the scene (Burst Frame), and you pick which stills fill the shots. You pay for one video."
+                            data-automation-id="storyboard.burst-scene"
                         >
-                            <FilmIcon className="w-5 h-5" /> {effectiveSceneNumber !== null ? `Fill scene ${effectiveSceneNumber} with Burst Frame` : 'Fill scene with Burst Frame'}
+                            <FilmIcon className="w-5 h-5" /> {effectiveSceneNumber !== null ? `Fill scene ${effectiveSceneNumber} from one image` : 'Fill scene from one image'}
                         </button>
                     )}
                     {allowedPhaseIds.includes('director') && (() => {
@@ -123,10 +123,10 @@ export const StoryboardPhaseBar = observer(function StoryboardPhaseBar() {
                                 title={sceneScoped
                                     ? `The Director reads only scene ${effectiveSceneNumber}, proposes its shots and merges them into the storyboard`
                                     : effectiveSceneNumber !== null
-                                        ? `Scene ${effectiveSceneNumber} has no matching heading in the script, so the Director page opens for the whole script`
+                                        ? `Scene ${effectiveSceneNumber} has no matching heading in the script, so AI Shot Director opens for the whole script`
                                         : 'Let the Director propose a shot list with camera, lighting and pacing notes'}
                             >
-                                <ClapperboardIcon className="w-4 h-4" /> {running ? `Directing scene ${directingScene}…` : sceneScoped ? `Direct scene ${effectiveSceneNumber}` : 'Director'}
+                                <ClapperboardIcon className="w-4 h-4" /> {running ? `Directing scene ${directingScene}…` : sceneScoped ? `Direct scene ${effectiveSceneNumber}` : 'AI Shot Director'}
                             </button>
                         );
                     })()}
@@ -135,7 +135,7 @@ export const StoryboardPhaseBar = observer(function StoryboardPhaseBar() {
                             type="button"
                             onClick={() => setBurstShotNumber(focusedStoryboardShot?.shot ?? storyboardVisibleShots[0]?.shot ?? shotPrompts[0].shot)}
                             className="app-button app-secondary"
-                            title={`Burst Frame: the selected shot's frame becomes ${BURST_FRAME_SETTINGS.shotCount} static setups with hard cuts in ${BURST_FRAME_SETTINGS.durationSeconds} s (no audio). Filming then uses this prompt.`}
+                            title={`Films the selected shot as ${BURST_FRAME_SETTINGS.shotCount} camera angles of its image, in one silent clip of about ${BURST_FRAME_SETTINGS.durationSeconds} seconds with hard cuts.`}
                             data-automation-id="storyboard.burst-frame"
                         >
                             <ClapperboardIcon className="w-4 h-4" /> Burst Frame{focusedStoryboardShot?.burstFrame ? ' ✓' : ''}

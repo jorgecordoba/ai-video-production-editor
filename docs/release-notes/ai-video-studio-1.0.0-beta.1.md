@@ -375,7 +375,7 @@ What an old project holds of those parts is not shown, but every save keeps it.
   counting the start frame); a repeated image is not added twice; uploads take images up to 20 MB.
 - Images of recent projects are offered only when they are files inside that project's folder.
 - Fixed: Create Video crashed as soon as a storyboard reference was added.
-- Create Video: Generation readiness, the Generate button and the cost are now at the top of the
+- Video: what is missing, the Create Video button and its one price are now at the top of the
   right column, above Latest results, instead of a bar pinned to the bottom of the form.
 - Filming: a shot's start and end frames are shown whole and large (up to 360 px tall) in the
   aspect ratio the shot is filmed in, instead of a thin cropped strip.
@@ -420,7 +420,9 @@ What an old project holds of those parts is not shown, but every save keeps it.
 - About (in the menu of the profile, top right, or Ctrl+Shift+I) shows the version, the credit to the original project and the licence.
 
 ## Behaviour changes
-- **Two interface modes, Simple and Pro.** Standard opened the same pages as Pro. Who had it gets Pro, which also has the Scene Wall board of the Storyboard, its PDF import in Script, and the design sheet.
+- **Two interface modes, Simple and Pro.** Standard opened the same pages as Pro. Who had it gets Pro, which also has the Scene Wall board of the Storyboard, and its PDF import in Script.
+- **New names of pages.** The media page is Library in both modes. The Director tool of the Storyboard is AI Shot Director, the Review step is Continuity Check, and the page of the director is Director Review.
+- **Mode** is in the header; in a narrow window it is in the profile menu.
 - The editor is not usable until a project is open: the page reopens the last one or asks for one.
 - LTX camera movements and Kling shot types that a project saved with old words, which the providers do not take, are ignored: choose them again.
 - LoRAs work only with the Z-Image models.

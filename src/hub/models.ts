@@ -33,7 +33,7 @@ export const CLAY_MODEL_OPTIONS = [
     { id: 'project', label: 'Project reference model' },
 ];
 
-export const ASPECT_RATIO_VALUES: AspectRatioOption[] = ['16:9', '9:16', '4:3', '3:4', '1:1', '21:9', '2.39:1', '235:100', '239:100'];
+export const ASPECT_RATIO_VALUES: AspectRatioOption[] = ['16:9', '9:16', '4:3', '3:4', '1:1', '21:9', '235:100', '2.39:1'];
 
 export type ModelAspectRatio = '16:9' | '9:16' | '4:3' | '3:4' | '1:1';
 

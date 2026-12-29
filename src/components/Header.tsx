@@ -130,7 +130,7 @@ const Header: React.FC<HeaderProps> = ({
     onOpenSettings,
     onOpenPricing,
     onOpenDesignSystem,
-    canOpenDesignSystem = true,
+    canOpenDesignSystem = false,
     theme = 'dark',
     onSelectTheme,
     uiMode,
@@ -556,7 +556,8 @@ const Header: React.FC<HeaderProps> = ({
                                             ))}
                                         </div>
                                     </div>
-                                    <div className="app-menu__field">
+                                    {/* The header has Simple | Pro; in a narrow window it is hidden there, and is here (#222). */}
+                                    <div className="app-menu__field app-menu__narrow">
                                         <label htmlFor="header-mode-select">Mode</label>
                                         <select
                                             id="header-mode-select"
@@ -569,7 +570,7 @@ const Header: React.FC<HeaderProps> = ({
                                             ))}
                                         </select>
                                     </div>
-                                    <p className="text-[11px] app-muted mt-1">
+                                    <p className="text-[11px] app-muted mt-1 app-menu__narrow">
                                         {uiModeOptions.find((option) => option.id === uiMode)?.description}
                                     </p>
                                 </div>

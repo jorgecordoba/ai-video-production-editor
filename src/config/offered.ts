@@ -5,3 +5,6 @@ export const offered = {
     /** The spoken conversation with Gemini: it would ask for the microphone and never start. */
     liveVoice: false,
 };
+
+/** Sheets for developers of the app: open the page with `?dev` in its address (#223). */
+export const developerTools = (search = typeof window === 'undefined' ? '' : window.location?.search ?? '') => new URLSearchParams(search).has('dev');

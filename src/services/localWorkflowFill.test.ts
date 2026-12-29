@@ -68,6 +68,7 @@ test('edit: unused reference slots are removed with their wiring', () => {
 
 test('aspect sizes are multiples of 16 and scale with the size setting', () => {
   assert.deepEqual(sizeForAspect('16:9'), [1344, 768]);
+  assert.deepEqual(sizeForAspect('2.39:1'), sizeForAspect('239:100'));
   const [w, h] = sizeForAspect('9:16', '2K');
   assert.equal(w % 16, 0);
   assert.equal(h % 16, 0);

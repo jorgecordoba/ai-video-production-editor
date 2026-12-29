@@ -99,7 +99,7 @@ export const HubNav = observer(function HubNav() {
 
             <div className={`project-hub__next ${nextReadinessItem ? 'project-hub__next--attention' : 'project-hub__next--ready'}`}>
                 <div className="project-hub-kicker">{nextReadinessItem ? 'Next step' : 'Ready to produce'}</div>
-                <div className="project-hub__next-title">{nextReadinessItem ? nextReadinessItem.label : 'Foundation is ready'}</div>
+                <div className="project-hub__next-title" data-lead={nextReadinessItem ? 'Next step: ' : ''}>{nextReadinessItem ? nextReadinessItem.label : 'Foundation is ready'}</div>
                 <p className="project-hub__next-text">
                     {nextReadinessItem
                         ? nextReadinessItem.detail
@@ -113,8 +113,8 @@ export const HubNav = observer(function HubNav() {
                             {nextReadinessItem.actionLabel}
                         </button>
                     )}
-                    {/* One button is enough when both would open the same step. */}
-                    {nextPhase && nextPhase.id !== nextReadinessItem?.phase && (
+                    {/* The step after this one is in the head of the page; here only when nothing is missing (#222). */}
+                    {nextPhase && !nextReadinessItem && (
                         <button type="button" className="app-button app-tertiary text-xs" onClick={() => setActivePhase(nextPhase.id)}>
                             Open {nextPhase.label}
                         </button>

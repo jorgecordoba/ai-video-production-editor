@@ -2685,7 +2685,7 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
     if (!item) throw new Error(`Media item ${String(mediaId)} not found.`);
     return { url: item.imageVersions?.[item.selectedVersionIndex ?? -1] || item.url, name: item.name };
   };
-  const moreTools = ([['relight', 'Relight'], ['photoreal', 'Photoreal check'], ['director', 'Director']] as const).filter(([id]) => showsTab(id));
+  const tabs = ([['generate', 'Generate'], ['moodboard', 'Moodboard'], ['relight', 'Relight'], ['photoreal', 'Photoreal check'], ['director', 'Director']] as const).filter(([id]) => showsTab(id));
   useLivePage('image_gen', {
     settings: {
       activeTab: { value: activeTab, set: setActiveTab, type: str, options: ['generate', 'moodboard', 'relight', 'photoreal', 'director'] },
@@ -2862,37 +2862,20 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
     <div className="studio-workspace p-6 h-full overflow-auto">
       <div className="max-w-6xl mx-auto space-y-6">
         {/* One tab alone says nothing. */}
-        {(!simple || showsTab('moodboard') || moreTools.length > 0) && (
-          <div className="flex flex-wrap items-center justify-between gap-2" data-automation-id="image-gen.tabs">
-            <div className="flex items-center gap-1 rounded-xl border border-white/8 bg-black/20 p-1">
-              {([['generate', 'Generate'], ['moodboard', 'Moodboard']] as const).filter(([id]) => showsTab(id)).map(([id, label]) => (
-                <button
-                  key={id}
-                  type="button"
-                  className={`app-button text-sm ${activeTab === id ? 'workspace-tab--active' : 'app-tertiary'}`}
-                  onClick={() => setActiveTab(id)}
-                  data-automation-id={`image-gen.tab.${id}`}
-                >
-                  {label}{id === 'moodboard' && moodboard.length > 0 ? ` (${moodboard.length})` : ''}
-                </button>
-              ))}
-            </div>
-            {moreTools.length > 0 && (
-              <div className="flex flex-wrap items-center gap-1.5 text-xs text-gray-400" data-automation-id="image-gen.more-tools">
-                <span className="mr-1 text-[10px] uppercase tracking-[0.14em] text-gray-500">More tools</span>
-                {moreTools.map(([id, label]) => (
-                  <button
-                    key={id}
-                    type="button"
-                    className={`rounded-full border px-2.5 py-1 transition-colors ${activeTab === id ? 'border-indigo-400/60 bg-indigo-500/10 text-indigo-200' : 'border-white/10 hover:border-white/25 hover:text-gray-200'}`}
-                    onClick={() => setActiveTab(id)}
-                    data-automation-id={`image-gen.tab.${id}`}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-            )}
+        {tabs.length > 1 && (
+          <div className="toolbar-segmented toolbar-segmented--tabs" role="group" aria-label="Image tools" data-automation-id="image-gen.tabs">
+            {tabs.map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                aria-pressed={activeTab === id}
+                className={`toolbar-segmented__item ${activeTab === id ? 'toolbar-segmented__item--active' : ''}`}
+                onClick={() => setActiveTab(id)}
+                data-automation-id={`image-gen.tab.${id}`}
+              >
+                {label}{id === 'moodboard' && moodboard.length > 0 ? ` (${moodboard.length})` : ''}
+              </button>
+            ))}
           </div>
         )}
 
@@ -4643,7 +4626,7 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
                                   className="app-button app-primary text-xs w-full"
                                   onClick={() => onAnimateImage(item)}
                                 >
-                                  Animate in Video Gen
+                                  Animate in Video
                                 </button>
                               )}
                               {activeTab === 'photoreal' && (

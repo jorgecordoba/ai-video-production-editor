@@ -27,6 +27,7 @@ const ASPECT_SIZES: Record<string, [number, number]> = {
   '2:1': [1408, 704],
   '235:100': [1504, 640],
   '239:100': [1528, 640],
+  '2.39:1': [1528, 640],
 };
 
 /** Width/height for an aspect ratio at roughly 1 MP (2K/4K scale up, rounded to 16 px). */

@@ -70,9 +70,9 @@ export const getModelsTool: ProjectHubStudioAutomationBindings['getModels'] = ()
 };
 
 export const setModelsTool: ProjectHubStudioAutomationBindings['setModels'] = ({ imageModel, videoModel: nextVideoModel, aspectRatio }) => {
-    const { referenceImageModel, videoModel, referenceAspectRatio } = hub.get();
+    const { referenceImageModel, videoModel } = hub.get();
     if (aspectRatio !== undefined) {
-        if (!ASPECT_RATIO_VALUES.includes(aspectRatio as AspectRatioOption)) throw new Error(`Unknown aspect ratio: ${aspectRatio}. Use one of ${ASPECT_RATIO_VALUES.join(', ')}.`);
+        if (aspectRatio !== '239:100' && !ASPECT_RATIO_VALUES.includes(aspectRatio as AspectRatioOption)) throw new Error(`Unknown aspect ratio: ${aspectRatio}. Use one of ${ASPECT_RATIO_VALUES.join(', ')}.`);
         setReferenceAspectRatio(aspectRatio as AspectRatioOption);
     }
     if (imageModel !== undefined) {
@@ -88,7 +88,7 @@ export const setModelsTool: ProjectHubStudioAutomationBindings['setModels'] = ({
     return {
         imageModel: imageModel ?? referenceImageModel,
         videoModel: nextVideoModel ?? videoModel,
-        aspectRatio: aspectRatio ?? referenceAspectRatio,
+        aspectRatio: hub.now().referenceAspectRatio,
     };
 };
 

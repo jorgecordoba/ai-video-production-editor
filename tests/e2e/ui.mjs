@@ -211,6 +211,14 @@ const checks = async (theme) => {
     assert.equal(await styleOf(burst.locator('> div'), 'backgroundColor'), await page.evaluate(() => { const probe = document.body.appendChild(document.createElement('i')); probe.style.background = 'var(--app-panel)'; const color = getComputedStyle(probe).backgroundColor; probe.remove(); return color; }));
     await see('burst');
     await page.keyboard.press('Escape');
+    // Its window for a whole scene can be read in both themes, and Escape closes it (#220).
+    await page.getByRole('button', { name: /^Fill scene .*from one image$/ }).click();
+    const scene = page.getByRole('dialog', { name: 'Fill scene from one image' });
+    await scene.waitFor();
+    assert.doesNotMatch(await styleOf(scene, 'backgroundColor'), /rgba/, 'the page is seen through the window');
+    await see('burst-scene');
+    await page.keyboard.press('Escape');
+    await scene.waitFor({ state: 'detached' });
 
     // The window of a shot stays inside of the page (#203).
     await goToWorkspace(page, 'project');
@@ -233,6 +241,68 @@ const checks = async (theme) => {
     assert.doesNotMatch(await page.getByPlaceholder(/CYBERPUNK/).getAttribute('placeholder'), /\\n/);
     await goToWorkspace(page, 'requests');
     assert.equal(await page.getByText(/^\s*·|·\s*$/).count(), 0, 'a stray dot (#213)');
+
+    // Video says each thing once, and its price has its date (#220).
+    await goToWorkspace(page, 'video_gen');
+    const action = page.getByTestId('video-gen.action-panel');
+    await action.getByText('Add the scene description').waitFor();
+    assert.equal(await action.getByRole('button', { name: 'Create Video' }).isDisabled(), true);
+    const price = page.locator('[data-automation-id="video-gen.cost"]');
+    assert.match(await price.textContent(), /\$\d/);
+    assert.match(await price.getAttribute('title'), /Price (updated|checked)/);
+    assert.equal(await page.locator('main').getByText(/\$\d+\.\d\d/).count(), 1, 'the price is on the page more than once');
+    await page.locator('[data-automation-id="burst-frame.toggle"] input').check();
+    await see('video');
+
+    // One way on from World, one button for the analysis (#221, #222).
+    await goToWorkspace(page, 'project');
+    await goToPhase(page, 'worldbuilding');
+    await page.locator('.wb-bar').waitFor();
+    assert.equal(await page.locator('.wb-bar').getByText('Concept').count(), 0);
+    await goToPhase(page, 'review');
+    await page.getByRole('button', { name: 'Run Analysis' }).waitFor();
+    assert.equal(await page.getByRole('button', { name: /Analyze Project|Re-run/ }).count(), 0);
+    await see('continuity-check');
+
+    // The formats have clean names, once each (#223); the steps are a strip on a tablet (#224).
+    await goToPhase(page, 'concept');
+    for (const [name, count] of [['2.35:1', 1], ['2.39:1', 1], ['239:100', 0], ['235:100', 0]]) assert.equal(await page.getByRole('button', { name, exact: true }).count(), count, name);
+    const profile = page.locator('.toolbar-avatar').first();
+    await profile.click();
+    assert.equal(await page.locator('#header-mode-select').isVisible(), false);
+    assert.equal(await page.getByText('Design System').count(), 0);
+    await page.keyboard.press('Escape');
+    await page.setViewportSize(TABLET);
+    const strip = await boxOf(page.locator('.project-hub__nav'));
+    assert.ok(strip.bottom - strip.top < 260, `the steps take ${strip.bottom - strip.top} px`);
+    await page.locator('.project-hub__checklist summary').click();
+    await page.locator('.project-hub__check').first().waitFor();
+    await page.locator('.project-hub__checklist summary').click();
+    await page.locator('.project-hub__scroll').evaluate((node) => { node.scrollTop = 0; });
+    await see('steps-tablet');
+    await profile.click();
+    await page.locator('#header-mode-select').waitFor();
+    await page.getByRole('radio', { name: 'Light', exact: true }).waitFor();
+    await see('profile-tablet');
+    await page.keyboard.press('Escape');
+    await page.setViewportSize(BIG);
+
+    // A small image has a stage, and its size in the title.
+    await goToWorkspace(page, 'asset_library');
+    await page.locator('.lib-card__frame').first().dblclick();
+    await page.getByTestId('quick-look-size').waitFor();
+    const stage = await boxOf(page.locator('.lib-quicklook__body'));
+    assert.ok(stage.bottom - stage.top > 300);
+    await see('quick-look');
+    await page.locator('.lib-quicklook').getByRole('button', { name: 'Close' }).click();
+
+    // The developer flag stays in the address when the key goes, and shows the sheet (#223).
+    const key = await page.evaluate(() => localStorage.getItem('studio-server-key'));
+    await page.goto(`${new URL(page.url()).origin}/?dev#studio-key=${key}`);
+    await page.locator('.toolbar-project__status-text', { hasText: /Saved|not saved/ }).waitFor();
+    assert.equal(new URL(page.url()).search + new URL(page.url()).hash, '?dev');
+    await profile.click();
+    await page.getByRole('button', { name: 'Design System' }).waitFor();
     console.log(`ok: ${theme}`);
   } finally { await studio.close(); }
 };
@@ -294,11 +364,11 @@ const simple = async (theme) => {
     await page.locator('[data-automation-id="image-gen.format"]').waitFor();
     assert.equal(await tool('director').count(), 0);
 
-    for (const [workspace, name] of [['asset_library', 'Upload'], ['edit', 'Edit'], ['export', 'Download']]) {
+    for (const [workspace, name] of [['asset_library', 'Library'], ['edit', 'Edit'], ['export', 'Download']]) {
       await goToWorkspace(page, workspace);
       assert.equal((await page.locator('.post-pagebar__page--active').textContent()).trim(), name);
       if (workspace === 'export') await page.getByRole('heading', { name: 'Download', exact: true }).waitFor();
-      if (workspace === 'edit') { await page.getByRole('button', { name: 'Open Upload' }).waitFor(); await see('edit'); }
+      if (workspace === 'edit') { await page.getByRole('button', { name: 'Open Library' }).waitFor(); await see('edit'); }
     }
 
     // Local AI is in Settings.

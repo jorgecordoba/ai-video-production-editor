@@ -2,7 +2,7 @@ import type { UserProfile, Workspace } from '../types';
 import { filterWorkspacesForRole, getAllowedWorkspacesForMode } from '../config/uiModes';
 import { backend } from '../backend/client.ts';
 import { resolveWorkspaceNav } from '../config/workspaceNav';
-import { offered } from '../config/offered.ts';
+import { developerTools, offered } from '../config/offered.ts';
 import { derived } from '../state/store.ts';
 import { app, setActiveProfileId, setIsAssistantVisible, setProfiles, setShowOnboarding, setShowSettings } from './appState.ts';
 import { projectLabel } from '../utils/projectName.ts';
@@ -21,7 +21,7 @@ export const getActiveProfile = derived(() => {
 
 export const getIsDirector = derived(() => getActiveProfile()?.role === 'director');
 
-export const getCanOpenDesignSystem = derived(() => app.get().uiMode === 'pro');
+export const getCanOpenDesignSystem = derived(() => app.get().uiMode === 'pro' && developerTools());
 
 export const getShowLiveConversationTool = derived(() => offered.liveVoice && app.get().uiMode !== 'beginner');
 
@@ -130,17 +130,4 @@ export const getWorkspaceNav = derived(() => {
         showReview: isDirector,
         showRequests: !isDirector,
     });
-});
-
-export const getSidebarProjectStatus = derived<{ label: string; tone: 'ready' | 'busy' | 'attention' }>(() => {
-    const { isProjectLoading, isProjectSaving, isAutoSaving, projectPath, readOnlyVersion, saveIssue, changesAfterSave } = app.get();
-    return isProjectLoading
-        ? { label: 'Loading', tone: 'busy' }
-        : isProjectSaving
-            ? { label: 'Saving', tone: 'busy' }
-            : isAutoSaving
-                ? { label: 'Auto-saving', tone: 'busy' }
-                : projectPath
-                    ? readOnlyVersion !== null ? { label: 'Read-only', tone: 'attention' } : saveIssue ? { label: saveIssue.label, tone: 'attention' } : changesAfterSave ? { label: 'Changes not saved', tone: 'attention' } : { label: 'Saved', tone: 'ready' }
-                    : { label: 'Choose a folder', tone: 'attention' };
 });

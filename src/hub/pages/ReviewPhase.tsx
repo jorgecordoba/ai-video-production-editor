@@ -27,7 +27,7 @@ export const ReviewPhase = observer(function ReviewPhase() {
         <div className="space-y-6">
             <div className="phase-bar flex justify-between items-center">
                 <div>
-                    <h2 className="text-2xl font-bold text-white">Project Review & Analysis</h2>
+                    <h2 className="text-2xl font-bold text-white">Continuity Check & Analysis</h2>
                     <p className="text-gray-400 text-sm mt-1">AI-powered continuity checks and quality assurance.</p>
                 </div>
                 <div className="flex gap-3">
@@ -45,12 +45,12 @@ export const ReviewPhase = observer(function ReviewPhase() {
                     >
                         <PlayIcon className="w-5 h-5" /> Re-Film Drift Queue
                     </button>
-                    <button
-                        onClick={handleAnalyzeDraft}
-                        className="app-button app-primary"
-                    >
-                        <MagicWandIcon className="w-5 h-5" /> Analyze Project
-                    </button>
+                    {/* Without an analysis its button is in the middle of the page (#221). */}
+                    {reviewFeedback && (
+                        <button onClick={handleAnalyzeDraft} className="app-button app-secondary">
+                            <MagicWandIcon className="w-5 h-5" /> Re-run Analysis
+                        </button>
+                    )}
                     <button
                         onClick={handleExportRoughCut}
                         disabled={shotPrompts.filter(s => s.videoUrl).length === 0}
@@ -225,7 +225,7 @@ export const ReviewPhase = observer(function ReviewPhase() {
                     <div className="pk-card pk-card--accent mb-5">
                         <MagicWandIcon className="w-10 h-10 text-indigo-400/60" />
                     </div>
-                    <h3 className="text-xl font-bold text-white mb-2">Ready for Review</h3>
+                    <h3 className="text-xl font-bold text-white mb-2">No analysis yet</h3>
                     <p className="text-gray-400 max-w-md text-center text-sm mb-2">Let the AI Producer analyze your project draft for continuity, pacing, and visual consistency before export.</p>
                     <div className="flex flex-wrap gap-2 text-[10px] text-gray-500 mb-6">
                         <span className="px-2 py-1 rounded-full bg-gray-800/60 border border-gray-700/50">Continuity Check</span>
@@ -233,7 +233,7 @@ export const ReviewPhase = observer(function ReviewPhase() {
                         <span className="px-2 py-1 rounded-full bg-gray-800/60 border border-gray-700/50">Visual Consistency</span>
                         <span className="px-2 py-1 rounded-full bg-gray-800/60 border border-gray-700/50">Shot-by-Shot Feedback</span>
                     </div>
-                    <button onClick={handleAnalyzeDraft} className="bg-indigo-600 hover:bg-indigo-500 text-white font-bold py-2.5 px-8 rounded-lg shadow-lg shadow-indigo-500/20 transition-all hover:shadow-indigo-500/30 hover:scale-[1.02]">
+                    <button onClick={handleAnalyzeDraft} className="app-button app-primary">
                         Run Analysis
                     </button>
                 </div>

@@ -196,7 +196,7 @@ const OnboardingModal: React.FC<OnboardingModalProps> = ({
       <div className="app-modal w-full max-w-2xl max-h-[90vh] overflow-y-auto">
         {/* Header */}
         <div className="flex items-center gap-3 p-6 pb-0">
-          <div className="p-3 rounded-xl bg-indigo-500/10 border border-indigo-400/30 flex-shrink-0">
+          <div className="p-3 rounded-xl border welcome__on flex-shrink-0">
             <MagicWandIcon className="w-7 h-7 welcome__accent" />
           </div>
           <div className="flex-1 min-w-0">
@@ -217,7 +217,7 @@ const OnboardingModal: React.FC<OnboardingModalProps> = ({
         {/* Progress bar */}
         <div className="mx-6 mt-4 h-1 rounded-full welcome__bar">
           <div
-            className="h-full rounded-full bg-indigo-500 transition-all duration-500"
+            className="h-full rounded-full welcome__fill transition-all duration-500"
             style={{ width: `${((step + 1) / totalSteps) * 100}%` }}
           />
         </div>
@@ -237,7 +237,7 @@ const OnboardingModal: React.FC<OnboardingModalProps> = ({
                     onClick={() => handleSelectMode(card.id)}
                     className={`text-left p-5 rounded-xl border-2 transition-all duration-200 ${
                       selectedMode === card.id
-                        ? 'border-indigo-400 bg-indigo-500/15 shadow-lg shadow-indigo-500/10'
+                        ? 'welcome__on shadow-lg'
                         : ' welcome__card  '
                     }`}
                   >
@@ -280,7 +280,7 @@ const OnboardingModal: React.FC<OnboardingModalProps> = ({
                     onClick={() => onSelectTheme(option.id)}
                     className={`p-3 rounded-xl border-2 text-sm font-medium transition-all ${
                       theme === option.id
-                        ? 'border-indigo-400 bg-indigo-500/15 welcome__text'
+                        ? 'welcome__on welcome__text'
                         : ' welcome__card app-muted  '
                     }`}
                   >
@@ -437,7 +437,7 @@ const OnboardingModal: React.FC<OnboardingModalProps> = ({
               <div className="flex items-center gap-3 flex-wrap">
                 <button
                   type="button"
-                  className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold rounded-lg transition-colors"
+                  className="app-button app-secondary text-xs"
                   onClick={onOpenAssistant}
                 >
                   Open Assistant
@@ -476,7 +476,7 @@ const OnboardingModal: React.FC<OnboardingModalProps> = ({
             {isLast ? (
               <button
                 type="button"
-                className="px-5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold rounded-lg transition-colors"
+                className="app-button app-primary text-xs"
                 onClick={() => onComplete(markCompleted)}
               >
                 Start Creating →
@@ -484,7 +484,7 @@ const OnboardingModal: React.FC<OnboardingModalProps> = ({
             ) : (
               <button
                 type="button"
-                className="px-5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold rounded-lg transition-colors"
+                className="app-button app-primary text-xs"
                 onClick={next}
               >
                 Next →

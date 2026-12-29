@@ -38,7 +38,7 @@ export const IMAGE_GEN_TOOL_MODULE = createLivePageModule({
     { name: 'reuse_history', description: 'Load the settings of a previous generation (history id from get_state).', parameters: { historyId: { type: 'string' } }, required: ['historyId'] },
     { name: 'reuse_prompt', description: 'Load a prompt into the generator.', parameters: { prompt: { type: 'string' } }, required: ['prompt'] },
     { name: 'clear_completed_jobs', description: 'Clear finished jobs from the job list.' },
-    { name: 'animate_in_video_gen', description: 'Send an image to Create › Video as start frame ("Animate in Video Gen").', parameters: { mediaId: { type: 'string' } }, required: ['mediaId'] },
+    { name: 'animate_in_video_gen', description: 'Send an image to Create › Video as start frame ("Animate in Video").', parameters: { mediaId: { type: 'string' } }, required: ['mediaId'] },
     { name: 'comfy_connect', description: 'ComfyUI: connect to comfyUrl and load its models.' },
     { name: 'comfy_start', description: 'ComfyUI: start the local ComfyUI process (comfyLaunchCommand/Args/Cwd).' },
     { name: 'comfy_stop', description: 'ComfyUI: stop the local ComfyUI process.', destructive: true },
