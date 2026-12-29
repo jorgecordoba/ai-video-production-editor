@@ -17,6 +17,7 @@ import {
     setFullResView,
     setIsDirectorVoiceOpen,
     setLibrarySearch,
+    setNotice,
     setRelightColor,
     setRelightDirectionId,
     setRelightEnvironment,
@@ -62,7 +63,9 @@ import { getCurrentPhaseIndex, getNextPhase } from '../hub/progress.ts';
 import { getIsMultiAngleModel } from '../hub/referenceModels.ts';
 import { getSameAsImageModelLabel } from '../hub/editModels.ts';
 import { getActiveInpaintShot } from '../hub/shotEdit.ts';
-import { getCompareShot, getCompareVersions } from '../hub/versions.ts';
+import { getCompareShot, getCompareVersions, getMainImageChange } from '../hub/versions.ts';
+import { ReferenceHistory } from '../hub/components/ReferenceHistory.tsx';
+import { pushUiStatus } from '../hub/status.ts';
 import { getDirectorLiveSystemInstruction } from '../hub/script.ts';
 
 const ProjectHubWorkspace = observer(function ProjectHubWorkspace() {
@@ -72,6 +75,7 @@ const ProjectHubWorkspace = observer(function ProjectHubWorkspace() {
         voicePickerTarget,
         isLoading,
         error,
+        notice,
         activePhase,
         outfitImageModel,
         angleImageModel,
@@ -114,6 +118,7 @@ const ProjectHubWorkspace = observer(function ProjectHubWorkspace() {
     const compareShot = getCompareShot();
     const compareVersions = getCompareVersions();
     const activeCharacter = getActiveCharacter();
+    const fullResReference = fullResView?.referenceId ? references.find(({ id }) => id === fullResView.referenceId) : undefined;
     const filteredLibraryAssets = getFilteredLibraryAssets();
     const directorLiveSystemInstruction = getDirectorLiveSystemInstruction();
     const [attempt, setAttempt] = useState(0);
@@ -278,11 +283,25 @@ const ProjectHubWorkspace = observer(function ProjectHubWorkspace() {
                     onCreatureStep={handleCreatureStep}
                 />
             )}
+            <ReferenceHistory />
+            <div className="hub-notice-place" role="status">
+                {notice && (
+                    <div className="hub-notice">
+                        <span>{notice}</span>
+                        <button type="button" onClick={() => setNotice(null)} className="edit-icon-btn" aria-label="Close this message">&times;</button>
+                    </div>
+                )}
+            </div>
             {fullResView && (
                 <FullResModal
                     url={fullResView.url}
                     title={fullResView.title}
                     onClose={() => setFullResView(null)}
+                    onSetMain={fullResReference && fullResReference.imageUrl !== fullResView.url ? () => {
+                        patchReference(fullResReference.id, (now) => getMainImageChange(now, fullResView.url));
+                        pushUiStatus(`${fullResView.title || 'The picture'} is now the main image. The one before is in the history.`);
+                        setFullResView(null);
+                    } : undefined}
                 />
             )}
             <LibraryPickerModal

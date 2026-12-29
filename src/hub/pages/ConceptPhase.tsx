@@ -11,7 +11,9 @@ import { estimateRunwayImageCost, isRunwayImageModel, RUNWAY_IMAGE_SPECS, runway
 import { groupImageModelsByHost } from '../../utils/imageModelHosts';
 import { liveImageModelEnv } from '../../services/modelAvailability';
 import { imagePriceTitle } from '../../utils/imagePrices';
-import { handleGenerateAllConcepts, handleGenerateAllPrompts } from '../concepts.ts';
+import { handleGenerateAllConcepts } from '../concepts.ts';
+import { cancelPromptBatch, needsPrompt, writeMissingPrompts } from '../promptWriting.ts';
+import { projectStore } from '../../project/session.ts';
 import {
     hub,
     setImageSize,
@@ -37,7 +39,12 @@ export const ConceptPhase = observer(function ConceptPhase() {
         referenceLoraUrl,
         referenceLoraScale,
         styleSuggestions,
+        promptBatch,
     } = hub.get();
+    const { references } = projectStore.get();
+    const promptsMissing = references.filter(needsPrompt).length;
+    const imagesMissing = references.filter((ref) => !ref.imageUrl).length;
+    const price = projectImagePrice(referenceImageModel, referenceAspectRatio, 0);
     return (
         <div className="space-y-8">
             <WaitingResults kind="image" />
@@ -49,24 +56,36 @@ export const ConceptPhase = observer(function ConceptPhase() {
                 </div>
                     <div className="phase-bar__actions">
                     <>
-                        <button
-                            onClick={handleGenerateAllPrompts}
-                            className="app-button app-secondary"
-                        >
-                            <EditIcon className="w-5 h-5" /> Write All Prompts
-                        </button>
+                        {promptBatch ? (
+                            <div className="prompt-writing" data-testid="prompt-batch">
+                                <span className="pk-spinner" aria-hidden="true" />
+                                <span className="prompt-writing__text" role="status">Writing prompt {promptBatch.index} of {promptBatch.total} ({promptBatch.name || 'Untitled'})…</span>
+                                <button type="button" className="edit-text-btn edit-text-btn--outline" onClick={cancelPromptBatch}>Cancel</button>
+                            </div>
+                        ) : (
+                            <button
+                                onClick={() => void writeMissingPrompts()}
+                                disabled={promptsMissing === 0}
+                                title={promptsMissing === 0 ? 'Every reference has its prompt' : 'In all of Concept: characters, environments, props and branding. AI writes them from the descriptions; no images are made.'}
+                                className="app-button app-secondary"
+                            >
+                                <EditIcon className="w-5 h-5" /> {promptsMissing === 0 ? 'All prompts written' : `Write ${promptsMissing} missing prompt${promptsMissing === 1 ? '' : 's'}`}
+                            </button>
+                        )}
                         <button
                             onClick={handleGenerateAllConcepts}
-                            className="app-button app-primary"
+                            disabled={imagesMissing === 0}
+                            title={imagesMissing === 0 ? 'Every reference has its image' : 'In all of Concept. Asks once, with the price, before anything is made'}
+                            className={`app-button ${imagesMissing === 0 ? 'app-secondary' : 'app-primary'}`}
                         >
-                            <MagicWandIcon className="w-5 h-5" /> Generate All
+                            <MagicWandIcon className="w-5 h-5" /> {imagesMissing === 0 ? 'All images made' : `Generate ${imagesMissing} missing image${imagesMissing === 1 ? '' : 's'}`}
                         </button>
                     </>
                     </div>
                 </div>
                 <div className="phase-bar__tools">
                     <AspectRatioPicker value={referenceAspectRatio} onChange={setReferenceAspectRatio} />
-                    <label className="inline-flex items-center gap-2 rounded-md border border-gray-700 bg-gray-900 px-3 py-1 text-xs font-semibold text-gray-200" title="Before Generate and Generate again on a card: the model, the final text and the images it sends (untick any); Generate All asks once. Outfits, ages, sheets, angles, Creature Workshop and Marketing ask the same way; several images from one click always ask once. The same setting as in Storyboard.">
+                    <label className="inline-flex items-center gap-2 rounded-md border border-gray-700 bg-gray-900 px-3 py-1 text-xs font-semibold text-gray-200" title="Before Generate and Generate again on a card: the model, the final text and the images it sends (untick any); Generate missing images asks once. Outfits, ages, sheets, angles, Creature Workshop and Marketing ask the same way; several images from one click always ask once. The same setting as in Storyboard.">
                         <input
                             type="checkbox"
                             checked={!skipImageReview}
@@ -93,7 +112,7 @@ export const ConceptPhase = observer(function ConceptPhase() {
                         />
                         {(referenceImageModel === 'gemini-pro' || referenceImageModel === 'nano' || referenceImageModel === 'nano-21' || referenceImageModel === 'nano-3' || referenceImageModel === 'nano-banana-2-fal' || referenceImageModel === 'nano-banana-21-fal' || referenceImageModel === 'wan-2.7-image-pro' || referenceImageModel === 'seedream' || referenceImageModel === 'qwen-image-21-fal' || referenceImageModel === 'machgen-flux2-dev' || referenceImageModel === 'machgen-hidream-o1' || isRunwayImageModel(referenceImageModel)) && (
                             <select
-                                title={imagePriceTitle(projectImagePrice(referenceImageModel, referenceAspectRatio, 0))}
+                                title={imagePriceTitle(price)}
                                 value={imageSize}
                                 onChange={(e) => setImageSize(e.target.value as any)}
                                 className="bg-gray-700 text-white text-xs font-bold py-1 px-2 rounded focus:outline-none"
@@ -117,6 +136,7 @@ export const ConceptPhase = observer(function ConceptPhase() {
                                 )}
                             </select>
                         )}
+                        {price?.label && <span className="px-2 text-xs text-gray-300 whitespace-nowrap shrink-0 tabular-nums" title={imagePriceTitle(price)} data-testid="concept-image-price">{price.label}{price.usd ? ' per image' : ''}</span>}
                     </div>
                     {(['z-image', 'z-turbo'] as ReferenceImageModel[]).includes(referenceImageModel) && (
                         <div className="flex items-center gap-2 bg-gray-800 p-1 rounded-lg border border-gray-700">

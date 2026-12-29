@@ -1958,30 +1958,39 @@ export const generateReferenceDetails = async (
     name: string,
     description: string,
     scriptContext?: string,
-    style?: string
+    style?: string,
+    /** Stops the request, and that it is tried again. */
+    signal?: AbortSignal,
 ): Promise<{ prompt: string, tags: string[] }> => {
     const userPrompt = buildReferenceDetailsPrompt(type, name, description, scriptContext, style);
 
     if (shouldUseReplicateForGoogleModels()) {
-        try {
-            const text = await generateTextWithGemini3ProReplicate(userPrompt, {
-                systemPrompt: 'Return only valid JSON. No markdown, no commentary.',
-            });
-            const parsed = parseReferenceDetails(parseJsonFromText<unknown>(text, 'ReferenceDetails'));
-            if (!parsed) throw new Error('The reply had no prompt.');
-            return parsed;
-        } catch {
-            const fallbackStyle = style || 'Cinematic, Photorealistic';
-            return { prompt: `${fallbackStyle}. ${description}`, tags: [] };
-        }
+        signal?.throwIfAborted();
+        const text = await generateTextWithGemini3ProReplicate(userPrompt, {
+            systemPrompt: 'Return only valid JSON. No markdown, no commentary.',
+        });
+        const parsed = parseReferenceDetails(parseJsonFromText<unknown>(text, 'ReferenceDetails'));
+        if (!parsed) throw new Error('The reply had no prompt.');
+        return parsed;
     }
 
     const ai = getAiClient();
-    const response: GenerateContentResponse = await withRetry(() => ai.models.generateContent(agentStep('Reference details', {
-        model: GEMINI_TEXT_MODEL_FLASH,
-        contents: userPrompt,
-        config: { responseMimeType: "application/json" },
-    })));
+    const response: GenerateContentResponse = await withRetry(async () => {
+        try {
+            signal?.throwIfAborted();
+            return await ai.models.generateContent(agentStep('Reference details', {
+                model: GEMINI_TEXT_MODEL_FLASH,
+                contents: userPrompt,
+                config: {
+                    responseMimeType: "application/json",
+                    responseSchema: { type: Type.OBJECT, properties: { prompt: { type: Type.STRING }, tags: { type: Type.ARRAY, items: { type: Type.STRING } } }, required: ['prompt', 'tags'] },
+                    ...(signal ? { abortSignal: signal } : {}),
+                },
+            }));
+        } catch (error) {
+            throw signal?.aborted ? Object.assign(new Error('Stopped.'), { final: true }) : error;
+        }
+    });
 
     let parsed: { prompt: string; tags: string[] } | null = null;
     try {
@@ -1989,8 +1998,9 @@ export const generateReferenceDetails = async (
     } catch {
         parsed = null;
     }
-    // A reply that is not { prompt: text } falls back to the description.
-    return parsed || { prompt: [style, description].filter(Boolean).join('. '), tags: [] };
+    // Said, not covered with the description: the user would read it as what AI wrote (#228).
+    if (!parsed) throw new Error('The reply had no prompt.');
+    return parsed;
 };
 
 export const generateCharacterProfile = async (payload: {

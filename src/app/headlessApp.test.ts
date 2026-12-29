@@ -8,6 +8,7 @@ const app = await startHeadlessApp({
   projects: 'services/projectService.ts', session: 'project/session.ts', state: 'app/appState.ts', tools: 'app/agentTools.ts', open: 'project/lifecycle/open.ts', save: 'project/lifecycle/save.ts', film: 'hub/filmShot.ts',
   cloud: 'project/lifecycle/cloud.ts', usage: 'app/usage.ts', rates: 'app/costRates.ts', effective: 'app/effectiveCostRates.ts', hub: 'hub/state.ts', reviewGate: 'hub/reviewGate.ts', director: 'hub/director.ts', writers: 'project/lifecycle/sessionWriters.ts',
   store: 'state/store.ts', references: 'hub/references.ts', tracker: 'utils/usageTracker.ts', agentState: 'app/studioAgent.ts', sync: 'hub/scriptSync.ts', automation: 'hub/automation.ts', status: 'hub/status.ts', access: 'app/access.ts', offered: 'config/offered.ts', paid: 'services/paidMedia.ts', journal: 'utils/runwayTaskJournal.ts', pending: 'utils/runwayPendingTasks.ts', jobs: 'services/providerTasks.ts', consent: 'services/paidConsent.ts', payments: 'app/agentPayments.ts', assistant: 'app/assistantTools.ts', library: 'app/library.ts', script: 'hub/script.ts', filming: 'hub/filmingSettings.ts', batch: 'hub/filmBatch.ts', guard: 'mcp/paidGuard.ts', progress: 'hub/progress.ts', phase: 'hub/phase.ts', personas: 'hub/personas.ts', memory: 'services/geminiEmbeddingService.ts',
+  prompts: 'hub/promptWriting.ts', render: 'hub/referenceRender.ts', compose: 'hub/prompts/references.ts', versions: 'hub/versions.ts', concepts: 'hub/concepts.ts',
 });
 const { projectAgentExecutor: agent } = app.tools;
 const { projectStore } = app.session;
@@ -442,7 +443,12 @@ test('work that ends after another project was opened says nothing there', async
   handleError(new Error('late'));
   pushUiStatus('late');
   loadingOfOne(false);
-  assert.deepEqual([hub.now().error, hub.now().isLoading], [null, 'Writing two']);
+  assert.deepEqual([hub.now().error, hub.now().notice, hub.now().isLoading], [null, null, 'Writing two']);
+  // A notice is no error, and takes none away.
+  app.status.setError('A real error');
+  app.status.pushUiStatus('Saved.');
+  assert.deepEqual([hub.now().error, hub.now().notice], ['A real error', 'Saved.']);
+  app.status.setError(null);
 });
 
 test('a text being typed is in the save, in what an agent reads, and stays in its own project', async () => {
@@ -1044,3 +1050,155 @@ test('an older name of 2.39:1 is read as 2.39:1, and agents see each format once
   assert.deepEqual([current, options.filter((ratio: string) => /239|2\.39/.test(ratio))], ['2.39:1', ['2.39:1']]);
   hub.setReferenceAspectRatio('16:9');
 });
+
+/** Two references and Google, which answers when the test says so. */
+const withPrompts = async (work: (help: { reply: (prompt: string) => object; mara: () => any; state: () => any; set: (references: object[]) => void }) => Promise<void>) => {
+  await agent.project_new({});
+  localStorage.setItem('gemini_api_key', 'AIza-not-a-real-key');
+  const character = { id: 'mara', type: 'character', name: 'Mara', description: 'A pilot, 40 years old', prompt: '', imageUrl: null, isGenerating: false, tags: ['pilot'] };
+  app.session.setReferences([character, { ...character, id: 'ship', type: 'environment', name: 'Ship' }]);
+  try {
+    await work({
+      reply: (prompt) => ({ candidates: [{ content: { role: 'model', parts: [{ text: JSON.stringify({ prompt, tags: ['new'] }) }] }, finishReason: 'STOP' }] }),
+      mara: () => projectStore.now().references.find((item) => item.id === 'mara'),
+      state: () => app.hub.hub.now().promptWriting.mara,
+      set: app.session.setReferences,
+    });
+  } finally {
+    app.answers.fetch = null;
+    localStorage.removeItem('gemini_api_key');
+  }
+};
+
+test('AI writes a prompt without blocking the card, and Undo brings the text before back (#228)', () => withPrompts(async ({ reply, mara, state: writing }) => {
+  let answer: null | (() => void) = null;
+  app.answers.fetch = () => new Promise((resolve) => { answer = () => resolve(reply('A pilot in a grey suit')); });
+  const work = app.prompts.writeReferencePromptWithAi('mara');
+  await until(() => answer, 'nothing was asked');
+  assert.deepEqual([writing().state, writing().by, mara().isGenerating], ['writing', 'Gemini', false]);
+  assert.equal(await app.prompts.writeReferencePromptWithAi('mara'), 'gone', 'asked twice');
+  answer!();
+  assert.equal(await work, 'written');
+  assert.deepEqual([mara().prompt, mara().tags, writing().state], ['A pilot in a grey suit', ['new'], 'written']);
+  app.prompts.undoPromptWriting('mara');
+  assert.deepEqual([mara().prompt, mara().tags, writing()], ['', ['pilot'], undefined]);
+}));
+
+test('writing a prompt can be cancelled, ends by itself, and never replaces what the user typed (#228)', () => withPrompts(async ({ reply, mara, state: writing, set }) => {
+  let answer = () => {};
+  app.answers.fetch = () => new Promise((resolve) => { answer = () => resolve(reply('Of AI')); });
+  const cancelled = app.prompts.writeReferencePromptWithAi('mara');
+  await wait(20);
+  app.prompts.cancelPromptWriting('mara');
+  assert.equal(await cancelled, 'cancelled');
+  assert.deepEqual([writing(), app.prompts.isWritingPrompt('mara')], [undefined, false]);
+  answer();
+  await wait(20);
+  assert.equal(mara().prompt, '', 'the late answer was used');
+
+  await assert.rejects(app.prompts.writeReferenceDetails(mara(), undefined, 30), /Gemini did not answer/);
+
+  const typed = app.prompts.writeReferencePromptWithAi('mara');
+  await wait(20);
+  set((all) => all.map((item) => ({ ...item, prompt: 'Mine' })));
+  answer();
+  assert.equal(await typed, 'failed');
+  assert.deepEqual([mara().prompt, writing().state], ['Mine', 'failed']);
+}));
+
+test('an answer without a prompt is an error that is said, not the description passed off as AI (#228)', () => withPrompts(async ({ mara, state: writing }) => {
+  app.answers.fetch = async () => ({ candidates: [{ content: { role: 'model', parts: [{ text: 'Sorry' }] }, finishReason: 'STOP' }] });
+  assert.equal(await app.prompts.writeReferencePromptWithAi('mara'), 'failed');
+  assert.deepEqual([mara().prompt, writing().message], ['', 'The prompt was not written. The reply had no prompt.']);
+}));
+
+test('missing prompts are written one by one, only where there is none, and Cancel ends the list (#228)', () => withPrompts(async ({ reply, mara, set }) => {
+  set((all) => [...all, { ...all[0], id: 'mine', name: 'Mine', prompt: 'My own text' }]);
+  app.answers.fetch = async () => reply('Written');
+  await app.prompts.writeMissingPrompts();
+  assert.deepEqual(projectStore.now().references.map((item) => item.prompt), ['Written', 'Written', 'My own text']);
+  assert.equal(app.hub.hub.now().promptBatch, null);
+
+  set((all) => all.map((item) => ({ ...item, prompt: '' })));
+  app.answers.fetch = () => new Promise(() => {});
+  const all = app.prompts.writeMissingPrompts();
+  await until(() => app.hub.hub.now().promptBatch?.index === 1, 'the list did not start');
+  await wait(20);
+  app.prompts.cancelPromptBatch();
+  await all;
+  assert.deepEqual([mara().prompt, app.hub.hub.now().promptBatch, app.prompts.isWritingPrompt('ship')], ['', null, false]);
+}));
+
+test('another project stops the prompts of this one (#228)', () => withPrompts(async ({ state: writing }) => {
+  app.answers.fetch = () => new Promise(() => {});
+  const work = app.prompts.writeReferencePromptWithAi('mara');
+  await wait(20);
+  await agent.project_new({});
+  assert.equal(await work, 'gone');
+  assert.equal(writing(), undefined);
+}));
+
+test('a character is always on white, also one saved with another background (#233)', () => {
+  for (const characterBackground of [undefined, 'auto', 'environment', 'black', 'grey']) {
+    const text = app.compose.composeCharacterBaseReferencePrompt({ id: 'a', type: 'character', name: 'Mara', description: '', prompt: 'A pilot', tags: [], characterBackground });
+    assert.match(text, /clean white studio background/);
+    assert.doesNotMatch(text, /gr[ae]y backdrop|black background|environment/i);
+  }
+  assert.doesNotMatch(app.compose.composeReferencePrompt({ id: 'b', type: 'prop', name: 'Cup', description: 'A cup', prompt: '' }), /white/);
+});
+
+test('an earlier image is made the main one without losing the one it replaces (#231)', () => {
+  const reference = { id: 'a', type: 'character', name: 'Mara', imageUrl: 'two', imageVersions: ['one'], imageVersionNotes: [] };
+  const change = app.versions.getMainImageChange(reference, 'one');
+  assert.equal(change.imageUrl, 'one');
+  assert.deepEqual([...app.versions.buildVersionList(change.imageVersions, change.imageUrl)].sort(), ['one', 'two']);
+});
+
+test('a prompt typed while the others are written, or taken from the description, is kept (#228)', () => withPrompts(async ({ reply, set }) => {
+  let answer: null | (() => void) = null;
+  app.answers.fetch = () => new Promise((resolve) => { answer = () => resolve(reply('Of AI')); });
+  const all = app.prompts.writeMissingPrompts();
+  await until(() => answer, 'nothing was asked');
+  set((now) => now.map((item) => (item.id === 'ship' ? { ...item, prompt: item.description } : item)));
+  answer!();
+  await all;
+  assert.deepEqual(projectStore.now().references.map((item) => item.prompt), ['Of AI', 'A pilot, 40 years old']);
+}));
+
+test('another project can write its prompts while the list of the one before ends (#228)', () => withPrompts(async () => {
+  app.answers.fetch = () => new Promise(() => {});
+  const before = app.prompts.writeMissingPrompts();
+  await wait(20);
+  await agent.project_new({});
+  app.session.setReferences([{ id: 'new', type: 'prop', name: 'Lamp', description: 'A lamp', prompt: '', imageUrl: null }]);
+  const next = app.prompts.writeMissingPrompts();
+  await before;
+  assert.equal(app.hub.hub.now().promptBatch?.id, 'new');
+  app.prompts.cancelPromptBatch();
+  await next;
+}));
+
+test('Undo keeps what was typed after AI wrote (#228)', () => withPrompts(async ({ reply, mara, set }) => {
+  app.answers.fetch = async () => reply('Of AI');
+  await app.prompts.writeReferencePromptWithAi('mara');
+  set((all) => all.map((item) => ({ ...item, prompt: 'Of AI, and mine' })));
+  app.prompts.undoPromptWriting('mara');
+  assert.equal(mara().prompt, 'Of AI, and mine');
+}));
+
+test('no image is paid for when its prompt could not be written (#228)', () => withPrompts(async () => {
+  app.answers.fetch = async () => ({ candidates: [{ content: { role: 'model', parts: [{ text: 'Sorry' }] }, finishReason: 'STOP' }] });
+  await agent.project_set_models({ imageModel: 'nano-banana-2-fal' });
+  localStorage.setItem('fal_api_key', 'not-a-real-key');
+  const sent = app.requests.length;
+  try {
+    const work = app.concepts.handleGenerateAllConcepts();
+    await until(() => app.hub.hub.now().openReview, 'it was not asked');
+    app.hub.hub.now().openReview.resolve(true);
+    await work;
+    const urls = app.requests.slice(sent).map((request) => request.url);
+    assert.ok(urls.some((url) => url.includes('generateContent')), 'the AI was not asked');
+    assert.equal(urls.filter((url) => url.includes('fal.run')).length, 0);
+    assert.match(app.state.app.now().error ?? app.hub.hub.now().error ?? '', /its card says why/);
+  } finally { localStorage.removeItem('fal_api_key'); }
+}));

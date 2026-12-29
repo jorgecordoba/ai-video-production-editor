@@ -15,7 +15,7 @@ test('character sheet: three views, face only in the close-up', () => {
   assert.match(prompt, /face in this view is hidden/);
   assert.match(prompt, /Middle third: full-body back view/);
   assert.match(prompt, /Right third: front close-up portrait/);
-  assert.match(prompt, /mid-grey/);
+  assert.match(prompt, /plain white studio backdrop/);
   assert.match(prompt, /turquoise cardigan, plaid skirt\./);
 });
 

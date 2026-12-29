@@ -13,7 +13,8 @@ export const buildVersionList = (versions: string[] | undefined, currentUrl?: st
 };
 
 export const buildVersionNotes = (notes: string[] | undefined, versions: string[]) => {
-    return versions.map((_, index) => notes?.[index] ?? '');
+    // Of a project file: by position, so a wrong one is an empty one.
+    return versions.map((_, index) => (Array.isArray(notes) && typeof notes[index] === 'string' ? notes[index] : ''));
 };
 
 export const applyReferenceVersion = (
@@ -64,6 +65,12 @@ export const applyReferenceVersion = (
         generatedBy,
         imageVersionNotes: buildVersionNotes(reference.imageVersionNotes, nextList),
     };
+};
+
+/** An image that is already there (an earlier one, an angle) becomes the main one. The one it replaces stays in the history. */
+export const getMainImageChange = (reference: ReferenceItem, url: string): Pick<ReferenceItem, 'imageUrl' | 'imageVersions' | 'selectedVersionIndex' | 'imageVersionNotes'> => {
+    const list = buildVersionList([...buildVersionList(reference.imageVersions, reference.imageUrl)], url);
+    return { imageUrl: url, imageVersions: list, selectedVersionIndex: list.indexOf(url), imageVersionNotes: buildVersionNotes(reference.imageVersionNotes, list) };
 };
 
 export const applyShotVersion = (

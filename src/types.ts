@@ -809,6 +809,7 @@ export type ReferenceItem = {
   tags?: string[];
   consistencyLocks?: string[];
   consistencyNotes?: string;
+  /** Of older projects: a character is always on white now (#234). */
   characterBackground?: 'auto' | 'white' | 'black' | 'green' | 'natural';
   /** What the base reference wears: neutral base layer for costume-driven humans, the first outfit for creatures, uniforms, armour. */
   baseReferenceMode?: 'auto' | 'neutral' | 'outfit';

@@ -214,7 +214,7 @@ export const buildOutfitRenderPrompt = (
         outfit.prompt,
         garmentPromptSummary ? `garment slots: ${garmentPromptSummary}` : '',
         'single character only, no other people',
-        'reference sheet style, plain seamless white or neutral studio background, no scene environment',
+        'reference sheet style, plain seamless white studio background, no scene environment',
         `identity from the base reference: ${basePrompt}`,
         'replace the clothing shown in the base reference image with the target outfit',
         contextNotes,
@@ -283,7 +283,7 @@ export const handleGenerateOutfitGarmentPiece = async (
                 outfit.prompt,
                 'single garment product shot, full item visible, clear textile details',
                 'no human, no model, no mannequin, no body parts, no face, and not worn by a person',
-                'isolated garment only, plain white or neutral studio background'
+                'isolated garment only, plain white studio background'
             ].filter(Boolean).join('. ');
             const pieceUrls = [...new Set((piece?.referenceUrls || []).filter(Boolean))].slice(0, 4);
             const subject = `${character.name} · ${outfit.name} · ${categoryLabel}`;

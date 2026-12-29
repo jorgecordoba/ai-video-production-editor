@@ -1,7 +1,8 @@
 import { BoxIcon } from '../../../components/icons';
 import { hub, setFullResView } from '../../state.ts';
 import { getIsMultiAngleModel } from '../../referenceModels.ts';
-import { regenerateReferenceImage, writeReferencePromptWithAi } from '../../referenceRender.ts';
+import { composeReferenceImagePrompt, regenerateReferenceImage } from '../../referenceRender.ts';
+import { writeReferencePromptWithAi } from '../../promptWriting.ts';
 import { handleReferenceUpload, openLibraryPicker } from '../../libraryPicker.ts';
 import { openRelightForReference } from '../../relight.ts';
 import { currentReference, updateReferenceItem } from '../../references.ts';
@@ -45,12 +46,13 @@ export const ConceptProps = observer(function ConceptProps() {
                 </div>
                 <div className={`grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 ${conceptPropSubtab === 'state' ? 'hidden' : ''}`}>
                     {references.filter(r => r.type === 'prop').map(ref => (
-                        <ReferenceCard previewModelId={referenceImageModel}
+                        <ReferenceCard compose={composeReferenceImagePrompt}
                             aspect={isPortraitAspect(referenceAspectRatio) ? '3 / 4' : aspectRatioToCss(referenceAspectRatio)}
                             key={ref.id}
                             reference={ref}
                             onUpdate={(id, u) => setReferences(prev => prev.map(r => r.id === id ? { ...r, ...u } : r))}
                             showCameraControls={isMultiAngleModel}
+                            showAngles={conceptPropSubtab === 'angles'}
                             onGenerateDetails={writeReferencePromptWithAi}
                             onRegenerateImage={async (id) => {
                                 await regenerateReferenceImage(id);

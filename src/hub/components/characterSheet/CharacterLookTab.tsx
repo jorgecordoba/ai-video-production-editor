@@ -1,6 +1,9 @@
 import React from 'react';
 import type { ReferenceItem } from '../../../types';
-import { CHARACTER_BACKGROUND_OPTIONS, CHARACTER_PERSPECTIVE_OPTIONS } from '../../prompts/presets.ts';
+import { CHARACTER_PERSPECTIVE_OPTIONS } from '../../prompts/presets.ts';
+import { composeCharacterBaseReferencePrompt } from '../../prompts/references.ts';
+import { getIsMultiAngleModel } from '../../referenceModels.ts';
+import { PromptField } from '../PromptField.tsx';
 import { fileToDataUrl } from './fileToDataUrl.ts';
 import { DraftTextarea, DraftInput } from '../DraftField.tsx';
 import type { ReferenceChange } from '../../references.ts';
@@ -52,6 +55,7 @@ export const CharacterLookTab = observer(function CharacterLookTab({ character, 
                 rows={3}
                 className="w-full bg-gray-900 text-white text-xs p-3 rounded border border-gray-700 focus:border-indigo-500"
             />
+            <PromptField reference={character} compose={(item) => composeCharacterBaseReferencePrompt(item, { includeCamera: getIsMultiAngleModel() })} />
             <DraftTextarea
                 value={character.designNotes}
                 onCommit={(text) => update({ designNotes: text })}
@@ -60,18 +64,6 @@ export const CharacterLookTab = observer(function CharacterLookTab({ character, 
                 className="w-full bg-gray-900 text-white text-xs p-3 rounded border border-gray-700 focus:border-indigo-500"
             />
             <div className="grid grid-cols-2 gap-3">
-                <div>
-                    <label className="text-[10px] uppercase tracking-wide text-gray-500">Background</label>
-                    <select
-                        value={character.characterBackground || 'auto'}
-                        onChange={(e) => update({ characterBackground: e.target.value as any })}
-                        className="w-full bg-gray-900 text-white text-xs p-2 rounded border border-gray-600 focus:border-indigo-500"
-                    >
-                        {CHARACTER_BACKGROUND_OPTIONS.map(option => (
-                            <option key={option.value} value={option.value}>{option.label}</option>
-                        ))}
-                    </select>
-                </div>
                 <div>
                     <label className="text-[10px] uppercase tracking-wide text-gray-500">Perspective</label>
                     <select

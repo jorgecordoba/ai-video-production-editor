@@ -1,6 +1,6 @@
 import type { ReferenceItem } from '../../types';
 import { baseOutfitForMinor, isLikelyChildReference } from '../../utils/characterAge';
-import { CHARACTER_BACKGROUND_OPTIONS, CHARACTER_PERSPECTIVE_OPTIONS, ENVIRONMENT_TIME_OPTIONS, getOptionPrompt } from './presets.ts';
+import { CHARACTER_BACKGROUND, CHARACTER_PERSPECTIVE_OPTIONS, ENVIRONMENT_TIME_OPTIONS, getOptionPrompt } from './presets.ts';
 
 export const normalizeAngle = (degrees: number) => {
     const normalized = degrees % 360;
@@ -38,7 +38,7 @@ export const composeReferencePrompt = (reference: ReferenceItem, opts?: { includ
     const basePrompt = reference.prompt || reference.description || reference.name;
     const extras: string[] = [];
     if (reference.type === 'character') {
-        extras.push(getOptionPrompt(CHARACTER_BACKGROUND_OPTIONS, reference.characterBackground));
+        extras.push(CHARACTER_BACKGROUND);
         extras.push(getOptionPrompt(CHARACTER_PERSPECTIVE_OPTIONS, reference.characterPerspective));
         const locks = reference.consistencyLocks || [];
         if (locks.length > 0) {
@@ -83,7 +83,6 @@ export const composeCharacterBaseReferencePrompt = (reference: ReferenceItem, op
             : 'wearing their signature outfit exactly as described, complete and consistent';
     const enforcedBase: ReferenceItem = {
         ...reference,
-        characterBackground: 'white',
         characterPerspective: reference.characterPerspective && reference.characterPerspective !== 'auto'
             ? reference.characterPerspective
             : 'full_body',
@@ -91,7 +90,7 @@ export const composeCharacterBaseReferencePrompt = (reference: ReferenceItem, op
     const basePrompt = composeReferencePrompt(enforcedBase, opts);
     return [
         basePrompt,
-        'neutral studio setup, seamless white or neutral light gray backdrop',
+        'neutral studio setup, seamless plain white backdrop',
         mode === 'outfit'
             ? outfitLine
             : 'plain neutral form-fitting base layer (simple solid-color sports underwear or swimsuit), no outerwear, no shoes, no accessories',

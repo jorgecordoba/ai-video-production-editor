@@ -22,6 +22,107 @@ const isInside = async (locator, name) => {
 };
 const styleOf = (locator, name) => locator.evaluate((element, property) => getComputedStyle(element)[property], name);
 
+const projectFile = (folder) => join(folder, 'project.json');
+/** The first character also has two earlier images and two angles; the second has no prompt. */
+const withVersions = (folder) => {
+  const project = JSON.parse(readFileSync(projectFile(folder), 'utf8'));
+  const picture = (index) => `media/images/references/ref_${index}.png`;
+  Object.assign(project.references[0], {
+    imageVersionPaths: [picture(2), picture(3), picture(1)], selectedVersionIndex: 2,
+    multiAnglePaths: [picture(3), picture(4)], multiAngleMeta: [{ id: 'front', label: 'Front', yaw: 0, pitch: 0 }, { id: 'back', label: 'Back', yaw: 180, pitch: 0 }],
+  });
+  project.references[1].prompt = '';
+  writeFileSync(projectFile(folder), JSON.stringify(project));
+  return folder;
+};
+
+/** Characters: one picture on the card, the earlier ones in a window, and a prompt that is seen and never blocks (#228, #231-#233). */
+const characters = async (theme) => {
+  const studio = await startApp({ env: { PROVIDER_MODE: 'mock' }, localStorage: { ui_theme_v1: theme, gemini_api_key: 'AIza-not-a-real-key' }, size: BIG });
+  const { page } = studio;
+  const see = async (name) => { if (shots) { await page.waitForTimeout(250); await page.screenshot({ path: join(shots, `${theme}-${name}.png`) }); } };
+  let answer = null;
+  // The answer is the one of the mock mode, when the test lets it go.
+  await page.route('**/providers/request', (route) => {
+    const about = Buffer.from(route.request().headers()['x-studio-relay'] ?? '', 'base64url').toString();
+    if (!about.includes(':generateContent')) return route.fallback();
+    answer = () => route.continue();
+  });
+  const asked = async () => { for (let tries = 0; tries < 100 && !answer; tries += 1) await page.waitForTimeout(50); assert.ok(answer, 'the AI was not asked'); };
+  try {
+    await openProject(studio, withVersions(makeProject('legacy', join(work, `cast-${theme}`))));
+    await goToWorkspace(page, 'project');
+    await goToPhase(page, 'concept');
+    const card = page.locator('.ref-card').first();
+    const media = card.locator('.ref-card__media');
+    assert.equal(await media.locator('img').count(), 1, 'Base Ref shows the angles');
+    const main = () => media.locator('img').getAttribute('src');
+    const before = await main();
+    await see('cast');
+
+    // The earlier images: to look at, and to make one the current one.
+    await media.getByRole('button', { name: 'v3 of 3' }).click();
+    const history = page.getByRole('dialog', { name: /^History: / });
+    await history.waitFor();
+    await isInside(history, 'History');
+    await see('history');
+    await history.getByRole('group', { name: 'Versions' }).getByRole('button', { name: /^v1/ }).click();
+    assert.equal(await main(), before, 'looking changed the image');
+    await history.getByRole('button', { name: 'Make v1 the current one' }).click();
+    await page.keyboard.press('Escape');
+    await history.waitFor({ state: 'detached' });
+    assert.notEqual(await main(), before);
+    await media.getByRole('button', { name: 'v1 of 3' }).waitFor(); // none was lost
+
+    // Angles have their own tab, and Ages has no cards over it.
+    const tab = (name) => page.getByRole('button', { name, exact: true }).first();
+    await tab('Angles').click();
+    assert.equal(await media.locator('img').count(), 2);
+    await see('angles');
+    // An angle is made the main image on purpose, and it is said without looking like an error.
+    await media.getByRole('button').first().click();
+    const angle = page.getByRole('dialog', { name: /Front$/ });
+    await angle.getByRole('button', { name: 'Set as main image' }).waitFor();
+    await angle.getByRole('button', { name: 'Set as main image' }).click();
+    await page.locator('.hub-notice').getByText(/is now the main image/).waitFor();
+    assert.equal(await page.locator('.project-hub__inner > .pk-alert--danger').count(), 0, 'a notice looks like an error');
+    await isInside(page.locator('.hub-notice'), 'the notice');
+    const price = await boxOf(page.getByTestId('concept-image-price'));
+    assert.ok(price.bottom - price.top < 24, 'the price is broken in lines');
+    await see('notice');
+    await tab('Ages').click();
+    assert.equal(await card.isVisible(), false, 'the cards are over Ages');
+    await tab('Base Ref').click();
+
+    // The prompt: AI writes it while the page goes on, Cancel stops it, Undo takes it back.
+    await page.getByRole('button', { name: 'Write 1 missing prompt' }).waitFor();
+    const second = page.locator('.ref-card').nth(1);
+    await second.locator('.pk-details > summary').first().click();
+    const prompt = second.getByLabel('Image prompt');
+    await second.getByRole('button', { name: 'Write with AI' }).click();
+    await asked();
+    await second.getByText('Gemini is writing the prompt…').waitFor();
+    assert.equal(await second.locator('.ref-card__busy').count(), 0, 'the card is covered');
+    await see('prompt-writing');
+    await second.getByRole('button', { name: 'Cancel' }).click();
+    await second.getByTestId('prompt-writing').waitFor({ state: 'detached' });
+    answer = null;
+    await second.getByRole('button', { name: 'Write with AI' }).click();
+    await asked();
+    await answer();
+    await second.getByText('Prompt written by AI.').waitFor();
+    assert.notEqual(await prompt.inputValue(), '');
+    await second.locator('.prompt-preview summary').click();
+    const sent = await second.locator('.prompt-preview__text').textContent();
+    assert.match(sent, /white/);
+    assert.match(sent, /t-pose/i, 'the preview is not what is sent');
+    await see('prompt-written');
+    await second.getByRole('button', { name: 'Undo' }).click();
+    assert.equal(await prompt.inputValue(), '');
+    assert.equal(await page.getByText('Background', { exact: true }).count(), 0);
+  } finally { await studio.close(); }
+};
+
 /** A phone is told that the app needs a bigger screen, and can go on (#214). */
 const phone = async (theme) => {
   const studio = await startApp({ env: { PROVIDER_MODE: 'mock' }, localStorage: { ui_theme_v1: theme }, size: { width: 390, height: 844 }, open: false });
@@ -429,4 +530,4 @@ const simple = async (theme) => {
   } finally { await studio.close({ looksFor: ['main 127.0.0.1:7860', 'main 127.0.0.1:11434', 'main 127.0.0.1:1234', 'main 127.0.0.1:8188'] }); } // Local AI looks for them
 };
 // Each theme has its own app: both at the same time.
-try { await Promise.all(['dark', 'light'].map(async (theme) => { await Promise.all([phone(theme).then(() => checks(theme)), simple(theme)]); })); } finally { clean(work); }
+try { await Promise.all(['dark', 'light'].map(async (theme) => { await Promise.all([phone(theme).then(() => checks(theme)), simple(theme).then(() => characters(theme))]); })); } finally { clean(work); }

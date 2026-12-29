@@ -3,11 +3,14 @@ import type { ReferenceItem } from '../../types';
 import React from 'react';
 import { useRef, useState } from 'react';
 import { BoxIcon, LandscapeIcon, MagicWandIcon, UserCircleIcon } from '../../components/icons';
+import { imageDownload } from '../../utils/imageLink.ts';
 import { isLikelyChildReference } from '../../utils/characterAge';
-import PromptPreview from '../../components/PromptPreview';
+import { PromptField, PromptWritingStatus } from './PromptField.tsx';
 import { getReferenceAngleMeta } from '../prompts/presets.ts';
-import { composeReferencePrompt, resolveBaseReferenceMode } from '../prompts/references.ts';
+import { resolveBaseReferenceMode } from '../prompts/references.ts';
 import { CameraAngleControl } from './CameraAngleControl.tsx';
+import { buildVersionList } from '../versions.ts';
+import { setActiveHistoryId, setFullResView } from '../state.ts';
 
 export const ReferenceCard: React.FC<{
     reference: ReferenceItem;
@@ -27,26 +30,24 @@ export const ReferenceCard: React.FC<{
     detailsLabel?: string;
     defaultExpanded?: boolean;
     showAngleStrip?: boolean;
+    /** The tab Angles: its angles in place of the main image (#231). */
+    showAngles?: boolean;
     onOpenSheet?: (id: string) => void;
-    /** Image model the card will generate with; enables the "Prompt for …" preview. */
-    previewModelId?: string;
-}> = ({ reference, onUpdate, onGenerateDetails, previewModelId, onRegenerateImage, onUpload, onImportFromLibrary, onRemove, onViewFull, onRelight, extraContent, showCameraControls, detailsContent, detailsLabel, defaultExpanded, showAngleStrip, onOpenSheet ,
-    aspect,
+    /** The text Generate sends for it. */
+    compose: (reference: ReferenceItem) => string;
+}> = ({ reference, onUpdate, onGenerateDetails, onRegenerateImage, onUpload, onImportFromLibrary, onRemove, onViewFull, onRelight, extraContent, showCameraControls, detailsContent, detailsLabel, defaultExpanded, showAngleStrip, showAngles, onOpenSheet,
+    aspect, compose,
 }) => {
     const fileInputRef = useRef<HTMLInputElement>(null);
     const angleMeta = getReferenceAngleMeta(reference);
     const multiAngleUrls = angleMeta.map((meta) => meta.url).filter(Boolean);
     const hasMultiAngle = multiAngleUrls.length > 0;
+    const showsAngles = Boolean(showAngles) && hasMultiAngle;
     const visibleAngles = multiAngleUrls.slice(0, 4);
     const extraAngles = Math.max(multiAngleUrls.length - visibleAngles.length, 0);
     const [detailsOpen, setDetailsOpen] = useState(!!defaultExpanded);
-    const imageVersions = (reference.imageVersions || []).filter(Boolean);
-    if (reference.imageUrl && !imageVersions.includes(reference.imageUrl)) {
-        imageVersions.push(reference.imageUrl);
-    }
-    const selectedVersionIndex = imageVersions.length > 0
-        ? Math.min(reference.selectedVersionIndex ?? (imageVersions.length - 1), imageVersions.length - 1)
-        : 0;
+    const [promptOpen, setPromptOpen] = useState(false);
+    const versions = buildVersionList(reference.imageVersions, reference.imageUrl);
 
     const handleUploadClick = () => fileInputRef.current?.click();
     const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -64,11 +65,6 @@ export const ReferenceCard: React.FC<{
     };
 
     const hasImage = Boolean(reference.imageUrl);
-    const versionCount = imageVersions.length;
-    const goToVersion = (index: number) => {
-        const next = Math.max(0, Math.min(versionCount - 1, index));
-        onUpdate(reference.id, { selectedVersionIndex: next, imageUrl: imageVersions[next] });
-    };
     const resolvedBaseMode = reference.type === 'character' ? resolveBaseReferenceMode(reference) : null;
     const closeMenu = (event: React.MouseEvent) => {
         (event.currentTarget.closest('details') as HTMLDetailsElement | null)?.removeAttribute('open');
@@ -79,18 +75,18 @@ export const ReferenceCard: React.FC<{
             <input type="file" ref={fileInputRef} onChange={handleFileChange} className="hidden" accept="image/*" />
 
             <div className="ref-card__media" style={{ aspectRatio: aspect || '3 / 4' }}>
-                {hasMultiAngle ? (
+                {showsAngles ? (
                     <div className="grid grid-cols-2 grid-rows-2 w-full h-full">
                         {visibleAngles.map((url, index) => {
                             const isSelected = url === reference.imageUrl;
+                            const label = angleMeta.find((meta) => meta.url === url)?.label || `Angle ${index + 1}`;
                             return (
                                 <button
                                     key={`${reference.id}-angle-${index}`}
                                     type="button"
-                                    onClick={() => onUpdate(reference.id, { imageUrl: url })}
-                                    onDoubleClick={() => onViewFull(url, `${reference.name || 'Reference'} angle ${index + 1}`)}
-                                    className="relative overflow-hidden focus:outline-none"
-                                    title="Set as primary angle"
+                                    onClick={() => setFullResView({ url, title: `${reference.name || 'Reference'} · ${label}`, referenceId: reference.id })}
+                                    className="relative overflow-hidden"
+                                    title={`${label}: see it, or make it the main image`}
                                 >
                                     <img src={url} className="w-full h-full object-cover" alt={`${reference.name} angle ${index + 1}`} />
                                     {isSelected && <div className="absolute inset-0 ring-2 ring-inset" style={{ boxShadow: 'inset 0 0 0 2px var(--app-accent)' }}></div>}
@@ -123,15 +119,13 @@ export const ReferenceCard: React.FC<{
                     </div>
                 )}
 
-                {hasMultiAngle && <span className="fx-tile__badge fx-tile__badge--left">Multi-angle</span>}
-                {reference.generatedBy && !hasMultiAngle && <span className="fx-tile__badge fx-tile__badge--left" title="Generated with">{reference.generatedBy}</span>}
+                {showsAngles && <span className="fx-tile__badge fx-tile__badge--left">Multi-angle</span>}
+                {reference.generatedBy && !showsAngles && <span className="fx-tile__badge fx-tile__badge--left" title="Generated with">{reference.generatedBy}</span>}
 
-                {versionCount > 1 && (
-                    <div className="ref-card__versions" onDoubleClick={(event) => event.stopPropagation()}>
-                        <button type="button" onClick={() => goToVersion(selectedVersionIndex - 1)} disabled={selectedVersionIndex === 0} aria-label="Previous version">‹</button>
-                        <span className="pk-mono">{selectedVersionIndex + 1}/{versionCount}</span>
-                        <button type="button" onClick={() => goToVersion(selectedVersionIndex + 1)} disabled={selectedVersionIndex >= versionCount - 1} aria-label="Next version">›</button>
-                    </div>
+                {versions.length > 1 && (
+                    <button type="button" className="ref-card__history" onClick={() => setActiveHistoryId(reference.id)} title="See the earlier images">
+                        v{Math.max(0, versions.indexOf(reference.imageUrl ?? '')) + 1} of {versions.length}
+                    </button>
                 )}
             </div>
 
@@ -177,7 +171,7 @@ export const ReferenceCard: React.FC<{
                                 <button type="button" className="app-menu-item" onClick={(e) => { closeMenu(e); onGenerateDetails(reference.id); }}>Write prompt with AI</button>
                                 <button type="button" className="app-menu-item" onClick={(e) => { closeMenu(e); onImportFromLibrary(reference.id); }}>Pick from library…</button>
                                 {hasImage && <button type="button" className="app-menu-item" onClick={(e) => { closeMenu(e); onViewFull(reference.imageUrl!, reference.name); }}>Full view</button>}
-                                {hasImage && <a className="app-menu-item" href={reference.imageUrl!} download onClick={closeMenu}>Download</a>}
+                                {imageDownload(reference.imageUrl) && <a className="app-menu-item" {...imageDownload(reference.imageUrl)} onClick={closeMenu}>Download</a>}
                                 {hasImage && onRelight && <button type="button" className="app-menu-item" onClick={(e) => { closeMenu(e); onRelight(reference.id); }}>Relight…</button>}
                                 {onOpenSheet && <button type="button" className="app-menu-item" onClick={(e) => { closeMenu(e); onOpenSheet(reference.id); }}>Open sheet</button>}
                             </div>
@@ -188,9 +182,11 @@ export const ReferenceCard: React.FC<{
                     </details>
                 </div>
 
-                {previewModelId && (
-                    <PromptPreview modelId={previewModelId} prompt={composeReferencePrompt(reference)} kind="image" hasReferences={Boolean(reference.imageUrl)} />
-                )}
+                {!promptOpen && <PromptWritingStatus reference={reference} />}
+                <details className="pk-details" open={promptOpen} onToggle={(event) => setPromptOpen(event.currentTarget.open)}>
+                    <summary>Image prompt{reference.prompt?.trim() ? '' : ' · empty'}</summary>
+                    <div className="pk-details__body">{promptOpen && <PromptField reference={reference} compose={compose} hideLabel />}</div>
+                </details>
 
                 {detailsContent && (
                     <details className="pk-details" open={detailsOpen} onToggle={(event) => setDetailsOpen((event.currentTarget as HTMLDetailsElement).open)}>
@@ -206,10 +202,10 @@ export const ReferenceCard: React.FC<{
                                                 <button
                                                     key={`${reference.id}-angle-strip-${index}`}
                                                     type="button"
-                                                    onClick={() => onUpdate(reference.id, { imageUrl: url })}
+                                                    onClick={() => setFullResView({ url, title: `${reference.name || 'Reference'} · angle ${index + 1}`, referenceId: reference.id })}
                                                     className="w-16 h-16 rounded-md overflow-hidden flex-shrink-0"
                                                     style={{ boxShadow: isSelected ? '0 0 0 2px var(--app-accent)' : 'inset 0 0 0 1px var(--edit-hairline-strong)' }}
-                                                    title="Set as primary angle"
+                                                    title="See it, or make it the main image"
                                                 >
                                                     <img src={url} alt={`${reference.name} angle ${index + 1}`} className="w-full h-full object-cover" />
                                                 </button>

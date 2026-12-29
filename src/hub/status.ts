@@ -1,6 +1,6 @@
 import { redactSecrets } from '../utils/rejectionBar';
 import { isGeminiImageOutcomeError } from '../utils/geminiImageResponse';
-import { setErrorState, setIsLoading } from './state.ts';
+import { setErrorState, setIsLoading, setNotice } from './state.ts';
 import { setApiKeyReady } from '../app/appState.ts';
 import { getSessionWriters } from '../project/lifecycle/sessionWriters.ts';
 
@@ -8,9 +8,13 @@ export const setError = (message: string | null) => {
     setErrorState(message && redactSecrets(message));
 };
 
+let noticeTimer: ReturnType<typeof setTimeout> | undefined;
+/** Says something over the page for a while, longer when there is more to read. It takes no error away. */
 export const pushUiStatus = (message: string) => {
-    setError(message);
-    window.setTimeout(() => setError(''), 2600);
+    const text = redactSecrets(message);
+    clearTimeout(noticeTimer);
+    setNotice(text);
+    noticeTimer = setTimeout(() => setNotice(null), Math.min(12_000, 3000 + text.length * 50));
 };
 
 export const handleError = (e: unknown) => {

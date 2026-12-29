@@ -1,7 +1,8 @@
 import { describeVoice, resolveCharacterVoice } from '../../../utils/characterVoice';
 import { hub, setActiveCharacterSheetId, setFullResView, setVoicePickerTarget } from '../../state.ts';
 import { getIsMultiAngleModel } from '../../referenceModels.ts';
-import { generateConceptReferenceImage, writeReferencePromptWithAi } from '../../referenceRender.ts';
+import { generateConceptReferenceImage } from '../../referenceRender.ts';
+import { writeReferencePromptWithAi } from '../../promptWriting.ts';
 import { handleReferenceUpload, openLibraryPicker } from '../../libraryPicker.ts';
 import { openRelightForReference } from '../../relight.ts';
 import { updateCharacterOutfit } from '../../references.ts';
@@ -9,7 +10,7 @@ import { handleGenerateCharacterOutfits, handleGenerateCharacterProfile, handleR
 import { ReferenceCard } from '../../components/ReferenceCard.tsx';
 import { composeCharacterBaseReferencePrompt } from '../../prompts/references.ts';
 import { CameraAngleControl } from '../../components/CameraAngleControl.tsx';
-import { CHARACTER_BACKGROUND_OPTIONS, CHARACTER_PERSPECTIVE_OPTIONS } from '../../prompts/presets.ts';
+import { CHARACTER_PERSPECTIVE_OPTIONS } from '../../prompts/presets.ts';
 import { OutfitModelSelect } from '../../components/ModelSelects.tsx';
 import { projectStore } from '../../../project/session.ts';
 import { getSessionWriters } from '../../../project/lifecycle/sessionWriters.ts';
@@ -19,21 +20,22 @@ import { observer } from '../../../state/observer.ts';
 
 /** The characters as cards, with their angles. */
 export const CharacterCards = observer(function CharacterCards() {
-    const { conceptCharacterSubtab, referenceImageModel, outfitImageModel } = hub.get();
+    const { conceptCharacterSubtab, outfitImageModel } = hub.get();
     const { references, storyBible } = projectStore.get();
     const setReferences = getSessionWriters().setReferences;
     const isMultiAngleModel = getIsMultiAngleModel();
     const sameAsImageModelLabel = getSameAsImageModelLabel();
     return (
-        <div className={`grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4 ${conceptCharacterSubtab === 'outfits' ? 'hidden' : ''}`}>
+        <div className={`grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4 ${['outfits', 'ages'].includes(conceptCharacterSubtab) ? 'hidden' : ''}`}>
             {references.filter(r => r.type === 'character').map(ref => (
-                <ReferenceCard previewModelId={referenceImageModel}
+                <ReferenceCard compose={(item) => composeCharacterBaseReferencePrompt(item, { includeCamera: isMultiAngleModel })}
                     aspect="3 / 4"
                     key={ref.id}
                     reference={ref}
                     onUpdate={(id, u) => setReferences(prev => prev.map(r => r.id === id ? { ...r, ...u } : r))}
                     showCameraControls={isMultiAngleModel}
                     detailsLabel="Character Sheet"
+                    showAngles={conceptCharacterSubtab === 'angles'}
                     showAngleStrip
                     onOpenSheet={setActiveCharacterSheetId}
                     onGenerateDetails={writeReferencePromptWithAi}
@@ -57,18 +59,6 @@ export const CharacterCards = observer(function CharacterCards() {
                                 />
                             )}
                             <div className="grid grid-cols-2 gap-2">
-                                <div>
-                                    <label className="text-[10px] uppercase tracking-wide text-gray-500">Background</label>
-                                    <select
-                                        value={ref.characterBackground || 'auto'}
-                                        onChange={(e) => setReferences(prev => prev.map(r => r.id === ref.id ? { ...r, characterBackground: e.target.value as any } : r))}
-                                        className="w-full bg-gray-900 text-white text-xs p-2 rounded border border-gray-600 focus:border-indigo-500"
-                                    >
-                                        {CHARACTER_BACKGROUND_OPTIONS.map(option => (
-                                            <option key={option.value} value={option.value}>{option.label}</option>
-                                        ))}
-                                    </select>
-                                </div>
                                 <div>
                                     <label className="text-[10px] uppercase tracking-wide text-gray-500">Perspective</label>
                                     <select
@@ -201,7 +191,7 @@ export const CharacterCards = observer(function CharacterCards() {
                     )}
                 />
             ))}
-            <button onClick={() => setReferences(prev => [...prev, { id: `char-${Date.now()}`, type: 'character', name: 'New Character', description: '', prompt: '', imageUrl: null, isGenerating: false, tags: [], characterBackground: 'white', characterPerspective: 'full_body' }])} className="aspect-[3/4] rounded-xl border-2 border-dashed border-gray-700 flex flex-col items-center justify-center text-gray-500 hover:border-indigo-500 hover:text-indigo-400 transition-all group bg-gray-900/30">
+            <button onClick={() => setReferences(prev => [...prev, { id: `char-${Date.now()}`, type: 'character', name: 'New Character', description: '', prompt: '', imageUrl: null, isGenerating: false, tags: [], characterPerspective: 'full_body' }])} className="aspect-[3/4] rounded-xl border-2 border-dashed border-gray-700 flex flex-col items-center justify-center text-gray-500 hover:border-indigo-500 hover:text-indigo-400 transition-all group bg-gray-900/30">
                 <div className="w-12 h-12 rounded-full border-2 border-gray-600 flex items-center justify-center group-hover:border-indigo-500 mb-2 transition-colors">
                     <span className="text-2xl font-light">+</span>
                 </div>

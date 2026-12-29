@@ -4,12 +4,10 @@ import type { RunwayImageModelId } from '../services/runwayImageRequest';
 import type { AspectRatioOption } from './types.ts';
 import type { AngleImageModel, ReferenceImageModel } from './models.ts';
 import { providerJobs } from '../services/providerTasks';
-import { adaptPromptForModel, promptStyleGuide } from '../services/promptStyle';
+import { adaptPromptForModel } from '../services/promptStyle';
 import { isRunwayImageModel, RUNWAY_IMAGE_SPECS, runwayImageRequestProblem } from '../services/runwayImageRequest';
-import { generateReferenceDetails } from '../services/geminiService';
 import { BASE_REQUIRED, conceptInputProblem } from '../utils/conceptImageInputs';
 import { directImageRequest } from '../utils/directImageReview';
-import { redactSecrets } from '../utils/rejectionBar';
 import { isGeminiStoryboardModel, storyboardOutputSize } from '../utils/storyboardImageReview';
 import { imagePriceTitle } from '../utils/imagePrices';
 import { conceptInputs, getIsMultiAngleModel, isReferenceModelMultiAngleMode, projectImagePrice } from './referenceModels.ts';
@@ -33,6 +31,7 @@ import { projectStore } from '../project/session.ts';
 import { app } from '../app/appState.ts';
 import { getSessionWriters } from '../project/lifecycle/sessionWriters.ts';
 import { getStylePrompt } from './personas.ts';
+import { isWritingPrompt, writeReferencePromptWithAi } from './promptWriting.ts';
 import { reviewGate } from './reviewGate.ts';
 import { applyReferenceVersion } from './versions.ts';
 import { composeReferencePrompt } from './prompts/references.ts';
@@ -252,36 +251,18 @@ export const editImageReview = (input: {
  * behind ⋯ → "Write prompt with AI", done automatically and in the voice of the
  * selected image model. A written prompt on the card is respected as is.
  */
-export const ensureReferencePrompt = async (referenceId: string, stillCurrent: () => boolean = () => true): Promise<ReferenceItem | undefined> => {
-    const { references, storyBible } = projectStore.get();
-    const { apiKeyReady } = app.get();
-    const { referenceImageModel } = hub.get();
-    const setReferences = getSessionWriters().setReferences;
-    const stylePrompt = getStylePrompt();
-    const reference = references.find((ref) => ref.id === referenceId);
-    if (!reference) return undefined;
-    if (reference.prompt?.trim() || !apiKeyReady) return reference;
-    setReferences((prev) => prev.map((ref) => ref.id === referenceId ? { ...ref, isGenerating: true } : ref));
-    try {
-        const { prompt, tags } = await generateReferenceDetails(
-            reference.type,
-            reference.name,
-            reference.description,
-            storyBible.script,
-            `${stylePrompt}\n${promptStyleGuide(referenceImageModel, 'image')}`,
-        );
-        const nextTags = tags && tags.length ? tags : reference.tags;
-        // Another project opened meanwhile: nothing is written there.
-        if (!stillCurrent()) return undefined;
-        setReferences((prev) => prev.map((ref) => ref.id === referenceId ? { ...ref, prompt, tags: nextTags } : ref));
-        return { ...reference, prompt, tags: nextTags };
-    } catch (error) {
-        console.warn('AI prompt pre-step failed; generating from the description instead.', error);
-        if (!stillCurrent()) return undefined;
-        // Said on screen too (#54): the review then shows the description as the text.
-        pushUiStatus(`Writing the prompt with AI failed (${redactSecrets(error instanceof Error ? error.message : String(error)).slice(0, 160)}); the description is used instead.`);
-        return reference;
-    }
+export const ensureReferencePrompt = async (referenceId: string, stillCurrent: () => boolean = () => true): Promise<ReferenceItem | 'cancelled' | undefined> => {
+    const find = () => projectStore.now().references.find((ref) => ref.id === referenceId);
+    const reference = find();
+    if (!reference || reference.prompt?.trim() || !app.now().apiKeyReady) return reference;
+    const outcome = await writeReferencePromptWithAi(referenceId);
+    // Another project opened meanwhile: nothing is written there.
+    if (outcome === 'gone' || !stillCurrent()) return undefined;
+    if (outcome === 'cancelled') return 'cancelled';
+    const now = find();
+    // Said on screen too (#54): the review then shows the description as the text.
+    if (now && !now.prompt?.trim()) pushUiStatus('Writing the prompt with AI failed; the description is used instead. The card says why.');
+    return now;
 };
 
 /** Concept cards with a render or a prompt step running: a second click on the same card is ignored. */
@@ -321,6 +302,12 @@ export const generateConceptReferenceImage = async (
         pushUiStatus('This reference is already being generated.');
         return;
     }
+    if (isWritingPrompt(referenceId)) {
+        const problem = 'Its prompt is still being written. Wait for it, or cancel it.';
+        if (options?.review === false) throw new Error(problem);
+        pushUiStatus(problem);
+        return;
+    }
     const sameProject = conceptSessionGuard();
     const setBusy = (busy: boolean) => {
         if (!busy) busyIds.delete(referenceId);
@@ -333,6 +320,11 @@ export const generateConceptReferenceImage = async (
         // A model that cannot run (no key, switched off) stops before the AI prompt step and the review.
         assertImageModelCanRun(requested, REFERENCE_MODEL_LABELS[requested] || requested);
         const reference = await ensureReferencePrompt(referenceId, sameProject);
+        if (reference === 'cancelled') {
+            setBusy(false);
+            if (options?.review === false) throw new Error('Writing its prompt was cancelled.');
+            return;
+        }
         if (!reference || !sameProject()) {
             setBusy(false);
             if (options?.review === false) throw reference ? projectSwitched() : new Error('Unknown reference.');
@@ -447,53 +439,17 @@ export const generateConceptReferenceImage = async (
     }
 };
 
+/** The whole text of a reference that is not a character. Subject first: most image models weight the opening words most. */
+export const composeReferenceImagePrompt = (reference: ReferenceItem, options?: { promptSuffix?: string; includeCamera?: boolean }) =>
+    [composeReferencePrompt(reference, { includeCamera: options?.includeCamera ?? getIsMultiAngleModel() }), options?.promptSuffix, getStylePrompt()].filter(Boolean).join('. ');
+
 export const regenerateReferenceImage = async (
     referenceId: string,
     options?: { promptSuffix?: string; includeCamera?: boolean; review?: boolean; keepPrevious?: boolean }
 ) => {
-    const isMultiAngleModel = getIsMultiAngleModel();
-    const stylePrompt = getStylePrompt();
-    const includeCamera = options?.includeCamera ?? isMultiAngleModel;
-    // Subject first: most image models weight the opening words most.
     await generateConceptReferenceImage(
         referenceId,
-        (reference) => [composeReferencePrompt(reference, { includeCamera }), options?.promptSuffix, stylePrompt].filter(Boolean).join('. '),
+        (reference) => composeReferenceImagePrompt(reference, options),
         { review: options?.review, keepPrevious: options?.keepPrevious ?? (Boolean(options?.promptSuffix) || options?.review === false) },
     );
-};
-
-/** "Write prompt with AI" on a Concept card: errors are reported, not left to crash the app (#54). */
-export const writeReferencePromptWithAi = async (referenceId: string) => {
-    const { references, storyBible } = projectStore.get();
-    const { referenceImageModel } = hub.get();
-    const setReferences = getSessionWriters().setReferences;
-    const stylePrompt = getStylePrompt();
-    const reference = references.find((ref) => ref.id === referenceId);
-    if (!reference) return;
-    const busyIds = conceptBusyIds.current;
-    if (busyIds.has(referenceId)) {
-        pushUiStatus('This reference is already being generated.');
-        return;
-    }
-    const sameProject = conceptSessionGuard();
-    busyIds.add(referenceId);
-    setReferences(prev => prev.map(ref => ref.id === referenceId ? { ...ref, isGenerating: true } : ref));
-    try {
-        const { prompt, tags } = await generateReferenceDetails(
-            reference.type,
-            reference.name,
-            reference.description,
-            storyBible.script,
-            `${stylePrompt}\n${promptStyleGuide(referenceImageModel, 'image')}`,
-        );
-        if (!sameProject()) return;
-        setReferences(prev => prev.map(ref => ref.id === referenceId ? { ...ref, prompt, tags: tags?.length ? tags : ref.tags, isGenerating: false } : ref));
-        pushUiStatus(`Prompt written for ${reference.name || 'the reference'}.`);
-    } catch (error) {
-        if (!sameProject()) return;
-        setReferences(prev => prev.map(ref => ref.id === referenceId ? { ...ref, isGenerating: false } : ref));
-        handleError(error);
-    } finally {
-        busyIds.delete(referenceId);
-    }
 };

@@ -51,7 +51,7 @@ export const planAgeVariant = (reference: ReferenceItem, variant: CharacterAgeVa
         `The exact same person as in the reference image${baseAge}, now ${variant.age} years old`,
         'Identical identity: same eye colour, bone structure, skin tone, distinctive marks and hair colour, aged naturally — face, hair, skin texture, build and posture appropriate for that age',
         wardrobe,
-        'same neutral studio setup, same seamless backdrop, same framing and full-body T-pose as the reference',
+        'same studio setup, seamless plain white backdrop, same framing and full-body T-pose as the reference',
     ].filter(Boolean).join('. ');
     return planReferenceRender({
         subject: `${reference.name || 'Character'} · ${variant.age} years old`,

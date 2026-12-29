@@ -258,13 +258,8 @@ export const POSE_PRESETS: PosePreset[] = [
     },
 ];
 
-export const CHARACTER_BACKGROUND_OPTIONS = [
-    { value: 'auto', label: 'Auto', prompt: '' },
-    { value: 'white', label: 'White Studio', prompt: 'clean white studio background, seamless backdrop' },
-    { value: 'black', label: 'Black Studio', prompt: 'deep black studio background, low spill' },
-    { value: 'green', label: 'Green Screen', prompt: 'green screen background, chroma key' },
-    { value: 'natural', label: 'Natural Environment', prompt: 'natural background that matches the scene environment' },
-];
+/** A character reference has nothing behind it, so nothing of a place is copied into the shots (#234). */
+export const CHARACTER_BACKGROUND = 'clean white studio background, seamless backdrop';
 
 export const CHARACTER_PERSPECTIVE_OPTIONS = [
     { value: 'auto', label: 'Auto', prompt: '' },

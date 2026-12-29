@@ -5092,11 +5092,34 @@ body[data-theme="light"] .settings select { color-scheme: light; }
 .ref-card__empty { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.25rem; color: var(--app-muted); background: linear-gradient(160deg, rgb(var(--app-muted-rgb) / 0.18), rgb(var(--app-muted-rgb) / 0.06)); }
 .ref-card__busy { position: absolute; inset: 0; z-index: 3; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.4rem; background: rgb(0 0 0 / 0.55); backdrop-filter: blur(4px); color: #fff; font-size: var(--fs-xs); font-weight: 600; }
 .ref-card__busy .pk-spinner { width: 1.4rem; height: 1.4rem; border-width: 3px; border-color: rgb(255 255 255 / 0.3); border-top-color: #fff; }
-.ref-card__versions { position: absolute; left: 0.35rem; bottom: 0.35rem; z-index: 2; display: inline-flex; align-items: center; gap: 0.1rem; height: 1.5rem; padding: 0 0.15rem; border-radius: 999px; background: rgb(0 0 0 / 0.6); color: #fff; font-size: var(--fs-2xs); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
-.ref-card__versions button { width: 1.3rem; height: 1.3rem; border: 0; border-radius: 999px; background: transparent; color: #fff; font-size: 0.95rem; line-height: 1; cursor: pointer; }
-.ref-card__versions button:hover:not(:disabled) { background: rgb(255 255 255 / 0.2); }
-.ref-card__versions button:disabled { opacity: 0.3; cursor: default; }
-.ref-card__versions span { min-width: 2rem; text-align: center; }
+.ref-card__history { position: absolute; left: 0.4rem; bottom: 0.4rem; z-index: 2; height: 1.5rem; padding: 0 0.6rem; border: 0; border-radius: 999px; background: rgb(0 0 0 / 0.65); color: #fff; font-size: var(--fs-2xs); font-weight: 600; cursor: pointer; backdrop-filter: blur(6px); }
+.ref-card__history:hover { background: rgb(0 0 0 / 0.85); }
+/* The prompt of a reference, and AI writing it */
+.prompt-field { display: flex; flex-direction: column; gap: 0.4rem; }
+.prompt-field__head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; }
+.prompt-field__head label { flex: 1 1 auto; color: var(--app-text); font-size: var(--fs-xs); font-weight: 600; }
+.prompt-field textarea { width: 100%; resize: vertical; border: 1px solid var(--app-border); border-radius: var(--radius-sm); background: var(--app-panel); color: var(--app-text); font-size: var(--fs-xs); line-height: var(--lh-body); padding: 0.5rem 0.6rem; }
+.prompt-field textarea:focus { outline: none; border-color: var(--app-accent); box-shadow: 0 0 0 3px var(--app-glow); }
+.prompt-writing { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; padding: 0.35rem 0.5rem; border-radius: var(--radius-sm); background: rgb(var(--app-muted-rgb) / 0.1); color: var(--app-text); font-size: var(--fs-xs); }
+.prompt-writing__text { flex: 1 1 5.5rem; min-width: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.prompt-writing__actions { display: flex; align-items: center; gap: 0.35rem; margin-left: auto; }
+.prompt-field__head .edit-text-btn { max-width: 100%; height: auto; min-height: 1.75rem; white-space: normal; line-height: 1.25; }
+.ref-card .prompt-field .prompt-preview__body { padding-left: 0; padding-right: 0; }
+.ref-card .prompt-preview__text { max-height: 12rem; overflow-y: auto; }
+/* What happened, over the page and its windows */
+.hub-notice-place { position: fixed; left: 50%; bottom: 1.5rem; z-index: 60; width: max-content; max-width: min(40rem, 92vw); transform: translateX(-50%); }
+.hub-notice { display: flex; align-items: center; gap: 0.6rem; padding: 0.6rem 0.75rem 0.6rem 1rem; border: 1px solid var(--app-border); border-radius: var(--radius-md, 0.5rem); background: var(--app-panel); color: var(--app-text); font-size: var(--fs-sm); box-shadow: 0 8px 30px rgb(0 0 0 / 0.35); }
+.hub-notice > span { min-width: 0; overflow-wrap: anywhere; }
+.prompt-writing--failed { box-shadow: inset 2px 0 0 var(--app-danger); }
+/* The earlier images of a reference */
+.ref-history { display: grid; grid-template-columns: 9rem minmax(0, 1fr); min-height: 0; overflow: hidden; }
+.ref-history__list { display: flex; flex-direction: column; gap: 0.6rem; padding: 0.9rem; overflow-y: auto; border-right: 1px solid var(--app-border); }
+.ref-history__list button { flex: none; padding: 0.25rem; border: 1px solid transparent; border-radius: var(--radius-md, 0.5rem); background: transparent; color: var(--app-text); font-size: var(--fs-xs); text-align: left; cursor: pointer; }
+.ref-history__list button:hover { background: rgb(var(--app-muted-rgb) / 0.1); }
+.ref-history__list button[aria-pressed="true"] { border-color: var(--app-accent); }
+.ref-history__list img { display: block; width: 100%; aspect-ratio: 3 / 4; object-fit: contain; background: #000; border-radius: var(--radius-sm); margin-bottom: 0.25rem; }
+.ref-history__view { display: flex; flex-direction: column; gap: 0.75rem; padding: 0.9rem; min-height: 0; overflow-y: auto; }
+.ref-history__view > img { flex: none; width: 100%; height: min(56vh, 40rem); object-fit: contain; background: #000; border-radius: var(--radius-md, 0.5rem); }
 .ref-card__body { display: flex; flex-direction: column; gap: 0.45rem; padding: 0.6rem 0.65rem 0.65rem; flex: 1; }
 .ref-card__name { width: 100%; border: 0; background: transparent; color: var(--app-text); font-size: var(--fs-sm); font-weight: 650; padding: 0.1rem 0; }
 .ref-card__name:focus { outline: none; box-shadow: 0 1px 0 var(--app-accent); }

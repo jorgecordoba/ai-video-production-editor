@@ -1,4 +1,5 @@
-import { DraftTextarea } from './DraftField.tsx';
+import { setActiveHistoryId, setFullResView } from '../state.ts';
+import { buildVersionList } from '../versions.ts';
 import { CharacterAnglesTab } from './characterSheet/CharacterAnglesTab.tsx';
 import { CharacterWardrobeTab } from './characterSheet/CharacterWardrobeTab.tsx';
 import { CharacterLookTab } from './characterSheet/CharacterLookTab.tsx';
@@ -70,7 +71,7 @@ clayModel,
 onClayModelChange,
 onCreatureStep,
 }) => {
-    const [activeTab, setActiveTab] = useState<'bio' | 'look' | 'sheet' | 'creature' | 'wardrobe' | 'angles' | 'versions'>('bio');
+    const [activeTab, setActiveTab] = useState<'bio' | 'look' | 'sheet' | 'creature' | 'wardrobe' | 'angles'>('bio');
     const showCreatureTab = isCreatureReference(character) || Boolean(character.creature);
     const [outfitCount, setOutfitCount] = useState(4);
     const [lockInput, setLockInput] = useState('');
@@ -82,11 +83,7 @@ onCreatureStep,
     const angleMeta = getReferenceAngleMeta(character);
     const angleUrls = angleMeta.map((meta) => meta.url).filter(Boolean);
     const hasAngles = angleUrls.length > 0;
-    const imageVersions = (character.imageVersions || []).filter(Boolean);
-    if (character.imageUrl && !imageVersions.includes(character.imageUrl)) {
-        imageVersions.push(character.imageUrl);
-    }
-    const versionNotes = imageVersions.map((_, index) => character.imageVersionNotes?.[index] ?? '');
+    const versions = buildVersionList(character.imageVersions, character.imageUrl);
 
     useEffect(() => {
         setActiveTab('bio');
@@ -188,6 +185,11 @@ onCreatureStep,
                             Full View
                         </button>
                     )}
+                    {versions.length > 1 && (
+                        <button type="button" onClick={() => setActiveHistoryId(character.id)} className="w-full text-xs font-semibold bg-gray-800 hover:bg-gray-700 text-white py-2 rounded-lg">
+                            History ({versions.length} images)
+                        </button>
+                    )}
                     {hasAngles && (
                         <div className="space-y-2">
                             <div className="text-[10px] uppercase tracking-wide text-gray-500">Angle Library</div>
@@ -199,9 +201,9 @@ onCreatureStep,
                                         <button
                                             key={`${character.id}-angle-modal-${angle.id}`}
                                             type="button"
-                                            onClick={() => update({ imageUrl: angle.url })}
+                                            onClick={() => setFullResView({ url: angle.url, title: `${character.name} · ${label}`, referenceId: character.id })}
                                             className={`aspect-square rounded-md overflow-hidden border ${isSelected ? 'border-indigo-400' : 'border-gray-700'}`}
-                                            title={`Set as primary angle (${label})`}
+                                            title={`${label}: see it, or make it the main image`}
                                         >
                                             <img src={angle.url} alt={`${character.name} ${label}`} className="w-full h-full object-cover" />
                                         </button>
@@ -213,7 +215,7 @@ onCreatureStep,
                 </div>
                 <div className="flex-1 flex flex-col overflow-hidden">
                     <div className="flex border-b border-gray-800 bg-gray-900/60">
-                        {(['bio', 'look', 'sheet', 'creature', 'wardrobe', 'angles', 'versions'] as const).filter((tab) => tab !== 'creature' || showCreatureTab).map(tab => (
+                        {(['bio', 'look', 'sheet', 'creature', 'wardrobe', 'angles'] as const).filter((tab) => tab !== 'creature' || showCreatureTab).map(tab => (
                             <button
                                 key={tab}
                                 onClick={() => setActiveTab(tab)}
@@ -225,7 +227,6 @@ onCreatureStep,
                                 {tab === 'creature' && 'Creature'}
                                 {tab === 'wardrobe' && 'Wardrobe'}
                                 {tab === 'angles' && 'Angles'}
-                                {tab === 'versions' && 'Versions'}
                             </button>
                         ))}
                     </div>
@@ -265,39 +266,6 @@ onCreatureStep,
                                     })}
                                 onViewFull={onViewFull}
                             />
-                        )}
-                        {activeTab === 'versions' && (
-                            <div className="space-y-4">
-                                {imageVersions.length === 0 ? (
-                                    <div className="text-sm text-gray-500">No versions saved yet.</div>
-                                ) : (
-                                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                                        {imageVersions.map((url, index) => {
-                                            const isSelected = index === (character.selectedVersionIndex ?? (imageVersions.length - 1));
-                                            return (
-                                                <div key={`version-${index}`} className="bg-gray-900/70 border border-gray-800 rounded-xl p-3 space-y-2">
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => update({ selectedVersionIndex: index, imageUrl: url })}
-                                                        className={`w-full aspect-[3/4] rounded-lg overflow-hidden border ${isSelected ? 'border-indigo-400' : 'border-gray-700'}`}
-                                                        title="Set as primary"
-                                                    >
-                                                        <img src={url} alt={`Version ${index + 1}`} className="w-full h-full object-cover" />
-                                                    </button>
-                                                    <div className="text-[10px] uppercase tracking-wide text-gray-500">Version {index + 1}</div>
-                                                    <DraftTextarea
-                                                        value={versionNotes[index]}
-                                                        onCommit={(text) => update((now) => ({ imageVersionNotes: Array.from({ length: Math.max(index + 1, now.imageVersionNotes?.length ?? 0) }, (_, at) => (at === index ? text : now.imageVersionNotes?.[at] ?? '')) }))}
-                                                        placeholder="Notes / differences"
-                                                        rows={2}
-                                                        className="w-full bg-gray-900 text-white text-xs p-2 rounded border border-gray-700 focus:border-indigo-500"
-                                                    />
-                                                </div>
-                                            );
-                                        })}
-                                    </div>
-                                )}
-                            </div>
                         )}
                     </div>
                 </div>

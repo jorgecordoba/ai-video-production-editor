@@ -135,3 +135,9 @@ export type ScriptSceneBlock = {
     slugline: string;
     text: string;
 };
+
+/** What AI is doing with the prompt of a reference. Never saved. */
+export type PromptWriting =
+| { state: 'writing'; by: string; startedAt: number }
+| { state: 'written'; prompt: string; before: { prompt: string; tags?: string[] } }
+| { state: 'failed'; message: string };

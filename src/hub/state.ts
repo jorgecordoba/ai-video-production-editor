@@ -5,6 +5,7 @@ import type { GeminiOmniAspect, GeminiOmniResolution } from '../services/geminiO
 import type { OpenReview } from './reviewGate.ts';
 import type { ScriptLineSpeakRequest } from '../components/filming/ScriptLineSpeakDialog';
 import type {
+    PromptWriting,
     AspectRatioOption,
     ConceptBrandingSubtab,
     ConceptCharacterSubtab,
@@ -61,7 +62,12 @@ export const hub = createStore({
     conceptPropSubtab: 'base_ref' as ConceptPropSubtab,
     conceptBrandingSubtab: 'base_ref' as ConceptBrandingSubtab,
     isLoading: false as string | boolean,
+    promptWriting: {} as Record<string, PromptWriting>,
+    /** "Write missing prompts" is at this one. */
+    promptBatch: null as { id: string; index: number; total: number; name: string } | null,
     error: null as string | null,
+    /** Something that happened, not an error; it goes by itself. */
+    notice: null as string | null,
     scriptInputMode: 'paste' as 'paste' | 'generate',
     scriptGenerationPrompt: '',
     // Initialize with persisted type or default to trailer
@@ -157,7 +163,10 @@ export const hub = createStore({
     extraShotPosition: '' as string,
     extraShotSuggestions: [] as ReferenceSuggestion[],
     isGeneratingExtraShot: false,
-    fullResView: null as { url: string; title?: string } | null,
+    /** With `referenceId`, the picture can be made the main one of that reference. */
+    fullResView: null as { url: string; title?: string; referenceId?: string } | null,
+    /** The reference whose earlier images are open. */
+    activeHistoryId: null as string | null,
     compareState: null as { shotId: number; leftIndex: number; rightIndex: number } | null,
     /** Voice window target: a character id, or 'project' for the project default voice. */
     voicePickerTarget: null as string | null,
@@ -256,7 +265,10 @@ export const setConceptEnvironmentSubtab = hub.setter('conceptEnvironmentSubtab'
 export const setConceptPropSubtab = hub.setter('conceptPropSubtab');
 export const setConceptBrandingSubtab = hub.setter('conceptBrandingSubtab');
 export const setIsLoading = hub.setter('isLoading');
+export const setPromptWriting = hub.setter('promptWriting');
+export const setPromptBatch = hub.setter('promptBatch');
 export const setErrorState = hub.setter('error');
+export const setNotice = hub.setter('notice');
 export const setScriptInputMode = hub.setter('scriptInputMode');
 export const setScriptGenerationPrompt = hub.setter('scriptGenerationPrompt');
 export const setScriptLength = hub.setter('scriptLength');
@@ -345,6 +357,7 @@ export const setExtraShotPosition = hub.setter('extraShotPosition');
 export const setExtraShotSuggestions = hub.setter('extraShotSuggestions');
 export const setIsGeneratingExtraShot = hub.setter('isGeneratingExtraShot');
 export const setFullResView = hub.setter('fullResView');
+export const setActiveHistoryId = hub.setter('activeHistoryId');
 export const setCompareState = hub.setter('compareState');
 export const setVoicePickerTarget = hub.setter('voicePickerTarget');
 export const setActiveCharacterSheetId = hub.setter('activeCharacterSheetId');

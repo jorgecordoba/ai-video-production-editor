@@ -4,7 +4,7 @@ import { isPublicHttpsUrl } from '../utils/publicUrl.ts';
 import { MOST_FILE_BYTES, tooLargeMessage } from '../utils/fileLimits.ts';
 import { imageMime, mapAngleMeta, mapReferenceImages, mapShotImages, mapStoryBibleImages, type ProjectImagePlace } from '../utils/projectImages.ts';
 import { showable } from '../utils/showable.ts';
-import { dropEmptyEntries, listOf, mediaOf, withLists } from '../utils/savedLists.ts';
+import { dropEmptyEntries, listOf, mediaOf, referencesOf, withLists } from '../utils/savedLists.ts';
 import { withoutSavedScores } from '../utils/contextSuggestions.ts';
 import { unknownFieldsOf, type KeptProjectFields } from '../utils/unknownFields.ts';
 import { clearBusyFlags } from '../utils/busyFlags.ts';
@@ -2257,7 +2257,7 @@ export const loadProjectFromFolder = async (folderPath: string, { ask = false }:
   project.references = clearBusyFlags(listOf(project.references));
   if (project.storyBible?.extraAssets) project.storyBible.extraAssets = clearBusyFlags(project.storyBible.extraAssets);
   if (project.projectHub) project.projectHub.shotPrompts = listOf(project.projectHub.shotPrompts).map((entry) => withoutSavedScores(withLists(entry)));
-  project.references = listOf(project.references).map((entry) => withLists(entry));
+  project.references = referencesOf(project.references);
 
   const mediaItems = mediaOf(project.mediaItems).map((item) => ({
     ...item,

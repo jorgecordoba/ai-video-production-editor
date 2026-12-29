@@ -16,20 +16,22 @@ const PromptPreview: React.FC<{
   hasReferences?: boolean;
   durationSeconds?: number;
   negatives?: string[];
+  /** This request sends the text without shaping it for the model. */
+  asWritten?: boolean;
   /** Shown instead of the preview when the prompt is still empty. */
   emptyHint?: string;
-}> = ({ modelId, modelLabel, prompt, kind, aspectRatio, hasReferences, durationSeconds, negatives, emptyHint }) => {
+}> = ({ modelId, modelLabel, prompt, kind, aspectRatio, hasReferences, durationSeconds, negatives, asWritten, emptyHint }) => {
   const [copied, setCopied] = useState(false);
   const isAuto = !modelId || modelId === 'auto';
   const shaped = useMemo(() => {
     if (!prompt.trim()) return '';
-    if (isAuto) return prompt.trim();
+    if (isAuto || asWritten) return prompt.trim();
     try {
       return adaptPromptForModel(modelId, prompt, { kind, aspectRatio, hasReferences, durationSeconds, negatives });
     } catch {
       return prompt.trim();
     }
-  }, [modelId, prompt, kind, aspectRatio, hasReferences, durationSeconds, negatives, isAuto]);
+  }, [modelId, prompt, kind, aspectRatio, hasReferences, durationSeconds, negatives, isAuto, asWritten]);
 
   if (!prompt.trim()) {
     return emptyHint ? <p className="pk-hint prompt-preview__empty">{emptyHint}</p> : null;

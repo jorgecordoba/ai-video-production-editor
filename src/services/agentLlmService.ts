@@ -245,7 +245,7 @@ const toGeminiResponse = (text: string, agent: AgentTextProvider) => ({
   modelVersion: agent,
 });
 
-type AgentWrite = (agent: AgentTextProvider, prompt: string, requestId: string, label?: string) => Promise<string>;
+type AgentWrite = (agent: AgentTextProvider, prompt: string, requestId: string, label?: string, signal?: AbortSignal) => Promise<string>;
 
 /**
  * Names a request's step in the Agent activity window ("Shot prompts", "Script breakdown"…).
@@ -272,15 +272,18 @@ export const agentStepLabel = (params: GenerateParams) => {
 export const trackedAgentWrite = (
   write: AgentWrite = writeTextWithLocalAgent,
   cancelWrite: (requestId: string) => unknown = cancelLocalAgentWrite,
-): AgentWrite => async (agent, prompt, requestId, step) => {
+): AgentWrite => async (agent, prompt, requestId, step, signal) => {
   const label = AGENT_TEXT_PROVIDER_LABELS[agent];
+  signal?.throwIfAborted();
   let cancelled = false;
+  const stop = () => { cancelled = true; void cancelWrite(requestId); };
+  signal?.addEventListener('abort', stop, { once: true });
   const task = startTask({
     label: step ? `${step} (${label})` : `${label} text step`,
     kind: 'agent',
     provider: label,
     message: 'Waiting for the agent…',
-    cancel: () => { cancelled = true; void cancelWrite(requestId); },
+    cancel: stop,
   });
   try {
     const reply = await write(agent, prompt, requestId, step);
@@ -293,6 +296,8 @@ export const trackedAgentWrite = (
     }
     task.fail(error);
     throw error;
+  } finally {
+    signal?.removeEventListener('abort', stop);
   }
 };
 
@@ -311,7 +316,8 @@ export const generateContentWithAgent = async (
   const label = AGENT_TEXT_PROVIDER_LABELS[agent];
   const prompt = buildAgentPrompt(params);
   const step = agentStepLabel(params);
-  const reply = await write(agent, prompt, nextRequestId(), step);
+  const signal: AbortSignal | undefined = params.config?.abortSignal;
+  const reply = await write(agent, prompt, nextRequestId(), step, signal);
   if (!expectsJson(params)) {
     const text = cleanAgentText(reply);
     if (!text) throw new Error(`${label} returned an empty reply.`);
@@ -329,7 +335,7 @@ export const generateContentWithAgent = async (
       `Previous reply:\n${reply.slice(0, 6000)}`,
       'Reply again with only the corrected JSON value.',
     ].join('\n\n');
-    const retry = await write(agent, retryPrompt, nextRequestId(), `${step} (retry)`);
+    const retry = await write(agent, retryPrompt, nextRequestId(), `${step} (retry)`, signal);
     try {
       return toGeminiResponse(JSON.stringify(parseReply(retry, schema)), agent);
     } catch (retryError) {

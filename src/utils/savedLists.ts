@@ -26,6 +26,13 @@ export const withLists = <T extends object>(record: T, depth = 0): T => {
   return Object.keys(fixed).length ? { ...record, ...fixed } : record;
 };
 
+/** The references of a saved project: their lists, and the texts that every page writes and searches without looking. */
+export const referencesOf = <T extends object>(saved: T[] | null | undefined): T[] => listOf(saved).map((entry) => {
+  const item = withLists(entry) as Record<string, unknown>;
+  const wrong = ['name', 'description', 'prompt'].filter((name) => item[name] != null && typeof item[name] !== 'string');
+  return (wrong.length ? { ...item, ...Object.fromEntries(wrong.map((name) => [name, ''])) } : item) as T;
+});
+
 const MEDIA_TYPES = new Set(['video', 'image', 'audio']);
 /** Texts of a Library item that the pages write, search and sort without looking. */
 const MEDIA_TEXTS = ['source', 'generatedBy', 'prompt', 'sourceUrl', 'originUrl', 'path'];

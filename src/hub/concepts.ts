@@ -1,13 +1,12 @@
 import type { ReferenceItem } from '../types';
 import { conceptBatchSummary } from '../utils/conceptImageInputs';
-import { generateReferenceDetails } from '../services/geminiService';
-import { promptStyleGuide } from '../services/promptStyle';
+import { isWritingPrompt, needsPrompt, writeReferencePromptWithAi } from './promptWriting.ts';
 import { TaskStillRunningError } from '../services/providerTasks';
 import { isGeminiImageOutcomeError } from '../utils/geminiImageResponse';
 import { hub, setActivePhase, setIsLoading, setVisualStyle } from './state.ts';
 import { updateBible } from './storyBible.ts';
 import { rememberStart } from '../state/store.ts';
-import { conceptBusyIds, conceptSessionGuard, finalizeReferenceImage, generateReferenceImageWithAngles } from './referenceRender.ts';
+import { conceptBusyIds, conceptSessionGuard, composeReferenceImagePrompt, finalizeReferenceImage, generateReferenceImageWithAngles } from './referenceRender.ts';
 import {
     getAgentConceptFallbackModel,
     getReferenceModelLabel,
@@ -21,10 +20,9 @@ import { reviewGate } from './reviewGate.ts';
 import { handleError, setError } from './status.ts';
 import { applyReferenceVersion } from './versions.ts';
 import { assertImageModelCanRun, REFERENCE_MODEL_LABELS } from './models.ts';
-import { composeCharacterBaseReferencePrompt, composeReferencePrompt } from './prompts/references.ts';
+import { composeCharacterBaseReferencePrompt } from './prompts/references.ts';
 import { projectStore } from '../project/session.ts';
 import { getMoodboardItems } from './moodboard.ts';
-import { getStylePrompt } from './personas.ts';
 import { getSessionWriters } from '../project/lifecycle/sessionWriters.ts';
 import { runScriptBreakdown } from './scriptBreakdown.ts';
 import { app } from '../app/appState.ts';
@@ -56,11 +54,10 @@ export const generateAllConceptsInternal = async (sourceReferences?: ReferenceIt
 type ConceptBatchOptions = { allowModelFallback?: boolean; review?: boolean };
 
 const generateConceptBatch = async (sourceReferences?: ReferenceItem[], options?: ConceptBatchOptions): Promise<ConceptBatchResult> => {
-    const { references, storyBible } = projectStore.get();
+    const { references } = projectStore.get();
     const { referenceImageModel, referenceAspectRatio } = hub.get();
     const referenceModelLabel = getReferenceModelLabel();
     const moodboardItems = getMoodboardItems();
-    const stylePrompt = getStylePrompt();
     const setReferences = getSessionWriters().setReferences;
     const asStarted = rememberStart();
     const referencesToProcess = sourceReferences || references;
@@ -85,7 +82,7 @@ const generateConceptBatch = async (sourceReferences?: ReferenceItem[], options?
         }
         // Asked once, also after "Don't ask again" (that skips only the single review), like Storyboard.
         const approved = await reviewGate.askBatch(conceptBatchSummary(
-            pendingReferences.map((ref) => ({ type: ref.type, name: ref.name, needsPrompt: !ref.prompt })),
+            pendingReferences.map((ref) => ({ type: ref.type, name: ref.name, needsPrompt: needsPrompt(ref) })),
             referenceModelLabel,
             // These cards have no image yet: only the moodboard goes along.
             projectImagePrice(referenceImageModel, referenceAspectRatio, conceptInputs(referenceImageModel, undefined, moodboardItems.map((item) => item.url)).length),
@@ -108,17 +105,15 @@ const generateConceptBatch = async (sourceReferences?: ReferenceItem[], options?
         busyIds.add(ref.id);
         try {
             let currentRef = ref;
-            if (!currentRef.prompt) {
-                const { prompt, tags } = await generateReferenceDetails(
-                    ref.type,
-                    ref.name,
-                    ref.description,
-                    storyBible.script,
-                    `${stylePrompt}\n${promptStyleGuide(referenceImageModel, 'image')}`
-                );
+            if (isWritingPrompt(ref.id)) throw new Error(`The prompt of ${ref.name || 'a reference'} is still being written. Generate its image afterwards.`);
+            if (needsPrompt(currentRef)) {
+                const outcome = await writeReferencePromptWithAi(ref.id);
                 if (!sameProject()) break;
-                currentRef = { ...currentRef, prompt: stylePrompt ? `${stylePrompt}. ${prompt}` : prompt, tags };
-                setReferences(prev => prev.map(r => r.id === ref.id ? currentRef : r));
+                const written = projectStore.now().references.find((entry) => entry.id === ref.id);
+                if (!written || outcome === 'cancelled') continue;
+                // Never paid for with a text nobody saw.
+                if (!written.prompt?.trim()) throw new Error(`The prompt of ${ref.name || 'a reference'} was not written${outcome === 'failed' || outcome === 'late' ? '; its card says why' : ''}.`);
+                currentRef = written;
             }
             const needsBaseImage = isReferenceModelBaseImageOnly(referenceImageModel) && !currentRef.imageUrl;
             const effectiveModel = needsBaseImage && options?.allowModelFallback
@@ -134,7 +129,7 @@ const generateConceptBatch = async (sourceReferences?: ReferenceItem[], options?
             const useCameraPrompt = isReferenceModelMultiAngleMode(effectiveModel);
             const imagePrompt = currentRef.type === 'character'
                 ? composeCharacterBaseReferencePrompt(currentRef, { includeCamera: useCameraPrompt })
-                : composeReferencePrompt(currentRef, { includeCamera: useCameraPrompt });
+                : composeReferenceImagePrompt(currentRef, { includeCamera: useCameraPrompt });
             const { image, angleUrls } = await asStarted(() => generateReferenceImageWithAngles(
                 currentRef,
                 imagePrompt,
@@ -231,27 +226,4 @@ export const runGenerateProjectConcepts = async (payload?: { limit?: number }) =
         detail: `Concept phase generated ${result.generatedCount} reference image${result.generatedCount === 1 ? '' : 's'}.${fallbackDetail}`,
         generatedCount: result.generatedCount,
     };
-};
-
-export const handleGenerateAllPrompts = async () => {
-    const { references, storyBible } = projectStore.get();
-    const { referenceImageModel } = hub.get();
-    const stylePrompt = getStylePrompt();
-    const setReferences = getSessionWriters().setReferences;
-    setIsLoading("Writing prompts for all assets...");
-    for (const ref of references) {
-        if (!ref.prompt || ref.prompt === ref.description) {
-            try {
-                const { prompt, tags } = await generateReferenceDetails(
-                    ref.type,
-                    ref.name,
-                    ref.description,
-                    storyBible.script,
-                    `${stylePrompt}\n${promptStyleGuide(referenceImageModel, 'image')}`
-                );
-                setReferences(prev => prev.map(r => r.id === ref.id ? { ...r, prompt, tags } : r));
-            } catch (e) { console.error(e); }
-        }
-    }
-    setIsLoading(false);
 };

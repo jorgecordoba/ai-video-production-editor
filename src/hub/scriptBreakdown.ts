@@ -407,7 +407,6 @@ export const runScriptBreakdown = async (scriptText: string, options?: ScriptBre
                 imageUrl: null,
                 isGenerating: false,
                 tags: [],
-                characterBackground: 'white',
                 characterPerspective: 'full_body',
                 outfits: outfitVariant.length > 0 ? outfitVariant : undefined,
             };

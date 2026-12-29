@@ -4,6 +4,7 @@ import { conceptBusyIds } from './referenceRender.ts';
 import { rewritingShots } from './shotEdit.ts';
 import { paidVoiceSamplesRef } from './filmingAudio.ts';
 import { mergeAnchorRef } from './scenes.ts';
+import { stopPromptWriting } from './promptWriting.ts';
 import { hub } from './state.ts';
 
 /** Closes every window of Project Hub. What waits for an answer gets a no. */
@@ -17,7 +18,7 @@ export const closeHubWindows = () => {
         sceneRepairOpen: false, scriptLinkOpen: false, syncSceneKey: null, syncShowKept: false,
         personaImportOpen: false, showPresets: false, showEditPopup: false, revisionsOpen: false, isDirectorVoiceOpen: false,
         activeInpaintShotId: null, activeKlingPanelShotId: null, activeAngleShotId: null, activeRelight: null,
-        activeCharacterSheetId: null, voicePickerTarget: null, fullResView: null, compareState: null,
+        activeCharacterSheetId: null, voicePickerTarget: null, fullResView: null, activeHistoryId: null, compareState: null,
         libraryPicker: { isOpen: false, target: null },
     });
 };
@@ -28,7 +29,7 @@ export const closeHubWindows = () => {
  */
 const OF_ONE_PROJECT = [
     'moreStepsOpen',
-    'error', 'isLoading', 'scriptGenerationPrompt', 'reviewFeedback', 'selectedScriptText', 'editInstruction', 'plotSuggestions', 'styleSuggestions',
+    'error', 'notice', 'isLoading', 'scriptGenerationPrompt', 'reviewFeedback', 'selectedScriptText', 'editInstruction', 'plotSuggestions', 'styleSuggestions',
     'scriptReport', 'scriptDoctorPreview', 'scriptDoctorStatus', 'isApplyingScriptDoctor',
     'moodboardLinkSummary', 'moodboardLinkProgress', 'moodboardLinkReport', 'libraryAssets', 'libraryStatus', 'libraryError', 'librarySearch',
     'directorTreatment', 'activeDirectorSnapshotId', 'directorSnapshotName', 'isDirecting', 'directingScene',
@@ -46,6 +47,7 @@ whenProjectChanges(({ sameFolder }) => {
     // Reverse-angle re-renders queued for the previous project are dropped (#33).
     pendingReverseRendersRef.current.clear();
     reviewGate.cancelAll();
+    stopPromptWriting();
     hub.now().scriptLineDialog?.resolve(null);
     // New ones: a run still going in the old project neither blocks nor unlocks anything here.
     conceptBusyIds.current = new Set();

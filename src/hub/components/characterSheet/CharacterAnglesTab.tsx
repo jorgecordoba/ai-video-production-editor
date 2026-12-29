@@ -6,6 +6,7 @@ import { CHARACTER_ANGLE_PRESETS, getReferenceAngleMeta } from '../../prompts/pr
 import { formatCameraAngleHintFromAngles, getCameraViewLabel } from '../../prompts/references.ts';
 import { AngleModelSelect } from '../ModelSelects.tsx';
 import { CameraAngleControl } from '../CameraAngleControl.tsx';
+import { setFullResView } from '../../state.ts';
 import type { AnglePresetSelection } from '../../../types';
 import { DraftInput } from '../DraftField.tsx';
 import type { ReferenceChange } from '../../references.ts';
@@ -193,7 +194,7 @@ export const CharacterAnglesTab = observer(function CharacterAnglesTab({ angleMo
             {hasAngles ? (
                 <div className="space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-3">
-                        <div className="text-sm text-gray-300">Click an angle to set it as the primary image.</div>
+                        <div className="text-sm text-gray-300">Click an angle to see it, or to make it the main image.</div>
                         <div className="flex items-center gap-2">
                             <button
                                 type="button"
@@ -227,7 +228,7 @@ export const CharacterAnglesTab = observer(function CharacterAnglesTab({ angleMo
                             >
                                 <button
                                     type="button"
-                                    onClick={() => update({ imageUrl: angle.url })}
+                                    onClick={() => setFullResView({ url: angle.url, title: `${character.name || 'Character'} · ${angle.label || `Angle ${index + 1}`}`, referenceId: character.id })}
                                     className={`w-full aspect-square rounded-md overflow-hidden border ${angle.url === character.imageUrl ? 'border-indigo-400' : 'border-gray-700'}`}
                                 >
                                     <img src={angle.url} alt={`${character.name} angle ${index + 1}`} className="w-full h-full object-cover" />
