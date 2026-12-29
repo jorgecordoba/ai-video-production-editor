@@ -41,8 +41,8 @@ const frame = () => {
   if (stopped || !ctx || !init) return;
   const t = (performance.timeOrigin + performance.now() - init.startEpoch) / 1000;
   ctx.setTransform(size.dpr, 0, 0, size.dpr, 0, 0);
-  const info = renderSplashFrame(ctx as unknown as CanvasRenderingContext2D, t, { ...init.options, width: size.w, height: size.h });
-  if (info.done) { scope.postMessage({ type: 'done' }); return; }
+  const isOver = renderSplashFrame(ctx as unknown as CanvasRenderingContext2D, t, { ...init.options, width: size.w, height: size.h });
+  if (isOver) { scope.postMessage({ type: 'done' }); return; }
   nextFrame(frame);
 };
 

@@ -1,24 +1,17 @@
 
 
 import React from 'react';
+import { TINY_BARS } from '../brand/appLogo';
+import { LOGO_PALETTES } from '../brand/brandTokens';
 
+/** The bars of the logo, in the colours of the theme (index.css shows one of the two groups). */
 export const AppLogoIcon: React.FC<{ className?: string }> = ({ className }) => (
-    <svg viewBox="0 0 40 40" fill="none" xmlns="http://www.w3.org/2000/svg" className={className}>
-        {/* Abstract Lens/Aperture Background */}
-        <path d="M20 4L34 12V28L20 36L6 28V12L20 4Z" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="opacity-20" />
-
-        {/* Circuit Lines connecting to the center */}
-        <path d="M20 4V10" stroke="currentColor" strokeWidth="2" strokeLinecap="round" className="opacity-50" />
-        <path d="M6 28L11 25" stroke="currentColor" strokeWidth="2" strokeLinecap="round" className="opacity-50" />
-        <path d="M34 28L29 25" stroke="currentColor" strokeWidth="2" strokeLinecap="round" className="opacity-50" />
-
-        {/* Central Play Button fusing with AI Nodes */}
-        <path d="M16 14L28 20L16 26V14Z" fill="currentColor" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-
-        {/* Data Points / AI Nodes */}
-        <circle cx="16" cy="14" r="2" fill="white" />
-        <circle cx="16" cy="26" r="2" fill="white" />
-        <circle cx="28" cy="20" r="2" fill="white" />
+    <svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" className={className} aria-hidden="true">
+        {(['dark', 'light'] as const).map((theme) => (
+            <g key={theme} className={`app-logo__${theme}`}>
+                {TINY_BARS.map((bar, index) => <rect key={bar.x} x={bar.x} y={bar.y} width={bar.w} height={bar.h} rx={bar.w / 2} fill={LOGO_PALETTES[theme].bars[index]} />)}
+            </g>
+        ))}
     </svg>
 );
 

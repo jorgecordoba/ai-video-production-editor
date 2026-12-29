@@ -3,17 +3,21 @@
  * wrapped: private windows, blocked storage or Node (tests, MCP harness) fall
  * back to an in-memory copy.
  */
-import { DEFAULT_SPLASH_VARIANT, SPLASH_VARIANTS, type SplashVariant } from './renderSplashFrame.ts';
+import { SPLASH_VARIANTS, type SplashVariant } from './renderSplashFrame.ts';
 
 export type SplashSettings = {
   enabled: boolean;
   sound: boolean;
   /** 0..1 */
   volume: number;
-  variant: SplashVariant;
-  /** 'auto' follows the app theme (dark → black, light → cream). */
+  /** 'random': another one at each start. */
+  variant: SplashChoice;
+  /** 'auto' follows the theme of the app. */
   background: SplashBackground;
 };
+
+export type SplashChoice = SplashVariant | 'random';
+export const SPLASH_CHOICES: SplashChoice[] = ['random', ...SPLASH_VARIANTS.map(({ id }) => id)];
 
 export type SplashBackground = 'auto' | 'dark' | 'light';
 export const SPLASH_BACKGROUNDS: SplashBackground[] = ['auto', 'dark', 'light'];
@@ -33,8 +37,11 @@ export function resolveSplashBackground(choice: SplashBackground): 'dark' | 'lig
   }
 }
 
-export const SPLASH_SETTINGS_KEY = 'avpe.splash.settings.v1';
-export const DEFAULT_SPLASH_SETTINGS: SplashSettings = { enabled: true, sound: true, volume: 0.6, variant: DEFAULT_SPLASH_VARIANT, background: 'auto' };
+export const SPLASH_SETTINGS_KEY = 'studio.splash.settings.v2';
+/** Of the animation before (#182): whether it was off, its volume and its background go on. Its sound was on without being asked for. */
+const OLD_SETTINGS_KEY = 'avpe.splash.settings.v1';
+const LAST_KEY = 'studio.splash.last.v1';
+export const DEFAULT_SPLASH_SETTINGS: SplashSettings = { enabled: true, sound: false, volume: 0.6, variant: 'random', background: 'auto' };
 
 let memory: SplashSettings = { ...DEFAULT_SPLASH_SETTINGS };
 const listeners = new Set<(settings: SplashSettings) => void>();
@@ -52,7 +59,7 @@ const storage = (): Storage | null => {
 export function sanitizeSplashSettings(input: unknown, base: SplashSettings = DEFAULT_SPLASH_SETTINGS): SplashSettings {
   const raw = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>;
   const volume = typeof raw.volume === 'number' && Number.isFinite(raw.volume) ? Math.max(0, Math.min(1, raw.volume)) : base.volume;
-  const variant = SPLASH_VARIANTS.some((v) => v.id === raw.variant) ? (raw.variant as SplashVariant) : base.variant;
+  const variant = SPLASH_CHOICES.includes(raw.variant as SplashChoice) ? (raw.variant as SplashChoice) : base.variant;
   return {
     enabled: typeof raw.enabled === 'boolean' ? raw.enabled : base.enabled,
     sound: typeof raw.sound === 'boolean' ? raw.sound : base.sound,
@@ -67,6 +74,9 @@ export function loadSplashSettings(): SplashSettings {
     const value = storage()?.getItem(SPLASH_SETTINGS_KEY);
     if (value) {
       memory = sanitizeSplashSettings(JSON.parse(value));
+    } else {
+      const old = storage()?.getItem(OLD_SETTINGS_KEY);
+      if (old) memory = sanitizeSplashSettings({ ...(JSON.parse(old) as object), sound: false, variant: 'random' });
     }
   } catch {
     /* keep the in-memory copy */
@@ -95,7 +105,22 @@ export function subscribeSplashSettings(listener: (settings: SplashSettings) => 
 
 // ------------------------------------------------------------------ once per app start
 
-const SESSION_KEY = 'avpe.splash.played';
+let last: string | null = null;
+/** The chosen one, or by chance any but the last one shown. */
+export function pickSplashVariant(choice: SplashChoice, random: () => number = Math.random): SplashVariant {
+  try { last = storage()?.getItem(LAST_KEY) ?? last; } catch { /* the one of this page */ }
+  const others = SPLASH_VARIANTS.map(({ id }) => id).filter((id) => id !== last);
+  return choice === 'random' ? others[Math.floor(random() * others.length)] : choice;
+}
+/** The animation to show now, which is then the last one shown. */
+export function nextSplashVariant(choice: SplashChoice, random?: () => number): SplashVariant {
+  const variant = pickSplashVariant(choice, random);
+  last = variant;
+  try { storage()?.setItem(LAST_KEY, variant); } catch { /* the same */ }
+  return variant;
+}
+
+const SESSION_KEY = 'studio.splash.played';
 let playedThisRun = false;
 
 /** True once the splash ran in this app start (survives workspace switches and renderer reloads). */
@@ -123,5 +148,6 @@ export function markSplashPlayed(): void {
 export function resetSplashSettingsForTests(): void {
   memory = { ...DEFAULT_SPLASH_SETTINGS };
   playedThisRun = false;
+  last = null;
   listeners.clear();
 }

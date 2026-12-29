@@ -200,7 +200,7 @@ const Header: React.FC<HeaderProps> = ({
                         <SidebarToggleIcon className="w-[18px] h-[18px]" />
                     </button>
                     <div className="app-toolbar__brand" title="AI Video Studio, based on AI Video Production Editor">
-                        <AppLogoIcon className="w-[18px] h-[18px] app-logo" />
+                        <AppLogoIcon className="w-4 h-4" />
                     </div>
                     <div className="app-toolbar__crumbs" aria-label="Current workspace">
                         {breadcrumb?.group && (

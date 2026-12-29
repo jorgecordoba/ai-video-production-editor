@@ -59,7 +59,8 @@ export const BackendQuestions: React.FC<{ backend: Pick<StudioBackendClient, 'co
 };
 
 const Frame: React.FC<{ title: string; children: React.ReactNode }> = ({ title, children }) => (
-    <div className="fixed inset-0 z-[400] flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
+    <div style={{ zIndex: 2147483002 }} // above all, also the start animation: nobody answers what they cannot see
+      className="fixed inset-0 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
       <div role="dialog" aria-modal="true" aria-label={title} data-testid="backend-question" className="app-modal flex max-h-[90vh] w-full max-w-xl flex-col gap-3 overflow-hidden p-5 text-sm">
         <h2 className="text-base font-bold">{title}</h2>
         {children}

@@ -37,8 +37,6 @@ const blockedArtifactPatterns = [
 ];
 const brandPattern = new RegExp('bucks' + 'wood', 'iu');
 const brandDomainPattern = new RegExp('bucks' + 'wood' + 'studios\\.com', 'iu');
-// The app logo is the brand mark (Ludwig's decision): the brand name may appear only in these folders.
-const brandMarkDirs = ['src/brand/', 'scripts/brand/'];
 const forbiddenPatterns = [
   // Made-up names of tests and examples are fine.
   new RegExp('/' + 'Users/(?!(?:me|ann|x)/)', 'iu'),
@@ -91,11 +89,8 @@ const walk = (dir) => {
     }
 
     const lines = text.split(/\r?\n/);
-    const patterns = brandMarkDirs.some((dir) => relPath.split('\\').join('/').startsWith(dir))
-      ? forbiddenPatterns.filter((pattern) => pattern !== brandPattern)
-      : forbiddenPatterns;
     lines.forEach((line, index) => {
-      if (patterns.some((pattern) => pattern.test(line))) {
+      if (forbiddenPatterns.some((pattern) => pattern.test(line))) {
         findings.push(`${relPath}:${index + 1}: ${line.trim()}`);
       }
     });

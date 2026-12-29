@@ -6,7 +6,12 @@
 > `upstream-last-sync`. Its history, licence (GPL-3.0-or-later) and credit stay. Where it is going:
 > [Web Studio migration plan](docs/plans/web-studio-migration-plan.md).
 
-<h1 align="center">AI Video Studio</h1>
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/logo/logo-dark.svg" />
+    <img src="docs/assets/logo/logo-light.svg" alt="AI Video Studio" width="420" />
+  </picture>
+</h1>
 
 <p align="center">
   <strong>An open-source, local-first film studio for AI video: script → director → storyboard → filming → edit → export, all on your own machine with your own API keys.</strong>

@@ -33,12 +33,3 @@ export function ffmpegPath() {
     return 'ffmpeg';
   }
 }
-
-/** Draws text with an OFL font outline (labels on contact sheets). */
-export function drawLabel(ctx, text, x, y, size, color, weight = 500) {
-  const opentype = require('opentype.js');
-  const font = opentype.loadSync(require.resolve(`@fontsource/jost/files/jost-latin-${weight}-normal.woff`));
-  const path = font.getPath(text, x, y, size);
-  path.fill = color;
-  path.draw(ctx);
-}

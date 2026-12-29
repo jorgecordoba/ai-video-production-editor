@@ -44,6 +44,11 @@ What an old project holds of those parts is not shown, but every save keeps it.
 - An agent of the chat asks before it replaces a file that it did not make.
 - "Saved" is shown only when the project is on the disk. The page asks before it closes with changes that are not saved.
 
+### Its own logo and start
+- **A new logo:** the five stages of a film as colour bars, in the frame of a viewfinder.
+- **Four short start animations,** another one each time. Click or press any key to skip them. Settings has the one you want always, and off.
+  They have no sound until you turn it on there.
+
 ### Timeline, export and DaVinci Resolve
 - **A basic timeline:** three video and three audio tracks. Cut, trim, move, mute, volume and save a frame.
 - **Export:** one MP4, or a folder for DaVinci Resolve with FCPXML 1.10 or OpenTimelineIO and the list of its media. The player shows the same

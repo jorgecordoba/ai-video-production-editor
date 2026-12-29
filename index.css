@@ -193,8 +193,13 @@ kbd {
   border-color: var(--app-border);
 }
 
-.app-logo {
-  color: var(--app-accent);
+.app-logo__light,
+body[data-theme="light"] .app-logo__dark {
+  display: none;
+}
+
+body[data-theme="light"] .app-logo__light {
+  display: inline;
 }
 
 /* Toolbar --------------------------------------------------------- */

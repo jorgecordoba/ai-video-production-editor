@@ -1,33 +1,13 @@
 /**
- * Start sound, synthesised from scratch (no samples) and deterministic.
- *
- *   synthStartSound(sampleRate) -> Float32Array, stereo interleaved [L, R, L, R, …]
- *
- * Idea: the warm 60 Hz of a mains hum "switching on". The fundamental and its
- * harmonics 120/180/240 Hz (+ a little saturation, which adds 300/360/… so
- * the 60 Hz pitch is heard on laptop speakers, too) swell up to the arrow's
- * impact, a soft "thock" lands with it, Hermes' wings add an airy shimmer just
- * before, and with the smile everything opens into a just major chord built on
- * multiples of 60 Hz: 240 : 300 : 360 : 480 Hz = 4 : 5 : 6 : 8.
- *
- * Time marks follow SPLASH_TIMELINE (renderSplashFrame.ts). Total ≤ 3 s,
- * normalised to about −18 LUFS (BS.1770 K-weighted, gated) with the sample
- * peak held at or below −3 dBFS; raised-cosine fades at both ends (no clicks).
+ * The sound of each start animation, made from nothing (no samples) and always the same (#182): an opening of its own,
+ * and one chord for all, C G D E, when the picture has become the logo. Silent when the interface is there. About −18
+ * LUFS (BS.1770, gated) with the peak at or below −3 dBFS, and no click at either end.
  */
-import { SPLASH_TIMELINE } from './splashTimeline.ts';
+import { END_AFTER, LOGO_AT, type SplashVariant } from './splashTimeline.ts';
 
-export const START_SOUND = {
-  duration: 2.95,
-  targetLufs: -18,
-  peakCeilingDb: -3.2,
-  marks: {
-    swell: [0, SPLASH_TIMELINE.flight[1]],
-    wings: [0.58, 1.12],
-    thock: SPLASH_TIMELINE.flight[1],
-    chord: SPLASH_TIMELINE.smile[0] + 0.04,
-    sparkle: SPLASH_TIMELINE.shimmer[0] + 0.02,
-  },
-} as const;
+export const START_SOUND = { targetLufs: -18, peakCeilingDb: -3.2 } as const;
+/** It ends a little before the picture. */
+export const soundDuration = (variant: SplashVariant) => LOGO_AT[variant] + END_AFTER - 0.12;
 
 // ------------------------------------------------------------------ dsp helpers
 
@@ -53,15 +33,12 @@ const bandpass = (fs: number, f0: number, q: number): Biquad => {
   const w = (2 * Math.PI * f0) / fs, alpha = Math.sin(w) / (2 * q), a0 = 1 + alpha;
   return { b0: alpha / a0, b1: 0, b2: -alpha / a0, a1: (-2 * Math.cos(w)) / a0, a2: (1 - alpha) / a0 };
 };
-const lowpass = (fs: number, f0: number, q = 0.707): Biquad => {
-  const w = (2 * Math.PI * f0) / fs, alpha = Math.sin(w) / (2 * q), cw = Math.cos(w), a0 = 1 + alpha;
-  return { b0: (1 - cw) / 2 / a0, b1: (1 - cw) / a0, b2: (1 - cw) / 2 / a0, a1: (-2 * cw) / a0, a2: (1 - alpha) / a0 };
-};
 const highpass = (fs: number, f0: number, q = 0.707): Biquad => {
   const w = (2 * Math.PI * f0) / fs, alpha = Math.sin(w) / (2 * q), cw = Math.cos(w), a0 = 1 + alpha;
   return { b0: (1 + cw) / 2 / a0, b1: -(1 + cw) / a0, b2: (1 + cw) / 2 / a0, a1: (-2 * cw) / a0, a2: (1 - alpha) / a0 };
 };
 
+const clamp = (x: number) => Math.max(0, Math.min(1, x));
 const smooth = (x: number) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
 const pan = (p: number): [number, number] => {
   const a = ((p + 1) * Math.PI) / 4;
@@ -70,142 +47,69 @@ const pan = (p: number): [number, number] => {
 
 // ------------------------------------------------------------------ voices
 
-function hum(fs: number, n: number, L: Float64Array, R: Float64Array): void {
-  const tImpact = START_SOUND.marks.thock;
-  const harmonics = [1, 0.62, 0.42, 0.3, 0.12, 0.08, 0.04];
-  const H = harmonics.length;
-  // Recurrence oscillators for the 60 Hz series (+ one slightly detuned partial for a slow beat).
-  const freqs = [...harmonics.map((_, k) => 60 * (k + 1)), 60.35];
-  const phases = [...harmonics.map((_, k) => (k + 1) * 0.7), 0];
-  const c = new Float64Array(H + 1), y1 = new Float64Array(H + 1), y2 = new Float64Array(H + 1);
-  freqs.forEach((f, k) => {
-    const w = (2 * Math.PI * f) / fs;
-    c[k] = 2 * Math.cos(w); y1[k] = Math.sin(phases[k] - w); y2[k] = Math.sin(phases[k] - 2 * w);
-  });
-  const iImpact = Math.floor(tImpact * fs);
-  const kFall = Math.exp(-3.2 / fs), kOut = Math.exp(-3.4 / fs);
-  let fallE = 1, outE = 1;
-  for (let i = 0; i < n; i += 1) {
-    const t = i / fs;
-    let env: number;
-    let bright: number;
-    let drive: number;
-    if (i < iImpact) {
-      const u = t / tImpact;
-      env = u * u * Math.sqrt(Math.sqrt(u)) * 0.95 + u * u * 0.05; // ≈ u^2.1
-      bright = 0.35 + 0.65 * u * u * (3 - 2 * u);
-      drive = 1 + 1.6 * u * u * (3 - 2 * u);
-    } else {
-      fallE *= kFall;
-      env = 0.45 + 0.55 * fallE;
-      bright = 1;
-      drive = 2.6;
-    }
-    if (t > 2.0) { outE *= kOut; env *= outE; }
-    let x = 0, w = 1;
-    for (let k = 0; k <= H; k += 1) {
-      const y = c[k] * y1[k] - y2[k];
-      y2[k] = y1[k]; y1[k] = y;
-      if (k < H) { x += harmonics[k] * w * y; w *= bright; } else x += 0.18 * y;
-    }
-    const v = (Math.tanh(drive * x * 0.55) / Math.tanh(drive * 0.55)) * env * 0.5;
-    L[i] += v; R[i] += v;
+type Mix = { fs: number; left: Float64Array; right: Float64Array };
+/** Adds `wave(seconds since from)` between two times, at a place from −1 (left) to 1. */
+const add = ({ fs, left, right }: Mix, from: number, to: number, place: number, wave: (t: number) => number) => {
+  const [l, r] = pan(place);
+  for (let i = Math.max(0, Math.floor(from * fs)); i < Math.min(left.length, Math.ceil(to * fs)); i += 1) {
+    // Rounding may give a hair less than 0, and a table has nothing there.
+    const value = wave(Math.max(0, i / fs - from));
+    left[i] += value * l;
+    right[i] += value * r;
   }
-}
+};
+const sine = (hz: number, t: number) => Math.sin(2 * Math.PI * hz * t);
+/** The first three partials of a triangle: soft, and heard on small speakers too. */
+const reed = (hz: number, t: number) => sine(hz, t) - sine(hz * 3, t) / 9 + sine(hz * 5, t) / 25;
+const swell = (t: number, attack: number, length: number, release: number) => smooth(t / attack) * smooth((length - t) / release);
+/** Filtered noise as a table of samples. */
+const noiseOf = ({ fs }: Mix, seconds: number, seed: number, filter: Biquad) => {
+  const random = rng(seed);
+  return biquadRun(Float64Array.from({ length: Math.ceil(seconds * fs) + 1 }, () => random() * 2 - 1), filter);
+};
+const click = (mix: Mix, at: number, seed: number, hz = 1800, level = 0.5) => {
+  const noise = noiseOf(mix, 0.06, seed, bandpass(mix.fs, hz, 4));
+  add(mix, at, at + 0.06, 0, (t) => noise[Math.floor(t * mix.fs)] * smooth(t / 0.002) * Math.exp(-t / 0.012) * level);
+};
 
-function wings(fs: number, n: number, L: Float64Array, R: Float64Array): void {
-  const [t0, t1] = START_SOUND.marks.wings;
-  const random = rng(60);
-  const noise = new Float64Array(n);
-  for (let i = 0; i < n; i += 1) noise[i] = random() * 2 - 1;
-  const air = biquadRun(biquadRun(noise, bandpass(fs, 2400, 0.7)), lowpass(fs, 5200));
-  const flapRate = 3.1; // same as the wing flaps in the picture
-  for (let i = Math.floor(t0 * fs); i < Math.min(n, Math.ceil(t1 * fs)); i += 1) {
-    const t = i / fs;
-    const k = Math.max(0, Math.min(1, (t - t0) / (t1 - t0)));
-    const bell = Math.max(0, Math.sin(Math.PI * k)) ** 1.5;
-    const flap = 0.45 + 0.55 * Math.sin(Math.PI * flapRate * (t - t0) * 2) ** 2;
-    const env = bell * flap;
-    // a faint glint: 1440/1800/2160 Hz = 24/30/36 × 60 Hz (4 : 5 : 6)
-    const glint = (Math.sin(2 * Math.PI * 1440 * t) + 0.7 * Math.sin(2 * Math.PI * 1800 * t) + 0.5 * Math.sin(2 * Math.PI * 2160 * t)) * smooth(k * 1.4) * (1 - k) * 0.03;
-    const v = air[i] * env * 0.5 + glint;
-    const [gl, gr] = pan(-0.65 + 0.65 * k); // follows the arrow from the left to the centre
-    L[i] += v * gl; R[i] += v * gr;
-  }
-}
+const OPENINGS: Record<SplashVariant, (mix: Mix) => void> = {
+  // The two beats of the dot, and a hum that rises while it becomes the bars.
+  rec: (mix) => {
+    for (const [at, level] of [[0.14, 0.15], [0.62, 0.2]]) add(mix, at, at + 0.22, 0, (t) => (sine(440, t) + 0.25 * sine(880, t)) * swell(t, 0.04, 0.22, 0.16) * level);
+    add(mix, 0.8, 2.6, 0, (t) => (reed(110, t) + 0.6 * sine(220, t)) * 0.16 * smooth(t / 1.5) ** 1.5 * smooth((1.8 - t) / 0.3));
+    [0, 1, 2, 3, 4].forEach((index) => add(mix, 1.52 + index * 0.05, 1.9 + index * 0.05, -0.4 + index * 0.2, (t) => sine([392, 440, 523.25, 587.33, 659.25][index], t) * smooth(t / 0.01) * Math.exp(-t / 0.09) * 0.07));
+  },
+  // A step for each stage that lights up; the cards slide together and click.
+  cut: (mix) => {
+    add(mix, 0.06, 0.3, 0, (t) => Math.sin(2 * Math.PI * (70 * t - 1.6 * Math.exp(-t / 0.03))) * smooth(t / 0.004) * Math.exp(-t / 0.06) * 0.5);
+    [523.25, 587.33, 659.25, 783.99, 880].forEach((hz, index) => add(mix, [0.3, 0.48, 0.61, 0.74, 0.9][index], 1.4, -0.6 + index * 0.3, (t) => (sine(hz, t) + 0.3 * sine(hz * 2, t)) * smooth(t / 0.004) * Math.exp(-t / 0.07) * 0.13));
+    const slide = noiseOf(mix, 0.5, 7, bandpass(mix.fs, 700, 0.8));
+    add(mix, 1.12, 1.6, 0, (t) => slide[Math.floor(t * mix.fs)] * Math.sin(Math.PI * clamp(t / 0.48)) ** 2 * 0.3);
+    click(mix, 1.82, 9, 1500, 0.8);
+  },
+  // A low bowed note under the lamp, and film that slides on glass.
+  gels: (mix) => {
+    for (const [hz, level, place] of [[65.41, 0.2, 0], [98, 0.18, -0.3], [146.83, 0.13, 0.3], [196, 0.06, 0]]) add(mix, 0, 2.75, place, (t) => reed(hz * (1 + 0.0012 * Math.sin(5 * t)), t) * level * swell(t, 0.7, 2.75, 0.5));
+    const film = noiseOf(mix, 2, 11, bandpass(mix.fs, 1300, 0.7));
+    [-0.8, -0.4, 0, 0.4, 0.8].forEach((place, index) => add(mix, 0.14 + index * 0.06, 0.6 + index * 0.06, place, (t) => film[Math.floor((t + index * 0.2) * mix.fs)] * Math.sin(Math.PI * clamp(t / 0.46)) ** 2 * 0.12));
+    add(mix, 1.15, 1.65, 0, (t) => film[Math.floor(t * mix.fs)] * Math.sin(Math.PI * clamp(t / 0.5)) ** 2 * 0.14);
+    click(mix, 1.96, 13, 2600, 0.4);
+  },
+  // Air that gets higher as the ribbons gather, and a small bell when they stand.
+  prism: (mix) => {
+    const low = noiseOf(mix, 2.1, 17, bandpass(mix.fs, 320, 0.9)), high = noiseOf(mix, 2.1, 19, bandpass(mix.fs, 1150, 1.2));
+    add(mix, 0, 2.05, 0, (t) => { const k = smooth(t / 1.4); return (low[Math.floor(t * mix.fs)] * (1 - k) * 0.6 + high[Math.floor(t * mix.fs)] * k * 0.3) * swell(t, 0.4, 2.05, 0.7); });
+    add(mix, 0.4, 2.5, 0, (t) => sine(130.81, t) * 0.14 * swell(t, 1.1, 2.1, 0.4));
+    [[659.25, -0.3], [987.77, 0.3], [1318.5, 0]].forEach(([hz, place], index) => add(mix, 1.42 + index * 0.06, 2.8, place, (t) => sine(hz, t) * smooth(t / 0.008) * Math.exp(-t / 0.3) * 0.06));
+  },
+};
 
-function thock(fs: number, n: number, L: Float64Array, R: Float64Array): void {
-  const t0 = START_SOUND.marks.thock;
-  const random = rng(120);
-  const len = Math.floor(0.3 * fs);
-  const noise = new Float64Array(len);
-  for (let i = 0; i < len; i += 1) noise[i] = (random() * 2 - 1) * Math.exp(-i / (0.012 * fs));
-  const soft = biquadRun(noise, lowpass(fs, 700));
-  let phase = 0;
-  const start = Math.floor(t0 * fs);
-  for (let j = 0; j < len && start + j < n; j += 1) {
-    const t = j / fs;
-    const f = 60 + 120 * Math.exp(-t / 0.03); // 180 Hz -> 60 Hz
-    phase += (2 * Math.PI * f) / fs;
-    const env = (1 - Math.exp(-t / 0.002)) * Math.exp(-t / 0.075);
-    const v = Math.sin(phase) * env * 0.85 + soft[j] * 0.5;
-    L[start + j] += v; R[start + j] += v;
+/** The same in all, as the logo is. */
+const chord = (mix: Mix, at: number) => {
+  for (const [hz, level, place] of [[130.81, 0.34, 0], [196, 0.26, -0.3], [293.66, 0.2, 0.3], [329.63, 0.2, -0.1], [65.41, 0.12, 0]]) {
+    add(mix, at - 0.03, at + END_AFTER, place, (t) => (0.75 * sine(hz, t) + 0.25 * reed(hz * 1.0015, t)) * smooth(t / 0.06) * Math.exp(-t / 0.55) * level);
   }
-}
-
-function chord(fs: number, n: number, L: Float64Array, R: Float64Array): void {
-  const t0 = START_SOUND.marks.chord;
-  // [frequency, level, pan, onset offset]
-  const notes: Array<[number, number, number, number]> = [
-    [120, 0.5, 0, 0],
-    [240, 0.55, -0.25, 0],
-    [300, 0.45, 0.25, 0.018],
-    [360, 0.42, -0.1, 0.036],
-    [480, 0.3, 0.3, 0.054],
-    [600, 0.12, -0.3, 0.07],
-  ];
-  for (const [f, level, p, off] of notes) {
-    const [gl, gr] = pan(p);
-    const start = Math.floor((t0 + off) * fs);
-    const fr = [f, f + 0.45, 2 * f, 3 * f];
-    const c = fr.map((x) => 2 * Math.cos((2 * Math.PI * x) / fs));
-    const y1 = fr.map((x) => Math.sin((-2 * Math.PI * x) / fs)), y2 = fr.map((x) => Math.sin((-4 * Math.PI * x) / fs));
-    let a1 = y1[0], b1 = y2[0], a2 = y1[1], b2 = y2[1], a3 = y1[2], b3 = y2[2], a4 = y1[3], b4 = y2[3];
-    const c1 = c[0], c2 = c[1], c3 = c[2], c4 = c[3];
-    const kA = Math.exp(-1 / (0.025 * fs)), kD = Math.exp(-1 / (0.62 * fs)), k2 = Math.exp(-1 / (0.3 * fs)), k3 = Math.exp(-1 / (0.15 * fs));
-    let att = 1, dec = 1, e2 = 1, e3 = 1;
-    for (let i = start; i < n; i += 1) {
-      const s1 = c1 * a1 - b1; b1 = a1; a1 = s1;
-      const s2 = c2 * a2 - b2; b2 = a2; a2 = s2;
-      const s3 = c3 * a3 - b3; b3 = a3; a3 = s3;
-      const s4 = c4 * a4 - b4; b4 = a4; a4 = s4;
-      // warm tone: fundamental + soft 2nd/3rd partial, slight chorus
-      const v = level * (1 - att) * dec * (s1 * 0.7 + s2 * 0.3 + 0.16 * s3 * e2 + 0.05 * s4 * e3);
-      att *= kA; dec *= kD; e2 *= k2; e3 *= k3;
-      L[i] += v * gl; R[i] += v * gr;
-    }
-  }
-}
-
-function sparkle(fs: number, n: number, L: Float64Array, R: Float64Array): void {
-  const t0 = START_SOUND.marks.sparkle;
-  const tones: Array<[number, number, number]> = [[1440, -0.35, 0], [1800, 0.1, 0.05], [2160, 0.4, 0.1]];
-  for (const [f, p, off] of tones) {
-    const [gl, gr] = pan(p);
-    const start = Math.floor((t0 + off) * fs);
-    const c = 2 * Math.cos((2 * Math.PI * f) / fs);
-    let y1 = Math.sin((-2 * Math.PI * f) / fs), y2 = Math.sin((-4 * Math.PI * f) / fs);
-    const kA = Math.exp(-1 / (0.006 * fs)), kD = Math.exp(-1 / (0.22 * fs));
-    let att = 1, dec = 1;
-    const end = Math.min(n, start + Math.round(1.6 * fs));
-    for (let i = start; i < end; i += 1) {
-      const y = c * y1 - y2; y2 = y1; y1 = y;
-      const v = 0.035 * (1 - att) * dec * y;
-      att *= kA; dec *= kD;
-      L[i] += v * gl; R[i] += v * gr;
-    }
-  }
-}
+};
 
 // ------------------------------------------------------------------ loudness (BS.1770-4)
 
@@ -250,27 +154,25 @@ export function measureLoudness(interleaved: Float32Array, sampleRate: number): 
 
 // ------------------------------------------------------------------ synth
 
-const cache = new Map<number, Float32Array>();
+const cache = new Map<string, Float32Array>();
 
-/** The start sound as interleaved stereo Float32 samples. Pure and deterministic. */
-export function synthStartSound(sampleRate: number): Float32Array {
-  const cached = cache.get(sampleRate);
+/** The sound of an animation as interleaved stereo samples. */
+export function synthStartSound(variant: SplashVariant, sampleRate: number): Float32Array {
+  const key = `${variant} ${sampleRate}`;
+  const cached = cache.get(key);
   if (cached) return cached.slice();
   const fs = sampleRate;
-  const n = Math.round(START_SOUND.duration * fs);
+  const n = Math.round(soundDuration(variant) * fs);
   const L = new Float64Array(n), R = new Float64Array(n);
-  hum(fs, n, L, R);
-  wings(fs, n, L, R);
-  thock(fs, n, L, R);
-  chord(fs, n, L, R);
-  sparkle(fs, n, L, R);
+  OPENINGS[variant]({ fs, left: L, right: R });
+  chord({ fs, left: L, right: R }, LOGO_AT[variant]);
 
-  // Remove sub-audio rumble below the hum, keep 60 Hz.
+  // Remove sub-audio rumble.
   const dc = highpass(fs, 30, 0.6);
   const l2 = biquadRun(L, dc), r2 = biquadRun(R, dc);
 
-  // Click-free fades (raised cosine): 12 ms in, 120 ms out.
-  const fadeIn = Math.round(0.012 * fs), fadeOut = Math.round(0.12 * fs);
+  // Click-free fades (raised cosine): 12 ms in, 300 ms out.
+  const fadeIn = Math.round(0.012 * fs), fadeOut = Math.round(0.3 * fs);
   for (let i = 0; i < n; i += 1) {
     let g = 1;
     if (i < fadeIn) g = 0.5 - 0.5 * Math.cos((Math.PI * i) / fadeIn);
@@ -291,7 +193,7 @@ export function synthStartSound(sampleRate: number): Float32Array {
     }
     if (pass === 0) gain *= 10 ** ((START_SOUND.targetLufs - measureLoudness(out, fs).lufs) / 20);
   }
-  cache.set(sampleRate, out);
+  cache.set(key, out);
   return out.slice();
 }
 

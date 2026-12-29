@@ -3704,3 +3704,20 @@ The user saw no difference between Standard and Pro but the names. The code says
 - **From the reviews:** *Neon:* approved. *Security (Claude) and Security (Alt):* only LOW, all fixed: `getAllowedWorkspacesForMode` takes any value, and `workspace_set_ui_mode` names every page that needs Pro.
 - **QA (Personal - QA, its own scripts):** the two modes work, also from a saved "advanced", the welcome window and the settings of the desktop app. It also tried what a user with an old project does, with a made-up one: a copy opens in the mock mode, the first save keeps the old file byte for byte and changes only `version` and `savedAt`; a moved project keeps its media; keys and preferences come from the desktop app; in the mixed mode a model that is not on the list is answered by the mock. A file named by a plain disk path, which no version of the app writes, is left out on purpose (#20) but without a word, and a save empties it: an issue of its own.
 - **Tests:** 1793 unit tests, the six E2E groups and both hand-offs.
+
+## 2026-12-29: a logo of its own and four start animations (#182, #178)
+
+The user chose them from storyboards by Personal - UX Designer, in three rounds: the five colour bars over the name, framed as in a viewfinder, are **the logo of the application**; four animations end in it, one by chance at each start.
+
+- **Logo:** `src/brand/appLogo.ts` (geometry and SVG text) and `brandTokens.ts` (colours of the dark and the light one). `node scripts/brand/build-icons.mjs` writes `docs/assets/logo`, the favicon, the icons. At 16 pixels only the bars, in whole pixels. The header has the bars too.
+- **Animations:** `scenes.ts` (rec, cut, gels, prism), `stage.ts` (drawing), `renderSplashFrame.ts` (what all share: the logo stays half a second and its corners open to those of the window). About 3 s. Never the same twice in a row (`nextSplashVariant`). Any key or a click skips; shortcuts of the browser still work.
+- **Sound:** one for each, the same chord for all, off until the user turns it on, also for who had the old one. Volume, background and "off" of the old settings go on.
+- The name, logo and claim of the original project are gone from the application, with their fonts and the exception in `check-public-release.mjs`. The credit in the header's title, README and NOTICE stays.
+- **Found by the tests:** a canvas ignores a line width of 0, so the bars kept a border that went in one jump; a sound table was read at a time a hair below 0, which left the rest of that sound empty.
+- `node scripts/brand/render-splash-preview.mjs` makes the videos with sound.
+- **From the reviews (all fixed):**
+  - *Security (Alt) (HIGH) and Security (Claude) (MEDIUM), older than this change:* an agent could play the animation over the question about money, so a key or a second click meant for the animation answered it unseen. The question is drawn above everything now, `splash_play` is refused while a window is open and more than once every 10 s, and one sound plays at a time.
+  - *Neon (HIGH):* an animation that could not be drawn could put the error screen in place of the application, or leave an unseen cover for five seconds; the timer of a skipped one ended the next.
+  - *Neon, second look:* a sound that was ready late stopped a newer one. The key or click that skips never reaches what is behind.
+- **QA (Personal - QA, its own scripts):** the four animations in both themes and four sizes, ten starts without a repeat, skipping, reduced motion, settings, the question about money over the animation: all work. Found, and fixed: a browser whose canvas throws did not start the application.
+- **Tests:** 1805 unit tests, the six E2E groups and both hand-offs.

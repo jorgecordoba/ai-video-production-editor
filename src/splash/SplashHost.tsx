@@ -6,14 +6,15 @@
  */
 import React, { useEffect, useRef, useState } from 'react';
 import { registerLiveCommands } from '../mcp/liveCommands.ts';
-import SplashOverlay from './SplashOverlay.tsx';
+import SplashOverlay, { prefersReducedMotion } from './SplashOverlay.tsx';
 import { SPLASH_VARIANTS, splashDuration, type SplashVariant } from './renderSplashFrame.ts';
-import { SPLASH_BACKGROUNDS, loadSplashSettings, markSplashPlayed, resolveSplashBackground, splashAlreadyPlayed, type SplashBackground } from './splashSettings.ts';
+import { SPLASH_BACKGROUNDS, loadSplashSettings, markSplashPlayed, nextSplashVariant, pickSplashVariant, resolveSplashBackground, splashAlreadyPlayed, type SplashBackground } from './splashSettings.ts';
 import { playStartSound, warmStartSound } from './startSoundPlayer.ts';
 
 type Run = { id: number; variant: SplashVariant; sound: boolean; volume: number; reducedMotion?: boolean; background: 'dark' | 'light' };
 
 let bootRun: Run | null | undefined;
+let runs = 1;
 /** Decided once per app start (StrictMode-safe). */
 const decideBootRun = (): Run | null => {
   if (bootRun !== undefined) return bootRun;
@@ -22,9 +23,8 @@ const decideBootRun = (): Run | null => {
     bootRun = null;
   } else {
     markSplashPlayed();
-    bootRun = { id: 1, variant: settings.variant, sound: settings.sound, volume: settings.volume, background: resolveSplashBackground(settings.background) };
-    const reduced = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (settings.sound && !reduced) warmStartSound();
+    bootRun = { id: 1, variant: nextSplashVariant(settings.variant), sound: settings.sound, volume: settings.volume, background: resolveSplashBackground(settings.background) };
+    if (settings.sound && !prefersReducedMotion()) warmStartSound(bootRun.variant);
   }
   return bootRun;
 };
@@ -39,19 +39,20 @@ export default function SplashHost() {
   useEffect(() => registerLiveCommands({
     'splash.play': (args) => {
       const settings = loadSplashSettings();
-      const variant = isVariant(args.variant) ? args.variant : settings.variant;
+      const variant = isVariant(args.variant) ? args.variant : nextSplashVariant(settings.variant);
       const sound = typeof args.sound === 'boolean' ? args.sound : settings.sound;
-      const reducedMotion = typeof args.reducedMotion === 'boolean' ? args.reducedMotion : undefined;
+      const reducedMotion = args.reducedMotion === true || prefersReducedMotion();
       const choice = SPLASH_BACKGROUNDS.includes(args.background as SplashBackground) ? (args.background as SplashBackground) : settings.background;
       const background = resolveSplashBackground(choice);
-      setRun({ id: Date.now(), variant, sound, volume: settings.volume, reducedMotion, background });
-      return { playing: true, variant, sound, background, durationSeconds: splashDuration({ reducedMotion }) };
+      setRun({ id: ++runs, variant, sound, volume: settings.volume, reducedMotion, background });
+      return { playing: true, variant, sound, background, durationSeconds: splashDuration(variant, reducedMotion) };
     },
     'splash.sound.preview': async (args) => {
       const settings = loadSplashSettings();
       const volume = typeof args.volume === 'number' ? Math.max(0, Math.min(1, args.volume)) : settings.volume;
-      const handle = await playStartSound({ volume });
-      return { played: handle.played, reason: handle.reason ?? null, volume };
+      const variant = isVariant(args.variant) ? args.variant : pickSplashVariant(settings.variant);
+      const handle = await playStartSound({ variant, volume });
+      return { variant, played: handle.played, reason: handle.reason ?? null, volume };
     },
     'splash.state': () => ({ playing: runRef.current !== null, variant: runRef.current?.variant ?? null }),
   }), []);
@@ -65,7 +66,7 @@ export default function SplashHost() {
       volume={run.volume}
       reducedMotion={run.reducedMotion}
       background={run.background}
-      onDone={() => setRun(null)}
+      onDone={() => setRun((now) => (now?.id === run.id ? null : now))}
     />
   );
 }
