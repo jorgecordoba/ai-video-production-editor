@@ -415,6 +415,7 @@ What an old project holds of those parts is not shown, but every save keeps it.
 - About (in the menu of the profile, top right, or Ctrl+Shift+I) shows the version, the credit to the original project and the licence.
 
 ## Behaviour changes
+- **Two interface modes, Simple and Pro.** Standard opened the same pages as Pro. Who had it gets Pro, which also has the Scene Wall board of the Storyboard, its PDF import in Script, and the design sheet.
 - The editor is not usable until a project is open: the page reopens the last one or asks for one.
 - LTX camera movements and Kling shot types that a project saved with old words, which the providers do not take, are ignored: choose them again.
 - LoRAs work only with the Z-Image models.

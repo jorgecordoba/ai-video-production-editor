@@ -25,7 +25,7 @@ Stand 27.10.2026. Server „ai-video-studio“. Branch `feat/mcp-coverage` (Basi
 | Seite öffnen | ✅ | ✅ | `navigateWorkspace` (alt), `workspace_open` (prüft Modus und Rolle, nennt den Grund) |
 | Seitenliste mit Gruppen, Verfügbarkeit und Tool-Präfixen | ✗ | ✅ | `workspace_list` |
 | Tool-Index mit Kosten- und Lösch-Kennzeichen | ✗ | ✅ | `workspace_list_tools` |
-| Oberflächen-Modus (Simple/Standard/Pro) | ✗ | ✅ | `workspace_set_ui_mode` (einige Seiten brauchen Standard oder Pro) |
+| Oberflächen-Modus (Simple/Pro) | ✗ | ✅ | `workspace_set_ui_mode` (einige Seiten brauchen Pro) |
 
 ## Create
 

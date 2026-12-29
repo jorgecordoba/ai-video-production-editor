@@ -85,12 +85,13 @@ export const WORKSPACE_TOOL_MODULE: StudioToolModule = {
     },
     {
       name: 'workspace_set_ui_mode',
-      description: 'Switch the interface mode (Simple = beginner, Standard = advanced, Pro = pro), as the mode switch in the header. Pages like Moodboard, Upscale or Trim need advanced or pro.',
+      description: 'Switch the interface mode (Simple = beginner, Pro = pro), as the mode switch in the header. Moodboard, Upscale, Director (director role) and Requests (artist role) need pro.',
       writes: true,
-      parameters: { type: 'object', properties: { mode: { type: 'string', enum: ['beginner', 'advanced', 'pro'] } }, required: ['mode'] },
+      parameters: { type: 'object', properties: { mode: { type: 'string', enum: ['beginner', 'pro'] } }, required: ['mode'] },
       handler: (args, ctx) => {
-        const mode = str(args, 'mode');
-        if (!['beginner', 'advanced', 'pro'].includes(mode)) throw new Error('mode must be beginner, advanced or pro.');
+        const asked = str(args, 'mode');
+        const mode = asked === 'advanced' ? 'pro' : asked; // the old Standard (#180)
+        if (!['beginner', 'pro'].includes(mode)) throw new Error('mode must be beginner or pro.');
         ctx.actions.setExtra('uiMode', mode);
         return { uiMode: mode };
       },

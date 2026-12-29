@@ -7,7 +7,6 @@ import { fileAddress, mapAddresses, playbackAddress } from '../utils/fileUrl';
 import { removedReason, stillOffered } from '../utils/removedModels';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { CostRate, MediaItem, RecentProject, ReferenceItem, RunwayPendingTask, ShotPrompt, DirectorTreatment, DirectorShot } from '../types';
-import type { UIMode } from '../config/uiModes';
 import { SparklesIcon, UploadIcon, TrashIcon, DownloadIcon } from '../components/icons';
 import { relightImageWithGemini3Pro, analyzeImage, generateViMaxStoryboard } from '../services/geminiService';
 import { getReplicateTraining, startFastFluxLoraTraining, relightImageWithReplicate } from '../services/replicateService';
@@ -67,7 +66,6 @@ import { useModelTogglesVersion } from '../components/useModelTogglesVersion';
 
 interface ImageGenerationWorkspaceProps {
   onAddGeneratedMedia: (item: MediaItem) => void;
-  uiMode?: UIMode;
   apiKeyReady?: boolean;
   mediaItems?: MediaItem[];
   references?: ReferenceItem[];
@@ -694,7 +692,6 @@ type ComfyPreset = {
 
 const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
   onAddGeneratedMedia,
-  uiMode = 'pro',
   apiKeyReady,
   mediaItems = [],
   references = [],
@@ -709,8 +706,6 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
   onRunwayPendingTasksChange,
   isProjectSessionCurrent,
 }) => {
-  const isBeginnerMode = uiMode === 'beginner';
-  const isProMode = uiMode === 'pro';
   const uiPrefsScope = useMemo(
     () => buildWorkspaceUiPrefsScope(currentProjectPath, currentProjectName),
     [currentProjectName, currentProjectPath],

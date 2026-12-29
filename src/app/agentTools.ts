@@ -2,7 +2,7 @@ import './connections.ts';
 import type { ProjectAgentState } from '../services/projectAgentTools';
 import type { StudioState, StudioToolContext, ToolCaller } from '../mcp/toolModules';
 import type { NamingTemplate, ReviewData, ShotPrompt, StoryBible } from '../types';
-import type { UIMode } from '../config/uiModes';
+import { normalizeUIMode } from '../config/uiModes';
 import type { FunctionDeclaration } from '@google/genai';
 import { createProjectAgentExecutor, describeAgentTool, loadImageAsJpeg, PROJECT_AGENT_TOOL_DECLARATIONS } from '../services/projectAgentTools';
 import { filesLeftOutside, mayLeadOutside } from '../services/projectService';
@@ -288,7 +288,7 @@ export const mcpContextRef: { current: StudioToolContext } = { current: {
                 case 'shotPrompts': setShotPrompts(value as ShotPrompt[]); break;
                 case 'reviewData': setReviewData(value as ReviewData); break;
                 case 'namingTemplates': setNamingTemplates(value as NamingTemplate[]); break;
-                case 'uiMode': setUiMode(value as UIMode); break;
+                case 'uiMode': setUiMode(normalizeUIMode(value)); break;
                 default: setMcpExtras((prev) => ({ ...prev, [key]: value }));
             }
         },

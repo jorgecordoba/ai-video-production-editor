@@ -1,7 +1,7 @@
 import { offered } from './offered.ts';
-import { Workspace } from '../types';
+import type { Workspace } from '../types';
 
-export type UIMode = 'beginner' | 'advanced' | 'pro';
+export type UIMode = 'beginner' | 'pro';
 
 export const UI_MODE_STORAGE_KEY = 'ui_mode_v1';
 export const DEFAULT_UI_MODE: UIMode = 'beginner';
@@ -11,11 +11,6 @@ export const UI_MODE_META: Record<UIMode, { label: string; description: string; 
         label: 'Simple',
         description: 'Perfect to get started — just the tools you need.',
         emoji: '🎬',
-    },
-    advanced: {
-        label: 'Standard',
-        description: 'Balanced tools for most projects.',
-        emoji: '🎯',
     },
     pro: {
         label: 'Pro',
@@ -35,21 +30,6 @@ const MODE_WORKSPACES: Record<UIMode, Workspace[]> = {
         'EXPORT',
         'LOCAL_AI',
         'CLOUD_SYNC',
-    ],
-    advanced: [
-        'PROJECT',
-        'ASSET_LIBRARY',
-        'MOODBOARD',
-        'LOCAL_AI',
-        'CLOUD_SYNC',
-        'IMAGE_GEN',
-        'VIDEO_GEN',
-        'VOICE',
-        'EDIT',
-        'UPSCALE',
-        'REVIEW',
-        'REQUESTS',
-        'EXPORT',
     ],
     pro: [
         'PROJECT',
@@ -78,11 +58,6 @@ const BEGINNER_LABELS: Partial<Record<Workspace, string>> = {
     EXPORT: 'Download',
 };
 
-const ADVANCED_LABELS: Partial<Record<Workspace, string>> = {
-    IMAGE_GEN: 'Img Gen',
-    VIDEO_GEN: 'Vid Gen',
-};
-
 const BEGINNER_GROUP_LABELS: Record<string, string> = {
     PROJECTS: 'Start',
     CREATE: 'Create',
@@ -91,23 +66,11 @@ const BEGINNER_GROUP_LABELS: Record<string, string> = {
     DELIVERY: 'Finish',
 };
 
-const ADVANCED_GROUP_LABELS: Record<string, string> = {
-    PROJECTS: 'Project',
-    CREATE: 'Build',
-    EDITING: 'Post',
-    REVIEW: 'Review',
-    DELIVERY: 'Ship',
-};
-
-export const normalizeUIMode = (value: unknown): UIMode => {
-    if (value === 'beginner' || value === 'advanced' || value === 'pro') {
-        return value;
-    }
-    return DEFAULT_UI_MODE;
-};
+/** "advanced" was Standard, which opened the same pages as Pro (#180). */
+export const normalizeUIMode = (value: unknown): UIMode => (value === 'pro' || value === 'advanced' ? 'pro' : value === 'beginner' ? value : DEFAULT_UI_MODE);
 
 export const getAllowedWorkspacesForMode = (mode: UIMode): Workspace[] => {
-    return MODE_WORKSPACES[mode].filter((workspace) => workspace !== 'CLOUD_SYNC' || offered.cloudSync);
+    return MODE_WORKSPACES[normalizeUIMode(mode)].filter((workspace) => workspace !== 'CLOUD_SYNC' || offered.cloudSync);
 };
 
 export const filterWorkspacesForRole = (workspaces: Workspace[], isDirector: boolean): Workspace[] => {
@@ -122,18 +85,12 @@ export const getWorkspaceDisplayLabel = (workspace: Workspace, fallback: string,
     if (mode === 'beginner') {
         return BEGINNER_LABELS[workspace] || fallback;
     }
-    if (mode === 'advanced') {
-        return ADVANCED_LABELS[workspace] || fallback;
-    }
     return fallback;
 };
 
 export const getWorkspaceGroupDisplayLabel = (groupId: string, fallback: string, mode: UIMode): string => {
     if (mode === 'beginner') {
         return BEGINNER_GROUP_LABELS[groupId] || fallback;
-    }
-    if (mode === 'advanced') {
-        return ADVANCED_GROUP_LABELS[groupId] || fallback;
     }
     return fallback;
 };

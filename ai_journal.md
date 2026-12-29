@@ -3694,3 +3694,13 @@ The Release Reviewer tried the application for the last time, from a built copy 
 - **QA (Personal - QA, its own scripts, mock mode):** all 20 points work: each damaged project opens, its pages work, a reload opens it again and a save writes it; a good project keeps its Library as it was, with the fields the app does not know; the items of another project can be added; the first minutes say what the app does, and the demo script is one scene. It noted that nothing tells the user that an item was left out, and that a cache entry that is not a list leaves a sound without its waveform (#179).
 - **Could not be tried:** Docker (not installed here), real providers and real agents, Windows and macOS, other browsers, DaVinci Resolve itself.
 - **Tests:** 1792 unit tests (4 new), the six E2E groups and both hand-offs.
+
+## 2026-12-29: two interface modes, Simple and Pro (#180)
+
+The user saw no difference between Standard and Pro but the names. The code says the same: both open the same pages, and Pro adds the Scene Wall board, its PDF import and the design sheet. Standard had names of its own ("Img Gen", "Vid Gen", "Build", "Ship").
+
+- Standard is gone. `normalizeUIMode` turns a saved "advanced" into Pro, also from the settings of the desktop app and from an agent that asks for it.
+- `uiMode` was handed to the Images page, which used it for nothing: removed.
+- **From the reviews:** *Neon:* approved. *Security (Claude) and Security (Alt):* only LOW, all fixed: `getAllowedWorkspacesForMode` takes any value, and `workspace_set_ui_mode` names every page that needs Pro.
+- **QA (Personal - QA, its own scripts):** the two modes work, also from a saved "advanced", the welcome window and the settings of the desktop app. It also tried what a user with an old project does, with a made-up one: a copy opens in the mock mode, the first save keeps the old file byte for byte and changes only `version` and `savedAt`; a moved project keeps its media; keys and preferences come from the desktop app; in the mixed mode a model that is not on the list is answered by the mock. A file named by a plain disk path, which no version of the app writes, is left out on purpose (#20) but without a word, and a save empties it: an issue of its own.
+- **Tests:** 1793 unit tests, the six E2E groups and both hand-offs.

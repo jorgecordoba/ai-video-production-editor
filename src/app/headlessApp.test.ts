@@ -249,11 +249,14 @@ test('the cloud link of an old project asks nothing, sends nothing and stays in 
   app.answers.fetch = null;
   assert.equal(asked, 0);
   assert.partialDeepStrictEqual(app.disk.get('/p/linked').sync, link);
-  for (const mode of ['beginner', 'advanced', 'pro'] as const) {
+  for (const mode of ['beginner', 'pro'] as const) {
     app.state.setUiMode(mode);
     assert.ok(!app.access.getAllowedWorkspaces().includes('CLOUD_SYNC'), mode);
     assert.equal(app.access.getShowLiveConversationTool(), false, mode); // it asked for the microphone and never started (#149)
   }
+  app.state.setUiMode('pro');
+  const names = app.access.getWorkspaceNav().items.map(({ name }: { name: string }) => name);
+  assert.ok(names.includes('Images') && names.includes('Video') && names.includes('Upscale'), names.join());
 });
 
 test('a save does not wait for the upload it starts (#79)', async (t) => {

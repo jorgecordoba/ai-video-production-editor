@@ -16,7 +16,7 @@ The header is the persistent control strip at the top of the studio.
 | --- | --- |
 | App identity | Shows the current product and keeps the user oriented in the studio. |
 | Undo / Redo | Reverts or reapplies supported timeline and project actions. Disabled states are normal before edits exist. |
-| Mode selector | Switches between Simple, Standard, and Pro. Simple hides advanced workspaces; Pro exposes the full production pipeline. |
+| Mode selector | Switches between Simple and Pro. Pro adds Moodboard, Upscale, and Director or Requests, depending on the role of the profile. |
 | Project menu | Opens or links a local project folder. Use this before a serious project so assets and project JSON stay organized. |
 | Studio menu | Profiles, settings, usage and costs, theme and mode. |
 

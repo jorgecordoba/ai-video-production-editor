@@ -22,7 +22,7 @@ export type ProjectExtras = {
   shotPrompts: ShotPrompt[];
   reviewData: ReviewData;
   namingTemplates: NamingTemplate[];
-  uiMode: 'beginner' | 'advanced' | 'pro';
+  uiMode: 'beginner' | 'pro';
   isDirector: boolean;
   allowedWorkspaces: Workspace[];
   /** Highest shot number the project ever used (read-only; new shots go above it). */

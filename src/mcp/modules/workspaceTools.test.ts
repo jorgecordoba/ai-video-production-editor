@@ -12,7 +12,7 @@ test('workspace navigation respects mode/role and lists tools', async () => {
       { id: 'REVIEW', name: 'Review', description: '', items: [{ id: 'REVIEW', name: 'Director', description: '' }, { id: 'REQUESTS', name: 'Requests', description: '' }] },
     ],
   });
-  const { ctx, state } = createTestContext({ extras: { allowedWorkspaces: ['IMAGE_GEN', 'REQUESTS'], uiMode: 'advanced', isDirector: false } });
+  const { ctx, state } = createTestContext({ extras: { allowedWorkspaces: ['IMAGE_GEN', 'REQUESTS'], uiMode: 'pro', isDirector: false } });
   const mcp = await createMcpHarness(ctx);
   try {
     const list = await mcp.call('workspace_list');
@@ -25,6 +25,10 @@ test('workspace navigation respects mode/role and lists tools', async () => {
     assert.match(String(refused.message), /director role/);
     await mcp.call('workspace_open', { workspace: 'IMAGE_GEN' });
     assert.equal(state.activeWorkspace, 'IMAGE_GEN');
+
+    // "advanced" was Standard (#180).
+    assert.equal((await mcp.call('workspace_set_ui_mode', { mode: 'advanced' })).uiMode, 'pro');
+    assert.equal((await mcp.call('workspace_set_ui_mode', { mode: 'beginner' })).uiMode, 'beginner');
 
     const destructive = await mcp.call('workspace_list_tools', { only: 'destructive' });
     const names = (destructive.modules as Array<{ tools: Array<{ name: string }> }>).flatMap((module) => module.tools.map((tool) => tool.name));

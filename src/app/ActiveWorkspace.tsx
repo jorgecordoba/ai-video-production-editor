@@ -212,13 +212,12 @@ export const EditPage = observer(function EditPage() {
 
 export const ImagePage = observer(function ImagePage() {
     const { storyBible, mediaItems, references, shotPrompts, videoRunwayPendingTasks } = projectStore.get();
-    const { uiMode, apiKeyReady, recentProjects, projectName, projectPath } = app.get();
+    const { apiKeyReady, recentProjects, projectName, projectPath } = app.get();
     const sessionWriters = getSessionWriters();
     const effectiveCostRates = getEffectiveCostRates();
     return (
         <ImageGenerationWorkspace
             productionFormatId={storyBible.productionFormat}
-            uiMode={uiMode}
             apiKeyReady={apiKeyReady}
             onAddGeneratedMedia={sessionWriters.addGeneratedMedia}
             mediaItems={mediaItems}
