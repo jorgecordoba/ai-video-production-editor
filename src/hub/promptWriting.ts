@@ -15,10 +15,10 @@ import { pushUiStatus } from './status.ts';
 /** How long a prompt may take. A model of this computer, or an agent that is started for it, is slower. */
 export const PROMPT_LIMIT_MS = { cloud: 45_000, local: 180_000 };
 
-class TooLate extends Error {}
+export class TooLate extends Error {}
 
 /** Who writes, as the user knows it, and how long it may take. */
-const getWriter = () => {
+export const getWriter = () => {
     // As generateReferenceDetails: this setting goes before the others. What Replicate has taken cannot be stopped.
     if (getGoogleModelProvider() === 'replicate') return { by: 'Gemini on Replicate', limitMs: PROMPT_LIMIT_MS.local };
     const agent = selectedAgentTextProvider();
@@ -37,25 +37,28 @@ const untilStopped = <T,>(work: Promise<T>, signal: AbortSignal) => new Promise<
     work.then(resolve, reject).finally(() => signal.removeEventListener('abort', stop));
 });
 
-/** The prompt of a reference, written by AI. It ends: with the text, with an error, or after its time. */
-export const writeReferenceDetails = async (reference: ReferenceItem, stop?: AbortSignal, limitMs = getWriter().limitMs) => {
+/** `ask`, which ends: with its answer, with an error, when `stop` says so, or after its time. */
+export const askWriter = async <T,>(ask: (signal: AbortSignal) => Promise<T>, stop?: AbortSignal, limitMs = getWriter().limitMs) => {
     const { by } = getWriter();
     const limit = new AbortController();
     const timer = setTimeout(() => limit.abort(new TooLate(`${by} did not answer in ${Math.round(limitMs / 1000)} seconds.`)), limitMs);
     const signal = stop ? AbortSignal.any([stop, limit.signal]) : limit.signal;
     try {
-        return await untilStopped(generateReferenceDetails(
-            reference.type,
-            reference.name,
-            reference.description,
-            projectStore.now().storyBible.script,
-            `${getStylePrompt()}\n${promptStyleGuide(hub.now().referenceImageModel, 'image')}`,
-            signal,
-        ), signal);
+        return await untilStopped(ask(signal), signal);
     } finally {
         clearTimeout(timer);
     }
 };
+
+/** The prompt of a reference, written by AI. */
+export const writeReferenceDetails = (reference: Pick<ReferenceItem, 'type' | 'name' | 'description'>, stop?: AbortSignal, limitMs?: number) => askWriter((signal) => generateReferenceDetails(
+    reference.type,
+    reference.name,
+    reference.description,
+    projectStore.now().storyBible.script,
+    `${getStylePrompt()}\n${promptStyleGuide(hub.now().referenceImageModel, 'image')}`,
+    signal,
+), stop, limitMs);
 
 /** No text of its own: AI writes one before the image is made. */
 export const needsPrompt = ({ prompt }: ReferenceItem) => !prompt?.trim();
@@ -68,7 +71,7 @@ const say = (id: string, state: PromptWriting | undefined) => setPromptWriting((
     const { [id]: _gone, ...others } = all;
     return state ? { ...others, [id]: state } : others;
 });
-const reasonOf = (error: unknown) => redactSecrets(error instanceof Error ? error.message : String(error)).slice(0, 200);
+export const reasonOf = (error: unknown) => redactSecrets(error instanceof Error ? error.message : String(error)).slice(0, 200);
 
 /** 'gone': the reference or its project is not there any more. */
 export type PromptOutcome = 'written' | 'cancelled' | 'failed' | 'late' | 'gone';

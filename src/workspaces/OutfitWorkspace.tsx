@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { CharacterOutfit, ReferenceItem } from '../types';
-import { fileToBase64 } from '../utils/helpers';
+import { imageDataUrl, imageDataUrls } from '../hub/imageFiles.ts';
 
 interface OutfitWorkspaceProps {
   references: ReferenceItem[];
@@ -33,12 +33,6 @@ const OutfitWorkspace: React.FC<OutfitWorkspaceProps> = ({
   }, [characters]);
 
   const selectedCharacter = characters.find((item) => item.id === selectedCharacterId) || null;
-
-  const fileToDataUrl = async (file: File) => {
-    const base64 = await fileToBase64(file);
-    const mime = file.type || 'image/png';
-    return `data:${mime};base64,${base64}`;
-  };
 
   const updateCharacter = (characterId: string, updates: Partial<ReferenceItem>) => {
     setReferences((prev) =>
@@ -88,7 +82,7 @@ const OutfitWorkspace: React.FC<OutfitWorkspaceProps> = ({
 
   const addOutfitRefs = async (characterId: string, outfit: CharacterOutfit, files: FileList | null) => {
     if (!files || files.length === 0) return;
-    const urls = await Promise.all(Array.from(files).map((file) => fileToDataUrl(file)));
+    const urls = await imageDataUrls(files);
     const next = Array.from(new Set([...(outfit.clothingReferenceUrls || []), ...urls]));
     updateOutfit(characterId, outfit.id, { clothingReferenceUrls: next });
   };
@@ -215,8 +209,8 @@ const OutfitWorkspace: React.FC<OutfitWorkspaceProps> = ({
                       onChange={async (event) => {
                         const file = event.target.files?.[0];
                         if (!file) return;
-                        const url = await fileToDataUrl(file);
-                        updateCharacter(selectedCharacter.id, { swimsuitBaseUrl: url });
+                        const url = await imageDataUrl(file);
+                        if (url) updateCharacter(selectedCharacter.id, { swimsuitBaseUrl: url });
                         event.currentTarget.value = '';
                       }}
                     />

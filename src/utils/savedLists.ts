@@ -26,11 +26,28 @@ export const withLists = <T extends object>(record: T, depth = 0): T => {
   return Object.keys(fixed).length ? { ...record, ...fixed } : record;
 };
 
+/** Texts of a reference that are drawn or searched without looking. */
+const REFERENCE_TEXTS = ['name', 'description', 'prompt', 'generatedBy', 'consistencyNotes', 'scaleReferenceNote', 'personalityNotes', 'voiceNotes', 'speechStyle', 'gestureNotes', 'doDontRules', 'backstory', 'characterGoals', 'characterArc', 'designNotes'];
+const LABELLED_LISTS = ['multiAngleMeta', 'customAnglePresets', 'expressionSet', 'materialSwatches', 'outfits', 'ageVariants'];
+const textsFixed = (record: Record<string, unknown>, names: string[]): Record<string, unknown> => Object.fromEntries(names.filter((name) => record[name] != null && typeof record[name] !== 'string').map((name) => [name, typeof record[name] === 'number' ? String(record[name]) : '']));
+
 /** The references of a saved project: their lists, and the texts that every page writes and searches without looking. */
 export const referencesOf = <T extends object>(saved: T[] | null | undefined): T[] => listOf(saved).map((entry) => {
   const item = withLists(entry) as Record<string, unknown>;
-  const wrong = ['name', 'description', 'prompt'].filter((name) => item[name] != null && typeof item[name] !== 'string');
-  return (wrong.length ? { ...item, ...Object.fromEntries(wrong.map((name) => [name, ''])) } : item) as T;
+  const fixed = textsFixed(item, REFERENCE_TEXTS);
+  // An age saved as a text is one: without it a child would be read as of no age.
+  if (item.baseAge != null && typeof item.baseAge !== 'number') {
+    const age = typeof item.baseAge === 'string' ? Number(item.baseAge) : NaN;
+    fixed.baseAge = Number.isFinite(age) && age > 0 ? age : undefined;
+  }
+  const variants = item.ageVariants as { age?: unknown }[] | undefined;
+  if (variants?.some(({ age }) => typeof age !== 'number')) fixed.ageVariants = variants.map((variant) => (typeof variant.age === 'number' ? variant : { ...variant, age: typeof variant.age === 'string' && Number(variant.age) > 0 && Number.isFinite(Number(variant.age)) ? Number(variant.age) : 0 }));
+  for (const name of LABELLED_LISTS) {
+    const list = (fixed[name] ?? item[name]) as Record<string, unknown>[] | undefined;
+    const next = list?.map((part) => { const texts = textsFixed(part, ['label', 'name', 'description', 'prompt']); return Object.keys(texts).length ? { ...part, ...texts } : part; });
+    if (next?.some((part, index) => part !== list![index])) fixed[name] = next;
+  }
+  return (Object.keys(fixed).length ? { ...item, ...fixed } : item) as T;
 });
 
 const MEDIA_TYPES = new Set(['video', 'image', 'audio']);

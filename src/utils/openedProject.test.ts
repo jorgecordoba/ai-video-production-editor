@@ -1,3 +1,4 @@
+import { referencesOf } from './savedLists.ts';
 // Opening a damaged project, and two at the same time (#80).
 import { afterEach, test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -193,4 +194,15 @@ test('the server never looks at the screen by itself: the page asks first and dr
 test('fields of another type do not reach the pages', () => {
   assert.deepEqual(listOf([null, 'x', 7, [], { a: 1 }] as unknown[]), [{ a: 1 }]);
   assert.deepEqual(normalizeCostSettings({ visibility: 'abc' } as any, { visibility: { a: true }, rates: [] } as any).visibility, { a: true });
+});
+
+test('texts of a reference that are of another type are none, and an age saved as a text is one (#234)', () => {
+  const [item] = referencesOf([{ name: 'Leo', backstory: {}, voiceNotes: 5, generatedBy: [], baseAge: '10', ageVariants: [{ id: 'a', label: {} }], outfits: [{ id: 'o', name: 3 }] }] as any[]);
+  assert.deepEqual([item.backstory, item.voiceNotes, item.generatedBy, item.baseAge, item.ageVariants[0].label, item.outfits[0].name], ['', '5', '', 10, '', '3']);
+  assert.deepEqual(referencesOf([{ baseAge: 'Infinity' }, { baseAge: true }, { baseAge: '' }] as any[]).map(({ baseAge }) => baseAge), [undefined, undefined, undefined]);
+  const saved = { ageVariants: [{ id: 'a', age: '10' }, { id: 'b', age: {}, label: 5, imageUrl: 'b.png' }, { id: 'c', age: 'Infinity' }] } as any;
+  assert.deepEqual(referencesOf([saved])[0].ageVariants, [{ id: 'a', age: 10 }, { id: 'b', age: 0, label: '5', imageUrl: 'b.png' }, { id: 'c', age: 0 }]);
+  assert.equal(saved.ageVariants[0].age, '10', 'the saved record was changed');
+  const fine = { name: 'Ada', baseAge: 30, ageVariants: [{ id: 'a', age: 15, label: 'Teen' }] };
+  assert.equal(referencesOf([fine])[0], fine);
 });

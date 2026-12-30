@@ -9,11 +9,9 @@ import LiveConversation from '../components/LiveConversation';
 import { projectStore, setStoryBible } from '../project/session.ts';
 import {
     hub,
-    setActiveCharacterSheetId,
     setActiveInpaintShotId,
     setActivePhase,
     setActiveRelight,
-    setClayImageModel,
     setFullResView,
     setIsDirectorVoiceOpen,
     setLibrarySearch,
@@ -27,7 +25,6 @@ import {
     setRelightPresetId,
     setRelightSoftness,
     setRelightStatus,
-    setSheetImageModel,
     setVoicePickerTarget,
 } from '../hub/state.ts';
 import { setError } from '../hub/status.ts';
@@ -39,12 +36,8 @@ import {
     getPhases,
     getStepsInOrder,
 } from '../hub/phase.ts';
-import { handleGenerateCharacterOutfits, handleGenerateCharacterSwimsuitBase, handleRegenerateOutfitImage, setOutfitImageModel } from '../hub/outfits.ts';
-import { getActiveCharacter, patchReference, updateCharacterOutfit } from '../hub/references.ts';
-import { handleGenerateOutfitAngles } from '../hub/outfitAngles.ts';
-import { getAngleSameLabel, setAngleImageModel } from '../hub/angles.ts';
+import { patchReference } from '../hub/references.ts';
 import { deliverShotImageEdit, handleRelightApply, markRetouching } from '../hub/relight.ts';
-import { handleCreatureStep, handleGenerateCharacterAngles, handleGenerateCharacterSheet } from '../hub/characterSheets.ts';
 import { closeLibraryPicker, getFilteredLibraryAssets, handleLibrarySelect } from '../hub/libraryPicker.ts';
 import { getScriptWriter } from '../hub/scriptWriter.ts';
 import { HubPageLeft } from '../hub/components/HubWindows.tsx';
@@ -52,6 +45,8 @@ import { PHASE_DESCRIPTIONS } from '../hub/phases.ts';
 import { ShotInpaintModal } from '../hub/components/ShotInpaintModal.tsx';
 import { RelightModal } from '../hub/components/RelightModal.tsx';
 import { CharacterSheetModal } from '../hub/components/CharacterSheetModal.tsx';
+import { WindowBoundary } from '../hub/components/WindowBoundary.tsx';
+import { NewCharacterWindow } from '../hub/components/NewCharacterWindow.tsx';
 import { FullResModal } from '../hub/components/FullResModal.tsx';
 import { LibraryPickerModal } from '../hub/components/LibraryPickerModal.tsx';
 import { HubNav } from '../hub/components/HubNav.tsx';
@@ -60,8 +55,6 @@ import { observer } from '../state/observer.ts';
 import { app } from '../app/appState.ts';
 import { getSessionWriters } from '../project/lifecycle/sessionWriters.ts';
 import { getCurrentPhaseIndex, getNextPhase } from '../hub/progress.ts';
-import { getIsMultiAngleModel } from '../hub/referenceModels.ts';
-import { getSameAsImageModelLabel } from '../hub/editModels.ts';
 import { getActiveInpaintShot } from '../hub/shotEdit.ts';
 import { getCompareShot, getCompareVersions, getMainImageChange } from '../hub/versions.ts';
 import { ReferenceHistory } from '../hub/components/ReferenceHistory.tsx';
@@ -77,8 +70,6 @@ const ProjectHubWorkspace = observer(function ProjectHubWorkspace() {
         error,
         notice,
         activePhase,
-        outfitImageModel,
-        angleImageModel,
         activeRelight,
         relightModel,
         relightPresetId,
@@ -91,8 +82,8 @@ const ProjectHubWorkspace = observer(function ProjectHubWorkspace() {
         relightStatus,
         relightIsRunning,
         compareState,
-        sheetImageModel,
-        clayImageModel,
+        newCharacterOpen,
+        activeCharacterSheetId,
         fullResView,
         libraryPicker,
         libraryStatus,
@@ -111,13 +102,9 @@ const ProjectHubWorkspace = observer(function ProjectHubWorkspace() {
     const isToolPhase = getIsToolPhase();
     const currentPhaseIndex = getCurrentPhaseIndex();
     const activePhaseLabel = getActivePhaseLabel();
-    const isMultiAngleModel = getIsMultiAngleModel();
-    const sameAsImageModelLabel = getSameAsImageModelLabel();
-    const angleSameLabel = getAngleSameLabel();
     const activeInpaintShot = getActiveInpaintShot();
     const compareShot = getCompareShot();
     const compareVersions = getCompareVersions();
-    const activeCharacter = getActiveCharacter();
     const fullResReference = fullResView?.referenceId ? references.find(({ id }) => id === fullResView.referenceId) : undefined;
     const filteredLibraryAssets = getFilteredLibraryAssets();
     const directorLiveSystemInstruction = getDirectorLiveSystemInstruction();
@@ -222,6 +209,11 @@ const ProjectHubWorkspace = observer(function ProjectHubWorkspace() {
                 onApply={(url, shotId) => deliverShotImageEdit(shotId, url, 'inpaint', (s) => ({ ...s, imageUrl: url }))}
                 onRunning={markRetouching}
             />
+            {/* Before Relight, History, Library and Full view: those open over it. */}
+            <WindowBoundary key={`${activeCharacterSheetId}-${newCharacterOpen}`} onFail={() => { hub.patch({ activeCharacterSheetId: null, newCharacterOpen: false }); setError('The character could not be shown. Your project is still open.'); }}>
+                <CharacterSheetModal />
+                {newCharacterOpen && <NewCharacterWindow />}
+            </WindowBoundary>
             {activeRelight && (
                 <RelightModal
                     isOpen={!!activeRelight}
@@ -255,33 +247,6 @@ const ProjectHubWorkspace = observer(function ProjectHubWorkspace() {
             )}
             {compareState && compareShot && compareVersions.length > 1 && (
                 <CompareWindow />
-            )}
-            {activeCharacter && (
-                <CharacterSheetModal
-                    character={activeCharacter}
-                    onClose={() => setActiveCharacterSheetId(null)}
-                    onUpdate={patchReference}
-                    onUpdateOutfit={updateCharacterOutfit}
-                    onGenerateOutfits={handleGenerateCharacterOutfits}
-                    onGenerateSwimsuitBase={handleGenerateCharacterSwimsuitBase}
-                    onRegenerateOutfit={handleRegenerateOutfitImage}
-                    onGenerateCharacterAngles={handleGenerateCharacterAngles}
-                    onGenerateOutfitAngles={handleGenerateOutfitAngles}
-                    onViewFull={(url, title) => setFullResView({ url, title })}
-                    showCameraControls={isMultiAngleModel}
-                    outfitModel={outfitImageModel}
-                    onOutfitModelChange={setOutfitImageModel}
-                    outfitSameLabel={sameAsImageModelLabel}
-                    angleModel={angleImageModel}
-                    onAngleModelChange={setAngleImageModel}
-                    angleSameLabel={angleSameLabel}
-                    sheetModel={sheetImageModel}
-                    onSheetModelChange={setSheetImageModel}
-                    onGenerateSheet={handleGenerateCharacterSheet}
-                    clayModel={clayImageModel}
-                    onClayModelChange={setClayImageModel}
-                    onCreatureStep={handleCreatureStep}
-                />
             )}
             <ReferenceHistory />
             <div className="hub-notice-place" role="status">

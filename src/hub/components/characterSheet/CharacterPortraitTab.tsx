@@ -1,0 +1,79 @@
+import { useId, useState } from 'react';
+import type { ReferenceItem } from '../../../types';
+import { observer } from '../../../state/observer.ts';
+import { isKnownAdult } from '../../../utils/characterAge';
+import { composeCharacterImage } from '../../newCharacter.ts';
+import { CHARACTER_PERSPECTIVE_OPTIONS } from '../../prompts/presets.ts';
+import { resolveBaseReferenceMode } from '../../prompts/references.ts';
+import { getIsMultiAngleModel } from '../../referenceModels.ts';
+import { patchReference, type ReferenceChange } from '../../references.ts';
+import { CameraAngleControl } from '../CameraAngleControl.tsx';
+import { DraftTextarea } from '../DraftField.tsx';
+import { PromptField } from '../PromptField.tsx';
+import { BaseAgeField } from './BaseAgeField.tsx';
+import { CharacterTypeSwitch } from './CharacterTypeSwitch.tsx';
+
+const WARDROBES = [['auto', 'Auto'], ['neutral', 'Neutral'], ['outfit', 'Outfit']] as const;
+
+/** What the main image is made from. */
+export const CharacterPortraitTab = observer(function CharacterPortraitTab({ character }: { character: ReferenceItem }) {
+    const id = useId();
+    const [lock, setLock] = useState('');
+    const update = (change: ReferenceChange) => patchReference(character.id, change);
+    const wardrobe = character.baseReferenceMode || 'auto';
+    const isAdult = isKnownAdult(character);
+    const locks = character.consistencyLocks || [];
+    const addLock = () => {
+        const text = lock.trim();
+        if (!text) return;
+        update((now) => ({ consistencyLocks: [...new Set([...(now.consistencyLocks || []), text])] }));
+        setLock('');
+    };
+    return (
+        <div className="pk-stack char-form">
+            <label className="pk-field">
+                <span>Brief description</span>
+                <DraftTextarea value={character.description} onCommit={(text) => update({ description: text })} placeholder="Who they are and what they look like" rows={2} className="app-textarea" />
+            </label>
+            <PromptField reference={character} compose={composeCharacterImage} />
+            <div className="char-form__row">
+                <div className="pk-field" role="group" aria-label="Base wardrobe" title="What the main image wears: a neutral base layer, or the first outfit. Auto picks Outfit for creatures, uniforms, armour, children, and when no age is set.">
+                    <span>Base wardrobe{wardrobe === 'auto' ? ` · auto: ${resolveBaseReferenceMode(character)}` : ''}</span>
+                    <div className="pk-seg" style={{ gridTemplateColumns: 'repeat(3, 1fr)' }}>
+                        {WARDROBES.map(([mode, label]) => {
+                            const isRefused = mode === 'neutral' && !isAdult;
+                            return <button key={mode} type="button" disabled={isRefused} title={isRefused ? 'Only for adults: set the age, 18 or more' : undefined} aria-pressed={wardrobe === mode} onClick={() => update({ baseReferenceMode: mode })}>{label}</button>;
+                        })}
+                    </div>
+                </div>
+                <label className="pk-field">
+                    <span>Framing</span>
+                    <select value={character.characterPerspective || 'auto'} onChange={(event) => update({ characterPerspective: event.target.value as ReferenceItem['characterPerspective'] })} className="app-select">
+                        {CHARACTER_PERSPECTIVE_OPTIONS.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
+                    </select>
+                </label>
+                <CharacterTypeSwitch character={character} onPick={(isCreature) => update({ isCreature })} />
+                <BaseAgeField age={character.baseAge} onPick={(baseAge) => update({ baseAge })} hint="The age the main image shows. The other ages are made from it." />
+            </div>
+            {getIsMultiAngleModel() && <CameraAngleControl yaw={character.cameraYaw} pitch={character.cameraPitch} onChange={(next) => update(next)} />}
+            <div className="pk-field">
+                <label className="char-form__label" htmlFor={id}>Consistency locks <small>what stays the same in every shot</small></label>
+                <form className="char-form__add" onSubmit={(event) => { event.preventDefault(); addLock(); }}>
+                    <input id={id} value={lock} onChange={(event) => setLock(event.target.value)} placeholder="e.g. dark wavy hair" className="app-input" />
+                    <button type="submit" className="edit-text-btn edit-text-btn--outline" disabled={!lock.trim()}>Add</button>
+                </form>
+                {locks.length > 0 && (
+                    <div className="pk-chips">
+                        {locks.map((text) => (
+                            <button key={text} type="button" className="pk-chip pk-chip--accent" aria-label={`Remove the lock ${text}`} onClick={() => update((now) => ({ consistencyLocks: (now.consistencyLocks || []).filter((item) => item !== text) }))}>{text} ×</button>
+                        ))}
+                    </div>
+                )}
+            </div>
+            <label className="pk-field">
+                <span>Consistency notes</span>
+                <DraftTextarea value={character.consistencyNotes} onCommit={(text) => update({ consistencyNotes: text })} placeholder="Notes that must stay true in every version" rows={2} className="app-textarea" />
+            </label>
+        </div>
+    );
+});

@@ -1,10 +1,10 @@
 import React from 'react';
 import type { CharacterOutfit, ReferenceItem } from '../../../types';
 import type { OutfitImageModel } from '../../models.ts';
-import { isLikelyChildReference, MINOR_BODY_BASE_NOTE } from '../../../utils/characterAge';
+import { bodyBaseProblem } from '../../../utils/characterAge';
 import { OutfitModelSelect } from '../ModelSelects.tsx';
 import { CameraAngleControl } from '../CameraAngleControl.tsx';
-import { fileToDataUrl } from './fileToDataUrl.ts';
+import { imageDataUrl, imageDataUrls } from '../../imageFiles.ts';
 import { DraftInput, DraftTextarea } from '../DraftField.tsx';
 import type { ReferenceChange } from '../../references.ts';
 import { observer } from '../../../state/observer.ts';
@@ -31,7 +31,7 @@ export const CharacterWardrobeTab = observer(function CharacterWardrobeTab({ out
     const updateOutfit = (outfitId: string, updates: Partial<CharacterOutfit>) => onUpdateOutfit(character.id, outfitId, updates);
     const appendOutfitReferenceFiles = async (outfit: CharacterOutfit, files: FileList | null) => {
         if (!files || files.length === 0) return;
-        const uploaded = await Promise.all(Array.from(files).map((file) => fileToDataUrl(file)));
+        const uploaded = await imageDataUrls(files);
         const nextUrls = Array.from(new Set([...(outfit.clothingReferenceUrls || []), ...uploaded]));
         updateOutfit(outfit.id, { clothingReferenceUrls: nextUrls });
     };
@@ -91,7 +91,7 @@ export const CharacterWardrobeTab = observer(function CharacterWardrobeTab({ out
                             This base is combined with outfit references to generate a clean outfit reference in white studio background and T-pose.
                         </div>
                         <div className="text-[10px] text-gray-500">
-                            {isLikelyChildReference(character) ? MINOR_BODY_BASE_NOTE : 'The AI base is made with Nano Banana 2.'}
+                            {bodyBaseProblem(character) || 'The AI base is made with Nano Banana 2.'}
                         </div>
                         <div className="flex flex-wrap items-center gap-2">
                             <label className="text-[10px] bg-gray-800 text-gray-200 px-2 py-1 rounded cursor-pointer">
@@ -104,8 +104,8 @@ export const CharacterWardrobeTab = observer(function CharacterWardrobeTab({ out
                                         const inputEl = event.currentTarget;
                                         const file = event.target.files?.[0];
                                         if (!file) return;
-                                        const dataUrl = await fileToDataUrl(file);
-                                        update({ swimsuitBaseUrl: dataUrl });
+                                        const dataUrl = await imageDataUrl(file);
+                                        if (dataUrl) update({ swimsuitBaseUrl: dataUrl });
                                         inputEl.value = '';
                                     }}
                                 />
@@ -119,7 +119,7 @@ export const CharacterWardrobeTab = observer(function CharacterWardrobeTab({ out
                                     Use Current Character
                                 </button>
                             )}
-                            {character.imageUrl && !isLikelyChildReference(character) && (
+                            {character.imageUrl && !bodyBaseProblem(character) && (
                                 <button
                                     type="button"
                                     onClick={() => onGenerateSwimsuitBase(character.id)}

@@ -19,7 +19,7 @@ app.state.setMarketingImageModel('nano-banana-2-fal');
 app.state.setReferenceAspectRatio('16:9');
 
 const outfit = { id: 'o1', name: 'Raincoat', description: 'A yellow raincoat', prompt: 'yellow raincoat', imageUrl: PIXEL, garmentPieces: [{ category: 'top', prompt: 'coat', referenceUrls: [PIXEL] }] };
-const person = (id: string, more: object = {}) => ({ id, type: 'character', name: 'Marta', prompt: 'A sailor, 40 years old', description: 'A sailor, 40 years old', imageUrl: PIXEL, outfits: [outfit], ...more }) as unknown as ReferenceItem;
+const person = (id: string, more: object = {}) => ({ id, type: 'character', name: 'Marta', prompt: 'A sailor, 40 years old', description: 'A sailor, 40 years old', baseAge: 40, imageUrl: PIXEL, outfits: [outfit], ...more }) as unknown as ReferenceItem;
 const open = (references: ReferenceItem[]) => {
   app.session.resetReferences(references);
   app.session.resetShotPrompts([{ shot: 1, scene: 1, prompt: 'The harbour', description: 'The harbour', imageUrl: PIXEL } as unknown as ShotPrompt]);
@@ -102,15 +102,54 @@ test('an answer that comes after another project was opened sends nothing', asyn
 });
 
 test('the body base is refused for characters under 18, before any window', async () => {
-  open([person('c1', { prompt: 'A girl, 9 years old', description: 'A girl, 9 years old' })]);
   app.requests.length = 0;
-  await outfits.handleGenerateCharacterSwimsuitBase('c1');
-  assert.equal(hub.now().openReview, null);
-  assert.match(String(hub.now().error), /18/);
+  for (const more of [{ prompt: 'A girl, 9 years old', description: '', baseAge: undefined }, { baseAge: undefined }, { baseAge: 9 }]) {
+    open([person('c1', more)]);
+    await outfits.handleGenerateCharacterSwimsuitBase('c1');
+    assert.equal(hub.now().openReview, null);
+    assert.match(String(hub.now().error), /18/);
+    // Neither an outfit of swimwear, nor a body base made before the age was known.
+    const beach = { ...outfit, prompt: 'wearing a red bikini', clothingReferenceUrls: ['ref.png'] };
+    open([person('c1', { ...more, swimsuitBaseUrl: 'body.png', outfits: [beach] })]);
+    await outfits.handleRegenerateOutfitImage('c1', outfit.id);
+    assert.equal(hub.now().openReview, null);
+    assert.match(String(hub.now().error), /swimwear or underwear/);
+    assert.equal(outfits.collectOutfitReferenceUrls(person('c1', { ...more, swimsuitBaseUrl: 'body.png' }), beach).includes('body.png'), false);
+    assert.equal(outfits.collectOutfitReferenceUrls(person('c1', { swimsuitBaseUrl: 'body.png' }), beach).includes('body.png'), true);
+  }
   assert.deepEqual(app.requests, []);
   // The neutral base asks for underwear or swimwear: not even when it was chosen by hand.
-  const mode = (description: string) => app.prompts.resolveBaseReferenceMode({ ...person('c1', { prompt: description, description }), baseReferenceMode: 'neutral' } as never);
-  assert.deepEqual([mode('A girl, 9 years old'), mode('A sailor, 40 years old')], ['outfit', 'neutral']);
+  const mode = (description: string, baseAge?: number) => app.prompts.resolveBaseReferenceMode({ ...person('c1', { prompt: description, description, baseAge }), baseReferenceMode: 'neutral' } as never);
+  assert.deepEqual([mode('A girl, 9 years old'), mode('A sailor, 40 years old'), mode('A sailor', 40)], ['outfit', 'outfit', 'neutral']);
+});
+
+test('no image of a character of unknown age, or shown under 18, is made from a text with swimwear (#234)', async () => {
+  const bikini = { prompt: 'A sailor in a red bikini', description: '' };
+  const young = { ageVariants: [{ id: 'a8', label: 'Child', age: 10, imageUrl: null }] };
+  const image = () => app.referenceRender.generateConceptReferenceImage('c1', app.prompts.composeCharacterBaseReferencePrompt);
+  app.requests.length = 0;
+  for (const [more, click] of [
+    [{ baseAge: 9 }, image], [{ baseAge: undefined }, image], [{ baseAge: undefined, imageUrl: null }, () => app.concepts.runGenerateProjectConcepts()],
+    [{ baseAge: 9, imageUrl: null }, () => sheets.handleGenerateCharacterSheet('c1')],
+    [{ baseAge: 40, ...young }, () => ages.generateAgeVariant('c1', 'a8')],
+    [{ baseAge: 9, consistencyLocks: ['red bikini'] }, () => sheets.handleGenerateCharacterAngles('c1')],
+    [{ baseAge: 9, consistencyLocks: ['red bikini'], outfits: [outfit] }, () => outfitAngles.handleGenerateOutfitAngles('c1', 'o1')],
+    [{ baseAge: 9, isCreature: true }, () => sheets.handleCreatureStep('c1', 'clay')],
+  ] as Array<[object, () => Promise<unknown>]>) {
+    app.status.setError(null);
+    open([person('c1', { ...bikini, outfits: [], ...more })]);
+    let isDone = false;
+    void click().catch(() => {}).then(() => { isDone = true; });
+    while (!isDone && !hub.now().openReview) await turn();
+    assert.equal(hub.now().openReview, null, `it asked: ${JSON.stringify(more)}`);
+    assert.match(String(hub.now().error), /swimwear or underwear/, JSON.stringify(more));
+  }
+  assert.deepEqual(app.requests, []);
+  // An adult is asked about as always.
+  open([person('c1', { ...bikini, baseAge: 40 })]);
+  const adult = image();
+  (await review()).answer(false);
+  await adult;
 });
 
 test('Marketing: each model of the list has its own way to make the picture, one per approval', async () => {

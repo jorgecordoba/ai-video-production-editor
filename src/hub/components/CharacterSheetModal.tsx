@@ -1,269 +1,128 @@
-import { setActiveHistoryId, setFullResView } from '../state.ts';
-import { buildVersionList } from '../versions.ts';
-import { CharacterAnglesTab } from './characterSheet/CharacterAnglesTab.tsx';
-import { CharacterWardrobeTab } from './characterSheet/CharacterWardrobeTab.tsx';
-import { CharacterLookTab } from './characterSheet/CharacterLookTab.tsx';
-import { CharacterBioTab } from './characterSheet/CharacterBioTab.tsx';
-import type { CharacterOutfit, ReferenceItem } from '../../types';
-import type { CreatureStep } from '../../components/CharacterSheetTabs';
-import type { AnglePreset } from '../prompts/presets.ts';
-import type { AngleImageModel, OutfitImageModel } from '../models.ts';
-import type { ReferenceChange } from '../references.ts';
-import React from 'react';
-import { useEffect, useState } from 'react';
-import { isCreatureReference } from '../../utils/characterSheet';
+import { useState } from 'react';
+import type { ReferenceItem } from '../../types';
 import { CreatureWorkshopTab, ReferenceSheetTab } from '../../components/CharacterSheetTabs';
 import { hasHiggsfieldApiKey } from '../../services/higgsfieldService';
-import {
-    CHARACTER_ANGLE_PRESETS,
-    DEFAULT_CHARACTER_ANGLE_IDS,
-    getReferenceAngleMeta,
-} from '../prompts/presets.ts';
+import { observer } from '../../state/observer.ts';
+import { isCreatureReference } from '../../utils/characterSheet';
+import { handleCreatureStep, handleGenerateCharacterSheet } from '../characterSheets.ts';
+import { getSameAsImageModelLabel } from '../editModels.ts';
 import { CLAY_MODEL_OPTIONS, SHEET_MODEL_OPTIONS } from '../models.ts';
+import { handleGenerateOutfitAngles } from '../outfitAngles.ts';
+import { handleGenerateCharacterOutfits, handleGenerateCharacterSwimsuitBase, handleRegenerateOutfitImage, setOutfitImageModel } from '../outfits.ts';
+import { getReferenceAngleMeta } from '../prompts/presets.ts';
+import { getIsMultiAngleModel } from '../referenceModels.ts';
+import { getActiveCharacter, patchReference, updateCharacterOutfit, type ReferenceChange } from '../references.ts';
+import { hub, setActiveCharacterSheetId, setCharacterSheetTab, setClayImageModel, setFullResView, setSheetImageModel } from '../state.ts';
+import { setError } from '../status.ts';
+import type { CharacterSheetTab } from '../types.ts';
+import { buildVersionList, getMainImageChange } from '../versions.ts';
+import { CharacterAgesPanel } from './characterSheet/CharacterAgesPanel.tsx';
+import { CharacterAnglesTab } from './characterSheet/CharacterAnglesTab.tsx';
+import { CharacterPortraitTab } from './characterSheet/CharacterPortraitTab.tsx';
+import { CharacterProfileTab } from './characterSheet/CharacterProfileTab.tsx';
+import { CharacterRail } from './characterSheet/CharacterRail.tsx';
+import { CharacterWardrobeTab } from './characterSheet/CharacterWardrobeTab.tsx';
+import { LookReferences } from './characterSheet/LookReferences.tsx';
 import { HubWindow } from './HubWindow.tsx';
 
-export const CharacterSheetModal: React.FC<{
-character: ReferenceItem;
-onClose: () => void;
-onUpdate: (id: string, change: ReferenceChange) => void;
-onUpdateOutfit: (characterId: string, outfitId: string, updates: Partial<CharacterOutfit>) => void;
-onGenerateOutfits: (characterId: string, options?: { count?: number }) => void;
-onGenerateSwimsuitBase: (characterId: string) => void;
-onRegenerateOutfit: (characterId: string, outfitId: string) => void;
-onGenerateCharacterAngles: (characterId: string, options?: { angles?: AnglePreset[]; replaceAngleIds?: string[] }) => void;
-onGenerateOutfitAngles: (characterId: string, outfitId: string) => void;
-onViewFull: (url: string, title?: string) => void;
-showCameraControls: boolean;
-outfitModel: OutfitImageModel;
-onOutfitModelChange: (model: OutfitImageModel) => void;
-outfitSameLabel: string;
-angleModel: AngleImageModel;
-onAngleModelChange: (model: AngleImageModel) => void;
-angleSameLabel: string;
-sheetModel: string;
-onSheetModelChange: (model: string) => void;
-onGenerateSheet: (characterId: string) => void;
-clayModel: string;
-onClayModelChange: (model: string) => void;
-onCreatureStep: (characterId: string, step: CreatureStep, opts?: { materialId?: string }) => void;
-}> = ({
-character,
-onClose,
-onUpdate,
-onUpdateOutfit,
-onGenerateOutfits,
-onGenerateSwimsuitBase,
-onRegenerateOutfit,
-onGenerateCharacterAngles,
-onGenerateOutfitAngles,
-onViewFull,
-showCameraControls,
-outfitModel,
-onOutfitModelChange,
-outfitSameLabel,
-angleModel,
-onAngleModelChange,
-angleSameLabel,
-sheetModel,
-onSheetModelChange,
-onGenerateSheet,
-clayModel,
-onClayModelChange,
-onCreatureStep,
-}) => {
-    const [activeTab, setActiveTab] = useState<'bio' | 'look' | 'sheet' | 'creature' | 'wardrobe' | 'angles'>('bio');
-    const showCreatureTab = isCreatureReference(character) || Boolean(character.creature);
+const onViewFull = (url: string, title?: string) => setFullResView({ url, title });
+
+const Sheet = observer(function Sheet({ character }: { character: ReferenceItem }) {
+    const { characterSheetTab, outfitImageModel, sheetImageModel, clayImageModel, error } = hub.get();
     const [outfitCount, setOutfitCount] = useState(4);
-    const [lockInput, setLockInput] = useState('');
-    const [selectedAngles, setSelectedAngles] = useState<AnglePreset[]>(
-        CHARACTER_ANGLE_PRESETS.filter((preset) => DEFAULT_CHARACTER_ANGLE_IDS.has(preset.id))
-    );
-    const [customAngle, setCustomAngle] = useState<{ yaw: number; pitch: number }>({ yaw: 0, pitch: 0 });
-    const [regenAngleIds, setRegenAngleIds] = useState<string[]>([]);
-    const angleMeta = getReferenceAngleMeta(character);
-    const angleUrls = angleMeta.map((meta) => meta.url).filter(Boolean);
-    const hasAngles = angleUrls.length > 0;
-    const versions = buildVersionList(character.imageVersions, character.imageUrl);
-
-    useEffect(() => {
-        setActiveTab('bio');
-        setLockInput('');
-        setOutfitCount(4);
-        setSelectedAngles(resolveSavedAngles());
-        setCustomAngle({ yaw: 0, pitch: 0 });
-        setRegenAngleIds([]);
-    }, [character.id]);
-
-    const update = (change: ReferenceChange) => onUpdate(character.id, change);
-    useEffect(() => {
-        const presetIds = selectedAngles
-            .filter((angle) => CHARACTER_ANGLE_PRESETS.some((preset) => preset.id === angle.id))
-            .map((angle) => angle.id);
-        const customAngles = selectedAngles.filter(
-            (angle) => !CHARACTER_ANGLE_PRESETS.some((preset) => preset.id === angle.id)
-        );
-        const samePresetIds =
-            presetIds.length === (character.anglePresetIds || []).length &&
-            presetIds.every((id, index) => id === character.anglePresetIds?.[index]);
-        const existingCustom = character.customAnglePresets || [];
-        const sameCustom =
-            customAngles.length === existingCustom.length &&
-            customAngles.every((angle, index) => {
-                const current = existingCustom[index];
-                return (
-                    current?.id === angle.id &&
-                    current?.label === angle.label &&
-                    current?.yaw === angle.yaw &&
-                    current?.pitch === angle.pitch
-                );
-            });
-        if (!samePresetIds || !sameCustom) {
-            update({ anglePresetIds: presetIds, customAnglePresets: customAngles });
-        }
-    }, [character.anglePresetIds, character.customAnglePresets, selectedAngles]);
-    useEffect(() => {
-        setRegenAngleIds((prev) => {
-            const filtered = prev.filter((id) => angleMeta.some((angle) => angle.id === id));
-            if (filtered.length === prev.length && filtered.every((id, index) => id === prev[index])) {
-                return prev;
-            }
-            return filtered;
-        });
-    }, [angleMeta]);
-    const resolveSavedAngles = () => {
-        const savedPresetIds = character.anglePresetIds || [];
-        const savedPresets = savedPresetIds
-            .map((id) => CHARACTER_ANGLE_PRESETS.find((preset) => preset.id === id))
-            .filter(Boolean) as AnglePreset[];
-        const savedCustom = (character.customAnglePresets || []).filter(Boolean) as AnglePreset[];
-        const combined = [...savedPresets, ...savedCustom];
-        const unique: AnglePreset[] = [];
-        const seen = new Set<string>();
-        for (const angle of combined) {
-            if (seen.has(angle.id)) continue;
-            seen.add(angle.id);
-            unique.push(angle);
-        }
-        if (unique.length > 0) return unique;
-        return CHARACTER_ANGLE_PRESETS.filter((preset) => DEFAULT_CHARACTER_ANGLE_IDS.has(preset.id));
-    };
-
+    const { id, name } = character;
+    const update = (change: ReferenceChange) => patchReference(id, change);
+    const close = () => setActiveCharacterSheetId(null);
+    const tabs: Array<{ tab: CharacterSheetTab; label: string; count?: number }> = [
+        { tab: 'portrait', label: 'Portrait & Prompt' },
+        { tab: 'angles', label: 'Angles', count: getReferenceAngleMeta(character).length },
+        { tab: 'sheet', label: '3-View Sheet', count: character.characterSheetUrl ? 1 : 0 },
+        { tab: 'outfits', label: 'Outfits', count: character.outfits?.length },
+        { tab: 'ages', label: 'Ages', count: character.ageVariants?.length },
+        { tab: 'profile', label: 'Profile' },
+        ...(isCreatureReference(character) || character.creature ? [{ tab: 'creature' as const, label: 'Creature Workshop' }] : []),
+    ];
+    // The workshop may leave while it is open.
+    const open = tabs.some(({ tab }) => tab === characterSheetTab) ? characterSheetTab : 'portrait';
     return (
-        <HubWindow label={character.name || 'Character Sheet'} onEscape={onClose}>
+        <HubWindow label={name || 'Character'} className="char-sheet" onEscape={close}>
             <div className="app-modal-header p-4 flex items-center justify-between">
-                <div>
-                    <div className="text-lg font-bold text-white">{character.name || 'Character Sheet'}</div>
-                    <div className="text-xs text-gray-400">Detailed character reference</div>
-                </div>
-                <div className="flex items-center gap-2">
-                    <button
-                        onClick={() => onGenerateCharacterAngles(character.id, selectedAngles.length > 0 ? { angles: selectedAngles } : undefined)}
-                        disabled={character.isGeneratingAngles}
-                        className="px-3 py-1.5 rounded text-xs font-semibold bg-indigo-600/80 text-white hover:bg-indigo-500"
-                    >
-                        {character.isGeneratingAngles ? 'Generating Angles...' : 'Generate Angles'}
-                    </button>
-                    <button onClick={onClose} className="text-gray-400 hover:text-white text-xl font-bold" aria-label="Close">&times;</button>
-                </div>
+                <h2 className="text-lg font-bold char-sheet__title">{name || 'Character'}</h2>
+                <button type="button" onClick={close} className="text-gray-400 hover:text-white text-xl font-bold" aria-label="Close">&times;</button>
             </div>
-            <div className="flex flex-1 overflow-hidden">
-                <div className="w-72 border-r border-gray-800 p-4 space-y-3 overflow-y-auto">
-                    <div className="aspect-[3/4] bg-gray-950 rounded-xl border border-gray-800 overflow-hidden">
-                        {character.imageUrl ? (
-                            <img src={character.imageUrl} alt={character.name} className="w-full h-full object-cover" />
-                        ) : (
-                            <div className="w-full h-full flex items-center justify-center text-xs text-gray-500">
-                                No image yet
-                            </div>
-                        )}
-                    </div>
-                    {character.imageUrl && (
-                        <button
-                            onClick={() => onViewFull(character.imageUrl!, character.name)}
-                            className="w-full text-xs font-semibold bg-gray-800 hover:bg-gray-700 text-white py-2 rounded-lg"
-                        >
-                            Full View
-                        </button>
-                    )}
-                    {versions.length > 1 && (
-                        <button type="button" onClick={() => setActiveHistoryId(character.id)} className="w-full text-xs font-semibold bg-gray-800 hover:bg-gray-700 text-white py-2 rounded-lg">
-                            History ({versions.length} images)
-                        </button>
-                    )}
-                    {hasAngles && (
-                        <div className="space-y-2">
-                            <div className="text-[10px] uppercase tracking-wide text-gray-500">Angle Library</div>
-                            <div className="grid grid-cols-3 gap-2">
-                                {angleMeta.map((angle, index) => {
-                                    const isSelected = angle.url === character.imageUrl;
-                                    const label = angle.label || `Angle ${index + 1}`;
-                                    return (
-                                        <button
-                                            key={`${character.id}-angle-modal-${angle.id}`}
-                                            type="button"
-                                            onClick={() => setFullResView({ url: angle.url, title: `${character.name} · ${label}`, referenceId: character.id })}
-                                            className={`aspect-square rounded-md overflow-hidden border ${isSelected ? 'border-indigo-400' : 'border-gray-700'}`}
-                                            title={`${label}: see it, or make it the main image`}
-                                        >
-                                            <img src={angle.url} alt={`${character.name} ${label}`} className="w-full h-full object-cover" />
-                                        </button>
-                                    );
-                                })}
-                            </div>
-                        </div>
-                    )}
-                </div>
-                <div className="flex-1 flex flex-col overflow-hidden">
-                    <div className="flex border-b border-gray-800 bg-gray-900/60">
-                        {(['bio', 'look', 'sheet', 'creature', 'wardrobe', 'angles'] as const).filter((tab) => tab !== 'creature' || showCreatureTab).map(tab => (
-                            <button
-                                key={tab}
-                                onClick={() => setActiveTab(tab)}
-                                className={`px-4 py-3 text-xs font-semibold uppercase tracking-wide ${activeTab === tab ? 'text-indigo-300 border-b-2 border-indigo-400' : 'text-gray-400 hover:text-white'}`}
-                            >
-                                {tab === 'bio' && 'Bio'}
-                                {tab === 'look' && 'Look'}
-                                {tab === 'sheet' && 'Sheet'}
-                                {tab === 'creature' && 'Creature'}
-                                {tab === 'wardrobe' && 'Wardrobe'}
-                                {tab === 'angles' && 'Angles'}
-                            </button>
+            <div className="char-sheet__body">
+                <CharacterRail character={character} />
+                <div className="char-sheet__main">
+                    <div className="char-tabs" role="group" aria-label="Parts of the character">
+                        {tabs.map(({ tab, label, count }) => (
+                            <button key={tab} type="button" aria-pressed={tab === open} onClick={() => setCharacterSheetTab(tab)}>{label}{count ? <small>{count}</small> : null}</button>
                         ))}
                     </div>
-                    <div className="flex-1 overflow-y-auto p-5 space-y-4">
-                        {activeTab === 'bio' && <CharacterBioTab character={character} onUpdate={onUpdate} />}
-                        {activeTab === 'look' && <CharacterLookTab character={character} onUpdate={onUpdate} lockInput={lockInput} setLockInput={setLockInput} onViewFull={onViewFull} />}
-                        {activeTab === 'wardrobe' && <CharacterWardrobeTab outfitModel={outfitModel} onOutfitModelChange={onOutfitModelChange} outfitSameLabel={outfitSameLabel} outfitCount={outfitCount} setOutfitCount={setOutfitCount} onGenerateOutfits={onGenerateOutfits} character={character} onViewFull={onViewFull} onUpdate={onUpdate} onGenerateSwimsuitBase={onGenerateSwimsuitBase} onUpdateOutfit={onUpdateOutfit} onRegenerateOutfit={onRegenerateOutfit} onGenerateOutfitAngles={onGenerateOutfitAngles} showCameraControls={showCameraControls} />}
-                        {activeTab === 'angles' && <CharacterAnglesTab angleModel={angleModel} onAngleModelChange={onAngleModelChange} angleSameLabel={angleSameLabel} selectedAngles={selectedAngles} setSelectedAngles={setSelectedAngles} customAngle={customAngle} setCustomAngle={setCustomAngle} onGenerateCharacterAngles={onGenerateCharacterAngles} character={character} setRegenAngleIds={setRegenAngleIds} regenAngleIds={regenAngleIds} onUpdate={onUpdate} />}
-                        {activeTab === 'sheet' && (
-                            <ReferenceSheetTab
+                    {/* The page has it too, behind this window. */}
+                    {error && (
+                        <div className="pk-alert pk-alert--danger char-sheet__error" role="alert">
+                            <span>{error.slice(0, 400)}</span>
+                            <button type="button" onClick={() => setError(null)} className="edit-icon-btn" aria-label="Close this message">&times;</button>
+                        </div>
+                    )}
+                    <div className="char-sheet__tab" key={open}>
+                        {open === 'portrait' && <CharacterPortraitTab character={character} />}
+                        {open === 'angles' && <CharacterAnglesTab character={character} />}
+                        {open === 'sheet' && (
+                            <>
+                                <ReferenceSheetTab
+                                    character={character}
+                                    model={sheetImageModel}
+                                    modelOptions={SHEET_MODEL_OPTIONS}
+                                    onModelChange={setSheetImageModel}
+                                    onGenerate={() => void handleGenerateCharacterSheet(id)}
+                                    onUpdate={update}
+                                    onViewFull={onViewFull}
+                                />
+                                <LookReferences character={character} />
+                            </>
+                        )}
+                        {open === 'outfits' && (
+                            <CharacterWardrobeTab
                                 character={character}
-                                model={sheetModel}
-                                modelOptions={SHEET_MODEL_OPTIONS}
-                                onModelChange={onSheetModelChange}
-                                onGenerate={() => onGenerateSheet(character.id)}
-                                onUpdate={update}
+                                outfitModel={outfitImageModel}
+                                onOutfitModelChange={setOutfitImageModel}
+                                outfitSameLabel={getSameAsImageModelLabel()}
+                                outfitCount={outfitCount}
+                                setOutfitCount={setOutfitCount}
+                                onGenerateOutfits={handleGenerateCharacterOutfits}
                                 onViewFull={onViewFull}
+                                onUpdate={patchReference}
+                                onGenerateSwimsuitBase={handleGenerateCharacterSwimsuitBase}
+                                onUpdateOutfit={updateCharacterOutfit}
+                                onRegenerateOutfit={handleRegenerateOutfitImage}
+                                onGenerateOutfitAngles={handleGenerateOutfitAngles}
+                                showCameraControls={getIsMultiAngleModel()}
                             />
                         )}
-                        {activeTab === 'creature' && (
+                        {open === 'ages' && (
+                            <div className="pk-stack char-form">
+                                <p className="pk-hint">The same person at other ages, made from the main image. Under 18, always fully dressed.</p>
+                                <CharacterAgesPanel character={character} />
+                            </div>
+                        )}
+                        {open === 'profile' && <CharacterProfileTab character={character} />}
+                        {open === 'creature' && (
                             <CreatureWorkshopTab
                                 character={character}
-                                clayModel={clayModel}
+                                clayModel={clayImageModel}
                                 clayModelOptions={CLAY_MODEL_OPTIONS}
-                                onClayModelChange={onClayModelChange}
+                                onClayModelChange={setClayImageModel}
                                 hasHiggsfield={hasHiggsfieldApiKey()}
-                                onRunStep={(step, opts) => onCreatureStep(character.id, step, opts)}
-                                onUpdateCreature={(updates) => update((now) => ({ creature: { ...(now.creature || {}), ...updates } }))}
-                                onUseResult={(url, asSheet) => update(asSheet
-                                    ? { characterSheetUrl: url, characterSheetVersions: [...(character.characterSheetVersions || []), url] }
+                                onRunStep={(step, options) => void handleCreatureStep(id, step, options)}
+                                onUpdateCreature={(updates) => update((now) => ({ creature: { ...now.creature, ...updates } }))}
+                                onUseResult={(url, asSheet) => update((now) => (asSheet
+                                    ? { characterSheetUrl: url, characterSheetVersions: [...(now.characterSheetVersions || []), url] }
                                     : {
-                                        imageUrl: url,
-                                        imageVersions: [...(character.imageVersions || []).filter((v) => v !== url), url],
-                                        selectedVersionIndex: undefined,
+                                        ...getMainImageChange(now, url),
                                         // A new main image: views made before it show an older look (#66).
-                                        ...(url !== character.imageUrl && !(character.imageVersions || []).includes(url) && (character.multiAngleUrls || []).length > 0 ? { multiAngleStale: true } : {}),
-                                    })}
+                                        ...(!buildVersionList(now.imageVersions, now.imageUrl).includes(url) && now.multiAngleUrls?.length ? { multiAngleStale: true } : {}),
+                                    }))}
                                 onViewFull={onViewFull}
                             />
                         )}
@@ -272,4 +131,10 @@ onCreatureStep,
             </div>
         </HubWindow>
     );
-};
+});
+
+/** All of one character, in one window: there is no other place to change it (#234). */
+export const CharacterSheetModal = observer(function CharacterSheetModal() {
+    const character = getActiveCharacter();
+    return character ? <Sheet key={character.id} character={character} /> : null;
+});

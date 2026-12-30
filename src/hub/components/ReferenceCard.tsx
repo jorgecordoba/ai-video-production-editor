@@ -1,16 +1,15 @@
+import { CardMenu } from './CardMenu.tsx';
 import { DraftInput, DraftTextarea } from './DraftField.tsx';
 import type { ReferenceItem } from '../../types';
 import React from 'react';
 import { useRef, useState } from 'react';
 import { BoxIcon, LandscapeIcon, MagicWandIcon, UserCircleIcon } from '../../components/icons';
 import { imageDownload } from '../../utils/imageLink.ts';
-import { isLikelyChildReference } from '../../utils/characterAge';
 import { PromptField, PromptWritingStatus } from './PromptField.tsx';
 import { getReferenceAngleMeta } from '../prompts/presets.ts';
-import { resolveBaseReferenceMode } from '../prompts/references.ts';
+import { HistoryButton } from './HistoryButton.tsx';
 import { CameraAngleControl } from './CameraAngleControl.tsx';
-import { buildVersionList } from '../versions.ts';
-import { setActiveHistoryId, setFullResView } from '../state.ts';
+import { setFullResView } from '../state.ts';
 
 export const ReferenceCard: React.FC<{
     reference: ReferenceItem;
@@ -24,18 +23,14 @@ export const ReferenceCard: React.FC<{
     onRelight?: (id: string) => void;
     extraContent?: React.ReactNode;
     showCameraControls?: boolean;
-    detailsContent?: React.ReactNode;
     /** CSS aspect-ratio for the media box; defaults to the classic 3:4 portrait card. */
     aspect?: string;
-    detailsLabel?: string;
-    defaultExpanded?: boolean;
-    showAngleStrip?: boolean;
     /** The tab Angles: its angles in place of the main image (#231). */
     showAngles?: boolean;
     onOpenSheet?: (id: string) => void;
     /** The text Generate sends for it. */
     compose: (reference: ReferenceItem) => string;
-}> = ({ reference, onUpdate, onGenerateDetails, onRegenerateImage, onUpload, onImportFromLibrary, onRemove, onViewFull, onRelight, extraContent, showCameraControls, detailsContent, detailsLabel, defaultExpanded, showAngleStrip, showAngles, onOpenSheet,
+}> = ({ reference, onUpdate, onGenerateDetails, onRegenerateImage, onUpload, onImportFromLibrary, onRemove, onViewFull, onRelight, extraContent, showCameraControls, showAngles, onOpenSheet,
     aspect, compose,
 }) => {
     const fileInputRef = useRef<HTMLInputElement>(null);
@@ -45,9 +40,7 @@ export const ReferenceCard: React.FC<{
     const showsAngles = Boolean(showAngles) && hasMultiAngle;
     const visibleAngles = multiAngleUrls.slice(0, 4);
     const extraAngles = Math.max(multiAngleUrls.length - visibleAngles.length, 0);
-    const [detailsOpen, setDetailsOpen] = useState(!!defaultExpanded);
     const [promptOpen, setPromptOpen] = useState(false);
-    const versions = buildVersionList(reference.imageVersions, reference.imageUrl);
 
     const handleUploadClick = () => fileInputRef.current?.click();
     const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -65,7 +58,6 @@ export const ReferenceCard: React.FC<{
     };
 
     const hasImage = Boolean(reference.imageUrl);
-    const resolvedBaseMode = reference.type === 'character' ? resolveBaseReferenceMode(reference) : null;
     const closeMenu = (event: React.MouseEvent) => {
         (event.currentTarget.closest('details') as HTMLDetailsElement | null)?.removeAttribute('open');
     };
@@ -122,11 +114,7 @@ export const ReferenceCard: React.FC<{
                 {showsAngles && <span className="fx-tile__badge fx-tile__badge--left">Multi-angle</span>}
                 {reference.generatedBy && !showsAngles && <span className="fx-tile__badge fx-tile__badge--left" title="Generated with">{reference.generatedBy}</span>}
 
-                {versions.length > 1 && (
-                    <button type="button" className="ref-card__history" onClick={() => setActiveHistoryId(reference.id)} title="See the earlier images">
-                        v{Math.max(0, versions.indexOf(reference.imageUrl ?? '')) + 1} of {versions.length}
-                    </button>
-                )}
+                <HistoryButton reference={reference} />
             </div>
 
             <div className="ref-card__body">
@@ -147,39 +135,25 @@ export const ReferenceCard: React.FC<{
                     aria-label="Reference description"
                 />
 
-                {resolvedBaseMode && (
-                    <div className="ref-card__base" title="What the base reference wears: a neutral base layer in T-pose, or the first outfit. Auto picks Outfit for creatures, uniforms, armour and children.">
-                        <span className="pk-label">Base wardrobe{(reference.baseReferenceMode || 'auto') === 'auto' ? ` · auto → ${resolvedBaseMode}` : ''}</span>
-                        <div className="pk-seg" style={{ gridTemplateColumns: 'repeat(3, 1fr)' }}>
-                            {([['auto', 'Auto'], ['neutral', 'Neutral'], ['outfit', 'Outfit']] as const).map(([mode, label]) => (
-                                <button key={mode} type="button" disabled={mode === 'neutral' && isLikelyChildReference(reference)} title={mode === 'neutral' && isLikelyChildReference(reference) ? 'Not for characters under 18' : undefined} aria-pressed={(reference.baseReferenceMode || 'auto') === mode} onClick={() => onUpdate(reference.id, { baseReferenceMode: mode })}>{label}</button>
-                            ))}
-                        </div>
-                    </div>
-                )}
-
                 <div className="ref-card__actions">
                     <button type="button" className="edit-text-btn edit-text-btn--primary grow" onClick={() => onRegenerateImage(reference.id)} disabled={reference.isGenerating}>
                         <MagicWandIcon className="w-3.5 h-3.5" />
                         {hasImage ? 'Generate again' : 'Generate'}
                     </button>
                     <button type="button" className="edit-text-btn edit-text-btn--outline" onClick={handleUploadClick} title="Upload an image">Upload</button>
-                    <details className="ref-card__menu">
-                        <summary className="edit-icon-btn" aria-label="More actions" title="More">⋯</summary>
-                        <div className="app-menu ref-card__menu-panel" role="menu">
-                            <div className="app-menu__section app-menu__section--list">
-                                <button type="button" className="app-menu-item" onClick={(e) => { closeMenu(e); onGenerateDetails(reference.id); }}>Write prompt with AI</button>
-                                <button type="button" className="app-menu-item" onClick={(e) => { closeMenu(e); onImportFromLibrary(reference.id); }}>Pick from library…</button>
-                                {hasImage && <button type="button" className="app-menu-item" onClick={(e) => { closeMenu(e); onViewFull(reference.imageUrl!, reference.name); }}>Full view</button>}
-                                {imageDownload(reference.imageUrl) && <a className="app-menu-item" {...imageDownload(reference.imageUrl)} onClick={closeMenu}>Download</a>}
-                                {hasImage && onRelight && <button type="button" className="app-menu-item" onClick={(e) => { closeMenu(e); onRelight(reference.id); }}>Relight…</button>}
-                                {onOpenSheet && <button type="button" className="app-menu-item" onClick={(e) => { closeMenu(e); onOpenSheet(reference.id); }}>Open sheet</button>}
-                            </div>
-                            <div className="app-menu__section app-menu__section--list">
-                                <button type="button" className="app-menu-item app-menu-item--danger" onClick={(e) => { closeMenu(e); if (window.confirm(`Remove "${reference.name || 'this reference'}"? The shots that use it keep their pictures. Undo brings it back.`)) onRemove(reference.id); }}>Remove reference</button>
-                            </div>
+                    <CardMenu>
+                        <div className="app-menu__section app-menu__section--list">
+                            <button type="button" className="app-menu-item" onClick={(e) => { closeMenu(e); onGenerateDetails(reference.id); }}>Write prompt with AI</button>
+                            <button type="button" className="app-menu-item" onClick={(e) => { closeMenu(e); onImportFromLibrary(reference.id); }}>Pick from library…</button>
+                            {hasImage && <button type="button" className="app-menu-item" onClick={(e) => { closeMenu(e); onViewFull(reference.imageUrl!, reference.name); }}>Full view</button>}
+                            {imageDownload(reference.imageUrl) && <a className="app-menu-item" {...imageDownload(reference.imageUrl)} onClick={closeMenu}>Download</a>}
+                            {hasImage && onRelight && <button type="button" className="app-menu-item" onClick={(e) => { closeMenu(e); onRelight(reference.id); }}>Relight…</button>}
+                            {onOpenSheet && <button type="button" className="app-menu-item" onClick={(e) => { closeMenu(e); onOpenSheet(reference.id); }}>Open sheet</button>}
                         </div>
-                    </details>
+                        <div className="app-menu__section app-menu__section--list">
+                            <button type="button" className="app-menu-item app-menu-item--danger" onClick={(e) => { closeMenu(e); if (window.confirm(`Remove "${reference.name || 'this reference'}"? The shots that use it keep their pictures. Undo brings it back.`)) onRemove(reference.id); }}>Remove reference</button>
+                        </div>
+                    </CardMenu>
                 </div>
 
                 {!promptOpen && <PromptWritingStatus reference={reference} />}
@@ -188,37 +162,7 @@ export const ReferenceCard: React.FC<{
                     <div className="pk-details__body">{promptOpen && <PromptField reference={reference} compose={compose} hideLabel />}</div>
                 </details>
 
-                {detailsContent && (
-                    <details className="pk-details" open={detailsOpen} onToggle={(event) => setDetailsOpen((event.currentTarget as HTMLDetailsElement).open)}>
-                        <summary>{detailsLabel || 'Details'}</summary>
-                        <div className="pk-details__body">
-                            {showAngleStrip && hasMultiAngle && (
-                                <div className="space-y-1">
-                                    <div className="pk-label">Angle library</div>
-                                    <div className="flex gap-2 overflow-x-auto custom-scrollbar pb-1">
-                                        {multiAngleUrls.map((url, index) => {
-                                            const isSelected = url === reference.imageUrl;
-                                            return (
-                                                <button
-                                                    key={`${reference.id}-angle-strip-${index}`}
-                                                    type="button"
-                                                    onClick={() => setFullResView({ url, title: `${reference.name || 'Reference'} · angle ${index + 1}`, referenceId: reference.id })}
-                                                    className="w-16 h-16 rounded-md overflow-hidden flex-shrink-0"
-                                                    style={{ boxShadow: isSelected ? '0 0 0 2px var(--app-accent)' : 'inset 0 0 0 1px var(--edit-hairline-strong)' }}
-                                                    title="See it, or make it the main image"
-                                                >
-                                                    <img src={url} alt={`${reference.name} angle ${index + 1}`} className="w-full h-full object-cover" />
-                                                </button>
-                                            );
-                                        })}
-                                    </div>
-                                </div>
-                            )}
-                            {detailsContent}
-                        </div>
-                    </details>
-                )}
-                {showCameraControls && !detailsContent && (
+                {showCameraControls && (
                     <div className="pt-2" style={{ borderTop: '1px solid var(--edit-hairline)' }}>
                         <CameraAngleControl
                             yaw={reference.cameraYaw}

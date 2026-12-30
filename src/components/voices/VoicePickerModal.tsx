@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useDialogKeys } from '../useDialogKeys.ts';
 import { createPaidTaskGuard } from '../../utils/paidTaskGuard';
 import {
   DEFAULT_RUNWAY_TTS_MODEL,
@@ -94,14 +95,8 @@ const VoicePickerModal: React.FC<Props> = ({ title, value, clearLabel = 'Clear v
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [provider]);
 
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose(); };
-    window.addEventListener('keydown', onKey);
-    return () => {
-      window.removeEventListener('keydown', onKey);
-      audioRef.current?.pause();
-    };
-  }, [onClose]);
+  const box = useDialogKeys<HTMLDivElement>(onClose);
+  useEffect(() => () => audioRef.current?.pause(), []);
 
   const stop = () => {
     audioRef.current?.pause();
@@ -222,7 +217,7 @@ const VoicePickerModal: React.FC<Props> = ({ title, value, clearLabel = 'Clear v
   return (
     <div className="studio-workspace fixed inset-0 z-[90] flex items-center justify-center bg-black/60" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
       {/* Inline background: the Project Hub theme turns .bg-gray-900.border-gray-700 into a translucent card. */}
-      <div data-testid="voice-picker" className="flex max-h-[88vh] w-[min(900px,95vw)] flex-col rounded-lg border border-gray-700 shadow-2xl" style={{ backgroundColor: 'var(--app-panel, #111827)' }}>
+      <div ref={box} tabIndex={-1} data-first-focus role="dialog" aria-modal="true" aria-label={title} data-testid="voice-picker" className="outline-none flex max-h-[88vh] w-[min(900px,95vw)] flex-col rounded-lg border border-gray-700 shadow-2xl" style={{ backgroundColor: 'var(--app-panel, #111827)' }}>
         <div className="flex items-center justify-between border-b border-gray-700 px-4 py-2">
           <div>
             <div className="text-sm font-semibold text-white">{title}</div>

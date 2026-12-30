@@ -1,10 +1,11 @@
 import type { CharacterOutfit, GarmentCategory, MediaItem, OutfitGarmentPiece, ReferenceItem } from '../types';
 import type { FilmingReviewImage } from '../utils/filmingReview';
 import type { OutfitImageModel } from './models.ts';
-import { fileToBase64, getBase64FromUrl } from '../utils/helpers';
+import { imageDataUrls } from './imageFiles.ts';
+import { getBase64FromUrl } from '../utils/helpers';
 import { redactSecrets } from '../utils/rejectionBar';
-import { generateCharacterOutfitPlan, generateCharacterProfile } from '../services/geminiService';
-import { isLikelyChildReference, MINOR_BODY_BASE_NOTE } from '../utils/characterAge';
+import { generateCharacterOutfitPlan } from '../services/geminiService';
+import { bodyBaseProblem, isKnownAdult, outfitProblem } from '../utils/characterAge';
 import { cleanReviewText, directImageBatchSummary, directImageRequest } from '../utils/directImageReview';
 import { editImageWithFalNanoBanana2 } from '../services/falAiService';
 import { rememberStart } from '../state/store.ts';
@@ -12,7 +13,7 @@ import { updateCharacterOutfit, updateCharacterReference } from './references.ts
 import { getSessionWriters } from '../project/lifecycle/sessionWriters.ts';
 import { getGarmentCategoryLabel } from './prompts/presets.ts';
 import { getStylePrompt } from './personas.ts';
-import { hub, setIsLoading, setOutfitImageModelState } from './state.ts';
+import { hub, setOutfitImageModelState } from './state.ts';
 import {
     assertImageModelCanRun,
     OUTFIT_MODEL_STORAGE_KEY,
@@ -33,16 +34,10 @@ import { extractCharacterWardrobeMomentsFromScript } from './wardrobe.ts';
 import { claimPaidImages } from './paidWork.ts';
 import { reviewGate } from './reviewGate.ts';
 
-export const fileToDataUrl = async (file: File) => {
-    const base64 = await fileToBase64(file);
-    const mime = file.type || 'image/png';
-    return `data:${mime};base64,${base64}`;
-};
-
 export const appendOutfitReferenceFiles = async (characterId: string, outfit: CharacterOutfit, files: FileList | null) => {
     const asStarted = rememberStart();
     if (!files || files.length === 0) return;
-    const uploaded = await Promise.all(Array.from(files).map((file) => fileToDataUrl(file)));
+    const uploaded = await imageDataUrls(files);
     const nextUrls = Array.from(new Set([...(outfit.clothingReferenceUrls || []), ...uploaded]));
     asStarted(() => updateCharacterOutfit(characterId, outfit.id, { clothingReferenceUrls: nextUrls }));
 };
@@ -99,7 +94,7 @@ export const appendGarmentPieceReferenceFiles = async (
     const asStarted = rememberStart();
     if (!files || files.length === 0) return;
     const piece = (outfit.garmentPieces || []).find(item => item.category === category);
-    const uploaded = await Promise.all(Array.from(files).map((file) => fileToDataUrl(file)));
+    const uploaded = await imageDataUrls(files);
     const nextUrls = Array.from(new Set([...(piece?.referenceUrls || []), ...uploaded]));
     const selectedReferenceIndex = typeof piece?.selectedReferenceIndex === 'number'
         ? Math.max(0, Math.min(piece.selectedReferenceIndex, nextUrls.length - 1))
@@ -161,7 +156,8 @@ export const collectOutfitReferenceUrls = (character: ReferenceItem, outfit: Cha
     const garmentPieceRefs = garmentPieces
         .map((piece) => getGarmentPieceSelectedReference(piece))
         .filter((url): url is string => Boolean(url));
-    const shouldUseSwimsuitBase = clothingRefs.length > 0 || garmentPieceRefs.length > 0;
+    // One made before the age was known is not sent for a child.
+    const shouldUseSwimsuitBase = !bodyBaseProblem(character) && (clothingRefs.length > 0 || garmentPieceRefs.length > 0);
     const urls = [
         character.imageUrl || '',
         ...(shouldUseSwimsuitBase ? [character.swimsuitBaseUrl || ''] : []),
@@ -239,6 +235,7 @@ export const buildOutfitRenderPrompt = (
         'straight standing full-body t-pose, arms extended horizontally, neutral expression',
         'no camera tilt or dramatic perspective, centered subject framing',
         'final image must show the character wearing the complete outfit',
+        isKnownAdult(character) ? '' : 'the character is fully dressed, in clothing right for their age',
         stylePrompt ? `rendering look (lighting and colour only): ${stylePrompt}` : '',
     ].filter(Boolean).join('. ');
 };
@@ -330,6 +327,8 @@ export const generateOutfitImage = async (
     /** What the review approved: exactly these images and this model. */
     approved?: { urls: string[]; model: Exclude<OutfitImageModel, 'same'> },
 ) => {
+    const refused = outfitProblem(character, outfit, outfitPrompt);
+    if (refused) throw new Error(refused);
     const { referenceAspectRatio } = hub.get();
     const asStarted = rememberStart();
     const referenceUrls = approved?.urls ?? collectOutfitReferenceUrls(character, outfit);
@@ -372,26 +371,6 @@ export const outfitReviewImages = (character: ReferenceItem, outfit: CharacterOu
     });
 };
 
-export const handleGenerateCharacterProfile = async (characterId: string) => {
-    const { references, storyBible } = projectStore.get();
-    const setReferences = getSessionWriters().setReferences;
-    const character = references.find(ref => ref.id === characterId);
-    if (!character) return;
-    setIsLoading(`Building profile for ${character.name}...`);
-    try {
-        const profile = await generateCharacterProfile({
-            name: character.name,
-            description: character.description || character.prompt,
-            script: storyBible.script
-        });
-        setReferences(prev => prev.map(ref => ref.id === characterId ? { ...ref, ...profile } : ref));
-    } catch (e) {
-        handleError(e);
-    } finally {
-        setIsLoading(false);
-    }
-};
-
 export const handleGenerateCharacterSwimsuitBase = async (characterId: string) => {
     const { references } = projectStore.get();
     const { referenceAspectRatio, imageSize } = hub.get();
@@ -404,8 +383,9 @@ export const handleGenerateCharacterSwimsuitBase = async (characterId: string) =
             setError('Upload or generate a character image before generating a swimsuit base.');
             return;
         }
-        if (isLikelyChildReference(character)) {
-            setError(MINOR_BODY_BASE_NOTE);
+        const refused = bodyBaseProblem(character);
+        if (refused) {
+            setError(refused);
             return;
         }
 
@@ -510,16 +490,20 @@ export const confirmPlannedOutfits = async (plans: Array<{ character: ReferenceI
     const asStarted = rememberStart();
     const model = resolveOutfitModel();
     assertImageModelCanRun(model, outfitModelLabel(model));
-    const items = plans.flatMap(({ character, outfits }) => outfits.map((outfit) => {
+    const planned = plans.flatMap(({ character, outfits }) => outfits.map((outfit) => {
         const urls = editModelInputs(model, collectOutfitReferenceUrls(character, outfit));
         return { character, outfit, urls, prompt: outfitPromptFor(character, outfit, urls) };
     }));
+    const refused = planned.map(({ character, outfit, prompt }) => outfitProblem(character, outfit, prompt));
+    const items = planned.filter((_, index) => !refused[index]);
+    const notMade = refused.filter(Boolean).map(cleanReviewText);
+    if (items.length === 0 && notMade.length > 0) throw new Error(notMade.join(' '));
     const warnings = plans.flatMap(({ character, outfits }) => {
         const count = projectStore.now().references.find((ref) => ref.id === character.id)?.outfits?.length || 0;
         return outfits.length > 0 && count > 0
             ? [`${cleanReviewText(character.name)}'s ${count === 1 ? 'current outfit is' : `${count} current outfits are`} replaced by the new ${outfits.length === 1 ? 'one' : 'ones'}.`]
             : [];
-    });
+    }).concat(notMade);
     if (items.length === 1) {
         const [{ character, outfit, urls, prompt }] = items;
         const approved = await reviewDirectImage(editImageReview({
@@ -529,7 +513,8 @@ export const confirmPlannedOutfits = async (plans: Array<{ character: ReferenceI
             images: outfitReviewImages(character, outfit),
             prompt: () => prompt,
             ownText: 'The planned outfit',
-            warning: warnings[0],
+            refuse: (text) => outfitProblem(character, outfit, text),
+            warning: warnings.join(' ') || undefined,
             focusCancel: true,
         }), { always: warnings.length > 0 });
         return approved ? new Map([[outfit.id, { urls, model, prompt: approved.text }]]) : null;
@@ -560,15 +545,16 @@ export const renderPlannedOutfits = async (character: ReferenceItem, outfits: Ch
     try {
         for (const outfit of outfits) {
             if (!stillCurrent()) return null;
+            let outfitPrompt = '';
             try {
                 const plan = approved?.get(outfit.id);
-                const outfitPrompt = plan?.prompt ?? asStarted(() => outfitPromptFor(character, outfit, collectOutfitReferenceUrls(character, outfit)));
+                outfitPrompt = plan?.prompt ?? asStarted(() => outfitPromptFor(character, outfit, collectOutfitReferenceUrls(character, outfit)));
                 const imageMedia = await asStarted(() => generateOutfitImage(character, outfit, outfitPrompt, plan));
                 asStarted(() => updateCharacterOutfit(character.id, outfit.id, { imageUrl: imageMedia.url, isGenerating: false, multiAngleUrls: undefined, multiAngleMeta: undefined }));
             } catch (error) {
                 asStarted(() => updateCharacterOutfit(character.id, outfit.id, { isGenerating: false }));
                 console.error('Outfit generation failed:', error);
-                failed.push(cleanReviewText(outfit.name));
+                failed.push(cleanReviewText(outfitProblem(character, outfit, outfitPrompt) || outfit.name));
             }
         }
     } finally {
@@ -631,6 +617,7 @@ export const handleRegenerateOutfitImage = async (characterId: string, outfitId:
                 // The character's own image always goes: the text dresses that person.
                 prompt: (excluded) => asStarted(() => outfitPromptFor(character, outfit, editModelInputs(model, kept(excluded)))),
                 ownText: 'The outfit\'s own prompt',
+                refuse: (text) => outfitProblem(character, outfit, text),
             })));
             if (!approved) { asStarted(() => updateCharacterOutfit(characterId, outfitId, { isGenerating: false })); return; }
             const imageMedia = await asStarted(() => generateOutfitImage(character, outfit, approved.text, { urls: editModelInputs(model, kept(approved.excluded)), model }));

@@ -10,9 +10,9 @@ test('Download is only offered for an image, and never opens over the work (#234
   for (const url of ['https://a.example/x.png', 'data:image/png;base64,AA==', 'blob:x', '/media/x.png']) assert.equal(imageDownload(url)?.target, '_blank');
 });
 
-test('a reference whose texts are of another type is read with empty ones (#234)', () => {
+test('a reference whose texts are of another type is read with empty ones, and a number as text (#234)', () => {
   const [bad, good] = referencesOf<any>([{ id: 'a', name: 5, description: [], prompt: {}, tags: 'x' }, { id: 'b', name: 'Mara', prompt: 'A pilot' }]);
-  assert.deepEqual([bad.name, bad.description, bad.prompt, bad.tags], ['', '', '', []]);
+  assert.deepEqual([bad.name, bad.description, bad.prompt, bad.tags], ['5', '', '', []]);
   assert.deepEqual(good, { id: 'b', name: 'Mara', prompt: 'A pilot' });
 });
 

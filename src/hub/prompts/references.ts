@@ -1,5 +1,5 @@
 import type { ReferenceItem } from '../../types';
-import { baseOutfitForMinor, isLikelyChildReference } from '../../utils/characterAge';
+import { baseOutfitForMinor, isKnownAdult, isLikelyChildReference } from '../../utils/characterAge';
 import { CHARACTER_BACKGROUND, CHARACTER_PERSPECTIVE_OPTIONS, ENVIRONMENT_TIME_OPTIONS, getOptionPrompt } from './presets.ts';
 
 export const normalizeAngle = (degrees: number) => {
@@ -66,8 +66,9 @@ export const OUTFIT_BASE_HINT_REGEX = /\b(creature|monster|beast|alien|dragon|ro
 
 export const resolveBaseReferenceMode = (reference: ReferenceItem): 'neutral' | 'outfit' => {
     // Before the user's own choice: the neutral base asks for underwear or swimwear.
-    if (isLikelyChildReference(reference)) return 'outfit';
+    if (!isKnownAdult(reference)) return 'outfit';
     if (reference.baseReferenceMode && reference.baseReferenceMode !== 'auto') return reference.baseReferenceMode;
+    if (reference.isCreature) return 'outfit';
     const text = [reference.name, reference.description, reference.prompt, ...(reference.tags || [])].filter(Boolean).join(' ');
     return OUTFIT_BASE_HINT_REGEX.test(text) ? 'outfit' : 'neutral';
 };
@@ -75,7 +76,7 @@ export const resolveBaseReferenceMode = (reference: ReferenceItem): 'neutral' | 
 export const composeCharacterBaseReferencePrompt = (reference: ReferenceItem, opts?: { includeCamera?: boolean }) => {
     const mode = resolveBaseReferenceMode(reference);
     const minor = isLikelyChildReference(reference);
-    const firstOutfit = minor ? baseOutfitForMinor(reference.outfits) : reference.outfits?.[0];
+    const firstOutfit = !isKnownAdult(reference) ? baseOutfitForMinor(reference.outfits) : reference.outfits?.[0];
     const outfitLine = firstOutfit
         ? `wearing their first outfit: ${[firstOutfit.name, firstOutfit.description || firstOutfit.prompt].filter(Boolean).join(' — ')}`
         : minor
@@ -92,7 +93,7 @@ export const composeCharacterBaseReferencePrompt = (reference: ReferenceItem, op
         basePrompt,
         'neutral studio setup, seamless plain white backdrop',
         mode === 'outfit'
-            ? outfitLine
+            ? [outfitLine, !isKnownAdult(reference) && 'fully dressed'].filter(Boolean).join(', ')
             : 'plain neutral form-fitting base layer (simple solid-color sports underwear or swimsuit), no outerwear, no shoes, no accessories',
         'clean studio reference look, full body visible',
         'straight standing full-body t-pose, arms extended horizontally, neutral expression'

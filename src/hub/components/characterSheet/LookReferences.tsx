@@ -1,22 +1,13 @@
-import React from 'react';
 import type { ReferenceItem } from '../../../types';
-import { CHARACTER_PERSPECTIVE_OPTIONS } from '../../prompts/presets.ts';
-import { composeCharacterBaseReferencePrompt } from '../../prompts/references.ts';
-import { getIsMultiAngleModel } from '../../referenceModels.ts';
-import { PromptField } from '../PromptField.tsx';
-import { fileToDataUrl } from './fileToDataUrl.ts';
+import { imageDataUrl } from '../../imageFiles.ts';
 import { DraftTextarea, DraftInput } from '../DraftField.tsx';
-import type { ReferenceChange } from '../../references.ts';
+import { patchReference, type ReferenceChange } from '../../references.ts';
+import { setFullResView } from '../../state.ts';
 import { observer } from '../../../state/observer.ts';
 
-/** How the character looks: turnaround, expressions, materials and palette. */
-export const CharacterLookTab = observer(function CharacterLookTab({ character, onUpdate, lockInput, setLockInput, onViewFull }: {
-    character: ReferenceItem;
-    onUpdate: (id: string, change: ReferenceChange) => void;
-    lockInput: string;
-    setLockInput: React.Dispatch<React.SetStateAction<string>>;
-    onViewFull: (url: string, title?: string) => void;
-}) {
+/** Pictures of how the character looks, brought by the user: folded, they are seldom used. */
+export const LookReferences = observer(function LookReferences({ character }: { character: ReferenceItem }) {
+    const onViewFull = (url: string, title?: string) => setFullResView({ url, title });
     const turnaroundUrls: Record<'front' | 'side' | 'back', string | undefined> = {
         front: character.turnaroundUrls?.front,
         side: character.turnaroundUrls?.side,
@@ -24,18 +15,12 @@ export const CharacterLookTab = observer(function CharacterLookTab({ character, 
     };
     const expressionSet = character.expressionSet || [];
     const materialSwatches = character.materialSwatches || [];
-    const update = (change: ReferenceChange) => onUpdate(character.id, change);
+    const update = (change: ReferenceChange) => patchReference(character.id, change);
     const buildSheetId = () => {
         if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) {
             return crypto.randomUUID();
         }
         return `sheet_${Date.now()}_${Math.random().toString(16).slice(2)}`;
-    };
-    const handleAddLock = () => {
-        const value = lockInput.trim();
-        if (!value) return;
-        update((now) => ({ consistencyLocks: Array.from(new Set([...(now.consistencyLocks || []), value])) }));
-        setLockInput('');
     };
     const updateTurnaround = (key: 'front' | 'side' | 'back', url?: string | null) => {
         update((now) => ({ turnaroundUrls: { ...now.turnaroundUrls, [key]: url || undefined } }));
@@ -46,82 +31,11 @@ export const CharacterLookTab = observer(function CharacterLookTab({ character, 
     const updateMaterialSwatches = (id: string, updates: Partial<{ label: string; url: string }>) => {
         update((now) => ({ materialSwatches: (now.materialSwatches || []).map((item) => (item.id === id ? { ...item, ...updates } : item)) }));
     };
+    const count = Object.values(turnaroundUrls).filter(Boolean).length + expressionSet.length + materialSwatches.length + (character.scaleReferenceUrl || character.scaleReferenceNote ? 1 : 0);
     return (
-        <div className="space-y-4">
-            <DraftTextarea
-                value={character.description}
-                onCommit={(text) => update({ description: text })}
-                placeholder="Physical description"
-                rows={3}
-                className="w-full bg-gray-900 text-white text-xs p-3 rounded border border-gray-700 focus:border-indigo-500"
-            />
-            <PromptField reference={character} compose={(item) => composeCharacterBaseReferencePrompt(item, { includeCamera: getIsMultiAngleModel() })} />
-            <DraftTextarea
-                value={character.designNotes}
-                onCommit={(text) => update({ designNotes: text })}
-                placeholder="Design notes (wardrobe, silhouette, materials)"
-                rows={3}
-                className="w-full bg-gray-900 text-white text-xs p-3 rounded border border-gray-700 focus:border-indigo-500"
-            />
-            <div className="grid grid-cols-2 gap-3">
-                <div>
-                    <label className="text-[10px] uppercase tracking-wide text-gray-500">Perspective</label>
-                    <select
-                        value={character.characterPerspective || 'auto'}
-                        onChange={(e) => update({ characterPerspective: e.target.value as any })}
-                        className="w-full bg-gray-900 text-white text-xs p-2 rounded border border-gray-600 focus:border-indigo-500"
-                    >
-                        {CHARACTER_PERSPECTIVE_OPTIONS.map(option => (
-                            <option key={option.value} value={option.value}>{option.label}</option>
-                        ))}
-                    </select>
-                </div>
-            </div>
-            <div className="space-y-2">
-                <label className="text-[10px] uppercase tracking-wide text-gray-500">Consistency Locks</label>
-                <div className="flex gap-2">
-                    <input
-                        value={lockInput}
-                        onChange={(e) => setLockInput(e.target.value)}
-                        onKeyDown={(e) => {
-                            if (e.key === 'Enter') {
-                                e.preventDefault();
-                                handleAddLock();
-                            }
-                        }}
-                        placeholder="e.g., face, hair, outfit"
-                        className="flex-1 bg-gray-900 text-white text-xs p-2 rounded border border-gray-700 focus:border-indigo-500"
-                    />
-                    <button
-                        type="button"
-                        onClick={handleAddLock}
-                        className="px-3 py-2 text-xs font-semibold bg-gray-700 text-white rounded hover:bg-gray-600"
-                    >
-                        Add
-                    </button>
-                </div>
-                {(character.consistencyLocks || []).length > 0 && (
-                    <div className="flex flex-wrap gap-2">
-                        {(character.consistencyLocks || []).map((lock) => (
-                            <button
-                                key={lock}
-                                type="button"
-                                onClick={() => update((now) => ({ consistencyLocks: (now.consistencyLocks || []).filter((item) => item !== lock) }))}
-                                className="px-2 py-1 text-[10px] rounded-full bg-indigo-600/20 text-indigo-200 border border-indigo-500/40"
-                            >
-                                {lock} ×
-                            </button>
-                        ))}
-                    </div>
-                )}
-                <DraftTextarea
-                    value={character.consistencyNotes}
-                    onCommit={(text) => update({ consistencyNotes: text })}
-                    placeholder="Notes that must stay consistent across versions"
-                    rows={2}
-                    className="w-full bg-gray-900 text-white text-xs p-3 rounded border border-gray-700 focus:border-indigo-500"
-                />
-            </div>
+        <details className="pk-details">
+            <summary>Additional look references{count > 0 && <small>{count}</small>}</summary>
+            <div className="pk-details__body space-y-4">
             <div className="space-y-3">
                 <div className="text-[10px] uppercase tracking-wide text-gray-500">Turnarounds</div>
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
@@ -157,8 +71,8 @@ export const CharacterLookTab = observer(function CharacterLookTab({ character, 
                                                 const inputEl = event.currentTarget;
                                                 const file = event.target.files?.[0];
                                                 if (!file) return;
-                                                const dataUrl = await fileToDataUrl(file);
-                                                updateTurnaround(key, dataUrl);
+                                                const dataUrl = await imageDataUrl(file);
+                                                if (dataUrl) updateTurnaround(key, dataUrl);
                                                 inputEl.value = '';
                                             }}
                                         />
@@ -234,8 +148,8 @@ export const CharacterLookTab = observer(function CharacterLookTab({ character, 
                                             const inputEl = event.currentTarget;
                                             const file = event.target.files?.[0];
                                             if (!file) return;
-                                            const dataUrl = await fileToDataUrl(file);
-                                            updateExpressionSet(item.id, { url: dataUrl });
+                                            const dataUrl = await imageDataUrl(file);
+                                            if (dataUrl) updateExpressionSet(item.id, { url: dataUrl });
                                             inputEl.value = '';
                                         }}
                                     />
@@ -308,8 +222,8 @@ export const CharacterLookTab = observer(function CharacterLookTab({ character, 
                                             const inputEl = event.currentTarget;
                                             const file = event.target.files?.[0];
                                             if (!file) return;
-                                            const dataUrl = await fileToDataUrl(file);
-                                            updateMaterialSwatches(item.id, { url: dataUrl });
+                                            const dataUrl = await imageDataUrl(file);
+                                            if (dataUrl) updateMaterialSwatches(item.id, { url: dataUrl });
                                             inputEl.value = '';
                                         }}
                                     />
@@ -362,8 +276,8 @@ export const CharacterLookTab = observer(function CharacterLookTab({ character, 
                                         const inputEl = event.currentTarget;
                                         const file = event.target.files?.[0];
                                         if (!file) return;
-                                        const dataUrl = await fileToDataUrl(file);
-                                        update({ scaleReferenceUrl: dataUrl });
+                                        const dataUrl = await imageDataUrl(file);
+                                        if (dataUrl) update({ scaleReferenceUrl: dataUrl });
                                         inputEl.value = '';
                                     }}
                                 />
@@ -388,6 +302,7 @@ export const CharacterLookTab = observer(function CharacterLookTab({ character, 
                     </div>
                 </div>
             </div>
-        </div>
+            </div>
+        </details>
     );
 });

@@ -5,6 +5,8 @@ import type { GeminiOmniAspect, GeminiOmniResolution } from '../services/geminiO
 import type { OpenReview } from './reviewGate.ts';
 import type { ScriptLineSpeakRequest } from '../components/filming/ScriptLineSpeakDialog';
 import type {
+    CharacterSheetTab,
+    ProfileWriting,
     PromptWriting,
     AspectRatioOption,
     ConceptBrandingSubtab,
@@ -63,6 +65,7 @@ export const hub = createStore({
     conceptBrandingSubtab: 'base_ref' as ConceptBrandingSubtab,
     isLoading: false as string | boolean,
     promptWriting: {} as Record<string, PromptWriting>,
+    profileWriting: {} as Record<string, ProfileWriting>,
     /** "Write missing prompts" is at this one. */
     promptBatch: null as { id: string; index: number; total: number; name: string } | null,
     error: null as string | null,
@@ -171,6 +174,8 @@ export const hub = createStore({
     /** Voice window target: a character id, or 'project' for the project default voice. */
     voicePickerTarget: null as string | null,
     activeCharacterSheetId: null as string | null,
+    characterSheetTab: 'portrait' as CharacterSheetTab,
+    newCharacterOpen: false,
     /** Old shots whose scene looks wrong (#44): proposed, and applied only when the user accepts. */
     sceneRepairOpen: false,
     /** Shots made before shots had script lines: proposed from their words, linked only when accepted. */
@@ -266,6 +271,7 @@ export const setConceptPropSubtab = hub.setter('conceptPropSubtab');
 export const setConceptBrandingSubtab = hub.setter('conceptBrandingSubtab');
 export const setIsLoading = hub.setter('isLoading');
 export const setPromptWriting = hub.setter('promptWriting');
+export const setProfileWriting = hub.setter('profileWriting');
 export const setPromptBatch = hub.setter('promptBatch');
 export const setErrorState = hub.setter('error');
 export const setNotice = hub.setter('notice');
@@ -361,6 +367,10 @@ export const setActiveHistoryId = hub.setter('activeHistoryId');
 export const setCompareState = hub.setter('compareState');
 export const setVoicePickerTarget = hub.setter('voicePickerTarget');
 export const setActiveCharacterSheetId = hub.setter('activeCharacterSheetId');
+export const setCharacterSheetTab = hub.setter('characterSheetTab');
+/** The sheet of a character, at one of its tabs. */
+export const openCharacterSheet = (id: string, tab: CharacterSheetTab = 'portrait') => hub.patch({ activeCharacterSheetId: id, characterSheetTab: tab });
+export const setNewCharacterOpen = hub.setter('newCharacterOpen');
 export const setSceneRepairOpen = hub.setter('sceneRepairOpen');
 export const setScriptLinkOpen = hub.setter('scriptLinkOpen');
 export const setScriptLinkLater = hub.setter('scriptLinkLater');

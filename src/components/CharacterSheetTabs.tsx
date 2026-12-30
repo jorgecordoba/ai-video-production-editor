@@ -3,7 +3,7 @@ import { HostGroupedSelect } from './HostGroupedSelect';
 import { groupImageModelsByHost } from '../utils/imageModelHosts';
 import { liveImageModelEnv } from '../services/modelAvailability';
 import type { CreatureMaterial, CreatureWorkshop, ReferenceItem } from '../types';
-import { fileToBase64 } from '../utils/helpers';
+import { imageDataUrl } from '../hub/imageFiles.ts';
 import { buildCreatureLocationNote } from '../utils/characterSheet';
 
 /** Sheet and clay model selects: grouped by the provider that runs each model, providers without a key hidden. */
@@ -20,11 +20,6 @@ const primary = 'px-3 py-1.5 rounded text-xs font-semibold bg-indigo-600/80 text
 const secondary = 'px-3 py-1.5 rounded text-xs font-semibold bg-gray-800 text-gray-200 hover:bg-gray-700 disabled:opacity-40';
 
 const newId = () => `mat-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
-
-const readImageFile = async (file: File) => {
-  const base64 = await fileToBase64(file);
-  return base64.startsWith('data:') ? base64 : `data:${file.type || 'image/png'};base64,${base64}`;
-};
 
 const Thumb: React.FC<{ url?: string; alt: string; aspect: string; onView: (url: string, title?: string) => void; empty: string }> = ({ url, alt, aspect, onView, empty }) => (
   <div className={`${aspect} bg-gray-950 rounded-lg border border-gray-800 overflow-hidden`}>
@@ -48,7 +43,8 @@ const UploadButton: React.FC<{ onImage: (dataUrl: string) => void; title?: strin
       onChange={async (event) => {
         const file = event.target.files?.[0];
         event.target.value = '';
-        if (file) onImage(await readImageFile(file));
+        const url = file && await imageDataUrl(file);
+        if (url) onImage(url);
       }}
     />
   </label>
@@ -70,9 +66,9 @@ export const ReferenceSheetTab: React.FC<{
     <div className="space-y-4">
       <div className={card}>
         <div className="text-xs text-gray-300 leading-relaxed">
-          One 16:9 sheet on grey: <strong>full-body front</strong> with the face hidden, <strong>full-body back</strong>, and a <strong>front close-up</strong>.
+          One 16:9 picture on white: <strong>full-body front</strong> with the face hidden, <strong>full-body back</strong>, and a <strong>front close-up</strong>.
           The face appears only once, large and sharp, so storyboard and video models copy it instead of a small one; the full-body views carry outfit and proportions.
-          When a sheet exists, storyboard frames use it as this character&apos;s reference.
+          When there is one, storyboard frames use it as this character&apos;s reference.
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <HostGroupedSelect
@@ -84,22 +80,22 @@ export const ReferenceSheetTab: React.FC<{
             className="bg-gray-950 border border-gray-800 rounded px-2 py-1.5 text-xs text-gray-200"
           />
           <button type="button" className={primary} disabled={character.isGeneratingSheet} onClick={onGenerate}>
-            {character.isGeneratingSheet ? 'Generating sheet…' : character.characterSheetUrl ? 'Regenerate sheet' : 'Generate sheet'}
+            {character.isGeneratingSheet ? 'Generating…' : character.characterSheetUrl ? 'Generate again' : 'Generate'}
           </button>
-          <UploadButton title="Upload sheet" onImage={(url) => onUpdate({ characterSheetUrl: url, characterSheetVersions: [...versions, url] })} />
+          <UploadButton title="Upload" onImage={(url) => onUpdate({ characterSheetUrl: url, characterSheetVersions: [...versions, url] })} />
           {character.characterSheetUrl && (
-            <button type="button" className={secondary} onClick={() => onUpdate({ characterSheetUrl: undefined })}>Don&apos;t use a sheet</button>
+            <button type="button" className={secondary} onClick={() => onUpdate({ characterSheetUrl: undefined })}>Don&apos;t use it</button>
           )}
         </div>
         {!character.imageUrl && (
-          <div className="text-[10px] text-amber-300/80">No base image yet: the sheet is generated from the description. With a base image it keeps that exact person.</div>
+          <div className="text-[10px] text-amber-300/80">No main image yet: it is made from the description. With a main image it keeps that exact person.</div>
         )}
       </div>
-      <Thumb url={character.characterSheetUrl} alt={`${character.name} sheet`} aspect="aspect-video" onView={onViewFull} empty="No sheet yet" />
+      <Thumb url={character.characterSheetUrl} alt={`${character.name} sheet`} aspect="aspect-video" onView={onViewFull} empty="No 3-View Sheet yet" />
       {versions.length > 1 && (
-        <div className="space-y-2">
-          <div className={label}>Versions</div>
-          <div className="grid grid-cols-3 gap-2">
+        <details className="pk-details">
+          <summary>Earlier ones<small>{versions.length}</small></summary>
+          <div className="pk-details__body grid grid-cols-3 gap-2">
             {versions.map((url, index) => (
               <button
                 key={`${url}-${index}`}
@@ -112,7 +108,7 @@ export const ReferenceSheetTab: React.FC<{
               </button>
             ))}
           </div>
-        </div>
+        </details>
       )}
     </div>
   );

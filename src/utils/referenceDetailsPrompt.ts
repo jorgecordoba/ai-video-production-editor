@@ -14,10 +14,10 @@ const SUBJECT_RULES: Record<ReferenceDetailsType, string> = {
 };
 
 /** Tags that frame the user's text as data; the same tags inside it are removed. */
-const asData = (tag: string, text: string | undefined) => {
-  let [data, before] = [String(text || ''), ''];
+export const asData = (tag: string, text: string | undefined) => {
+  let [data, before] = [String(text || '').slice(0, 20_000), '']; // longer ones made this loop slow
   // Again until there is none: taking one out can put another together.
-  while (data !== before) [data, before] = [data.replace(/<\/?(base_description|visual_style|script_context|reference_name)>/gi, ' '), data];
+  while (data !== before) [data, before] = [data.replace(/<\/?\s*(base_description|visual_style|script_context|reference_name)\b[^<>]*>/gi, ' '), data];
   return `<${tag}>\n${data}\n</${tag}>`;
 };
 

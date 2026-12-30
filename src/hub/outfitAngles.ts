@@ -2,6 +2,7 @@ import type { CharacterOutfit, ReferenceItem } from '../types';
 import { getBase64FromUrl } from '../utils/helpers';
 import { cleanReviewText } from '../utils/directImageReview';
 import { redactSecrets } from '../utils/rejectionBar';
+import { swimwearProblem } from '../utils/characterAge';
 import { rememberStart } from '../state/store.ts';
 import { runPaidImages } from './paidImages.ts';
 import { pushUiStatus, setError } from './status.ts';
@@ -38,8 +39,10 @@ export const handleGenerateOutfitAngles = async (characterId: string, outfitId: 
                 name: `${character.name} · ${outfit.name}`,
                 baseUrl: outfit.imageUrl,
                 jobs: [{ label: 'Turntable view', prompt: buildOutfitAnglePrompt(character, outfit) }],
-            }]));
+            }], (text) => swimwearProblem(character, text)));
             if (!approved) { asStarted(() => updateCharacterOutfit(characterId, outfitId, { isGeneratingAngles: false })); return; }
+            const refused = swimwearProblem(character, approved[0].jobs[0].prompt);
+            if (refused) throw new Error(refused);
             const baseImage = await getBase64FromUrl(outfit.imageUrl);
             const images = await asStarted(() => editAngleImages(approved[0].jobs[0].prompt, baseImage, { numOutputs: 1 }));
             const cropped = await applyCinemascopeCropToImages(images, referenceAspectRatio);

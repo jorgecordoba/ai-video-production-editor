@@ -1,11 +1,11 @@
 import { OutfitCard } from './OutfitCard.tsx';
-import { isLikelyChildReference, MINOR_BODY_BASE_NOTE } from '../../../utils/characterAge';
+import { bodyBaseProblem } from '../../../utils/characterAge';
 import { hub, setFullResView } from '../../state.ts';
 import { updateCharacterReference } from '../../references.ts';
-import { fileToDataUrl, handleGenerateCharacterOutfits, handleGenerateCharacterSwimsuitBase, setOutfitImageModel } from '../../outfits.ts';
+import { imageDataUrl } from '../../imageFiles.ts';
+import { handleGenerateCharacterOutfits, handleGenerateCharacterSwimsuitBase, setOutfitImageModel } from '../../outfits.ts';
 import { OutfitModelSelect } from '../../components/ModelSelects.tsx';
 import { projectStore } from '../../../project/session.ts';
-import { getSessionWriters } from '../../../project/lifecycle/sessionWriters.ts';
 import { getSameAsImageModelLabel } from '../../editModels.ts';
 import { observer } from '../../../state/observer.ts';
 
@@ -13,7 +13,6 @@ import { observer } from '../../../state/observer.ts';
 export const CharacterOutfits = observer(function CharacterOutfits() {
     const { conceptCharacterSubtab, outfitImageModel } = hub.get();
     const { references } = projectStore.get();
-    const setReferences = getSessionWriters().setReferences;
     const sameAsImageModelLabel = getSameAsImageModelLabel();
     return (
         conceptCharacterSubtab === 'outfits' && (
@@ -70,8 +69,8 @@ export const CharacterOutfits = observer(function CharacterOutfits() {
                                                 const inputEl = event.currentTarget;
                                                 const file = event.target.files?.[0];
                                                 if (!file) return;
-                                                const dataUrl = await fileToDataUrl(file);
-                                                updateCharacterReference(ref.id, { swimsuitBaseUrl: dataUrl });
+                                                const dataUrl = await imageDataUrl(file);
+                                                if (dataUrl) updateCharacterReference(ref.id, { swimsuitBaseUrl: dataUrl });
                                                 inputEl.value = '';
                                             }}
                                         />
@@ -85,7 +84,7 @@ export const CharacterOutfits = observer(function CharacterOutfits() {
                                             Use Character Ref
                                         </button>
                                     )}
-                                    {ref.imageUrl && !isLikelyChildReference(ref) && (
+                                    {ref.imageUrl && !bodyBaseProblem(ref) && (
                                         <button
                                             type="button"
                                             onClick={() => handleGenerateCharacterSwimsuitBase(ref.id)}
@@ -115,13 +114,13 @@ export const CharacterOutfits = observer(function CharacterOutfits() {
                                     </button>
                                 )}
                                 <div className="text-[10px] text-gray-500">
-                                    {isLikelyChildReference(ref) ? MINOR_BODY_BASE_NOTE : 'The AI base is made with Nano Banana 2.'}
+                                    {bodyBaseProblem(ref) || 'The AI base is made with Nano Banana 2.'}
                                 </div>
                             </div>
                             <div className="space-y-3">
                                 {(ref.outfits || []).length === 0 ? (
                                     <div className="text-xs text-gray-500 bg-gray-900/40 border border-gray-800 rounded-lg p-3">
-                                        No outfits yet. Click <span className="text-gray-300 font-semibold">Generate Outfits</span> or add prompts in Character Sheet.
+                                        No outfits yet. Click <span className="text-gray-300 font-semibold">Generate Outfits</span> to begin.
                                     </div>
                                 ) : (
                                     (ref.outfits || []).map(outfit => {
@@ -134,12 +133,6 @@ export const CharacterOutfits = observer(function CharacterOutfits() {
                         </div>
                     </div>
                 ))}
-                <button
-                    onClick={() => setReferences(prev => [...prev, { id: `char-${Date.now()}`, type: 'character', name: 'New Character', description: '', prompt: '', imageUrl: null, isGenerating: false, tags: [], characterPerspective: 'full_body' }])}
-                    className="w-full rounded-xl border-2 border-dashed border-gray-700 flex items-center justify-center text-gray-500 hover:border-indigo-500 hover:text-indigo-400 transition-all group bg-gray-900/30 py-6"
-                >
-                    <span className="text-sm font-medium">Add Character</span>
-                </button>
             </div>
         )
     );

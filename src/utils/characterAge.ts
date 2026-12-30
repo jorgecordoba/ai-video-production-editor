@@ -1,4 +1,4 @@
-import type { ReferenceItem } from '../types';
+import type { CharacterOutfit, ReferenceItem } from '../types';
 
 /**
  * Whether a character is under 18, from the project's texts (English, German, Spanish). A doubt
@@ -58,14 +58,38 @@ const backstorySaysMinor = (text: string): boolean => agesIn(text).every((age) =
 
 export const isLikelyChildReference = (reference: ReferenceItem): boolean => {
     if (typeof reference.baseAge === 'number' && reference.baseAge > 0) return reference.baseAge < 18;
-    return saysMinor(plain([reference.name, reference.description, reference.prompt, reference.designNotes, reference.consistencyNotes, ...(reference.tags || [])]))
+    // AI may have written these: they can say a character is under 18, never that it is not.
+    if (saysMinor(plain([reference.designNotes]))) return true;
+    return saysMinor(plain([reference.name, reference.description, reference.prompt, reference.consistencyNotes, ...(reference.tags || [])]))
         ?? backstorySaysMinor(plain([reference.backstory, reference.personalityNotes]));
 };
 
-/** No body base is made for them: it shows the character in swimwear. */
-export const MINOR_BODY_BASE_NOTE = 'No AI body base: this character reads as under 18. Outfits use the character image. An adult? Set Base age in Ages.';
+/**
+ * Only Base age says it, never the texts: AI writes some, and "son of the 40-year-old captain" is not 40.
+ * Without it no image shows the character in underwear or swimwear.
+ */
+export const isKnownAdult = (reference: ReferenceItem): boolean => typeof reference.baseAge === 'number' && reference.baseAge >= 18;
 
-const UNDRESS_REGEX = /\b(swim\w*|bikini|bathing suit|bathers|beachwear|trunks|underwear|undergarments?|lingerie|bra|panties|briefs|boxers|base[- ]layer|leotard|nude|naked|topless|shirtless|badeanzug|badehose|unterwäsche|bañador|traje de baño|ropa interior)\b/i;
-/** The first outfit a character under 18 may wear on the studio base: never swimwear or underwear. */
+/** Why no body base is made (it shows the character in swimwear), or ''. */
+export const bodyBaseProblem = (reference: ReferenceItem) => (isLikelyChildReference(reference) ? MINOR_BODY_BASE_NOTE : isKnownAdult(reference) ? '' : 'No AI body base without an age: set Base age in Ages, 18 or more. Until then outfits use the character image.');
+const MINOR_BODY_BASE_NOTE = 'No AI body base: this character reads as under 18. Outfits use the character image. An adult? Set Base age in Ages.';
+
+const UNDRESS_REGEX = /(?<!\p{L})(swim(?:suits?|wear)|swim(?:ming)?[- ]?(?:suits?|costumes?|trunks|shorts|briefs)|(?:mono|tan)?[- ]?kinis?|bikinis?|bath(?:ing)?[- ](?:suits?|costumes?|trunks)|bathers|beachwear|(?<=(?<!\p{L})(?:in|wears|wearing)(?: \p{L}+){0,2} )(?<!(?:tree|elephant|pine|palm|oak|steamer|car|travel) )(?:trunks|boxers)|board[- ]?shorts|underwear|underpants|undergarments?|undies|lingerie|bras?|brassieres?|panty|panties|(?<!(?:legal|mission|case|news|policy|press|design|creative|carrying|reading) )briefs(?! (?:the|him|her|them|his|on|about)(?!\p{L}))|boxer[- ](?:shorts|briefs)|(?<!leather )thongs?(?! of)|g-strings?|jockstraps?|speedos?|(?<!thermal )base[- ]layers?|leotards?|nude(?![- ](?:lip|heel|shoe|pump|make-?up|nail|polish|tone|colou?r|shade))|nudity|naked(?! (?:eye|blade|sword|steel|flame|light|bulb|truth|branch))|undressed|unclothed|topless|shirtless|bare[- ]?chest(?:ed)?|badeanz(?:ug|üge)|badehosen?|bademode|unterwäsche|unterhosen?|nackte?[nrs]?|oberkörperfrei|bañador(?:es)?|trajes? de baño|ropa interior|calzoncillos|bragas|sujetador(?:es)?|desnud[oa]s?|sin camiseta)(?!\p{L})/iu;
+/** The same words however they are written: hyphens, invisible characters, spaces. */
+const showsSwimwear = (words: Array<string | undefined>): boolean => UNDRESS_REGEX.test(words.filter(Boolean).join(' . ').normalize('NFC')
+    .replace(/[\u2010-\u2015\u2212]/g, '-').replace(/[\u00AD\u200B-\u200D\u2060\uFEFF]/g, '').replace(/\s+/g, ' '));
+
+/** The first outfit a character not known to be an adult may wear on the studio base: never swimwear or underwear. */
 export const baseOutfitForMinor = (outfits: ReferenceItem['outfits']) =>
-    (outfits || []).find((outfit) => !UNDRESS_REGEX.test([outfit.name, outfit.description, outfit.prompt].filter(Boolean).join(' ')));
+    (outfits || []).find((outfit) => !showsSwimwear([outfit.name, outfit.description, outfit.prompt]));
+
+/** Why a text that shows swimwear or underwear is not sent for this character, or ''. `isMinor`: the image shows them under 18, whatever their own age. */
+export const swimwearProblem = (character: ReferenceItem, text: string, isMinor = false): string => (character.type === 'character' && (isMinor || !isKnownAdult(character)) && showsSwimwear([text])
+    ? `The image of ${character.name || 'this character'} was not made: its text mentions swimwear or underwear, ${isMinor ? 'and it shows them under 18. Take it out of the prompt' : 'which needs a Base age of 18 or more (Ages). Set it, or take it out of the prompt'}.`
+    : '');
+
+/** Why this outfit is not made for the character, or ''. `text` is what would be sent. */
+export const outfitProblem = (character: ReferenceItem, outfit: CharacterOutfit, text = ''): string => (!isKnownAdult(character)
+    && showsSwimwear([outfit.name, outfit.description, outfit.prompt, ...(outfit.garmentPieces || []).flatMap((piece) => [piece?.name, piece?.prompt]), text])
+    ? `"${outfit.name}" was not made: it mentions swimwear or underwear, which needs a Base age of 18 or more (Ages).`
+    : '');

@@ -6,6 +6,7 @@ import { isGeminiImageOutcomeError } from '../utils/geminiImageResponse';
 import { hub, setActivePhase, setIsLoading, setVisualStyle } from './state.ts';
 import { updateBible } from './storyBible.ts';
 import { rememberStart } from '../state/store.ts';
+import { swimwearProblem } from '../utils/characterAge';
 import { conceptBusyIds, conceptSessionGuard, composeReferenceImagePrompt, finalizeReferenceImage, generateReferenceImageWithAngles } from './referenceRender.ts';
 import {
     getAgentConceptFallbackModel,
@@ -130,6 +131,8 @@ const generateConceptBatch = async (sourceReferences?: ReferenceItem[], options?
             const imagePrompt = currentRef.type === 'character'
                 ? composeCharacterBaseReferencePrompt(currentRef, { includeCamera: useCameraPrompt })
                 : composeReferenceImagePrompt(currentRef, { includeCamera: useCameraPrompt });
+            const refused = swimwearProblem(currentRef, imagePrompt);
+            if (refused) { setError(refused); throw new Error(refused); }
             const { image, angleUrls } = await asStarted(() => generateReferenceImageWithAngles(
                 currentRef,
                 imagePrompt,

@@ -35,6 +35,7 @@ import { isWritingPrompt, writeReferencePromptWithAi } from './promptWriting.ts'
 import { reviewGate } from './reviewGate.ts';
 import { applyReferenceVersion } from './versions.ts';
 import { composeReferencePrompt } from './prompts/references.ts';
+import { swimwearProblem } from '../utils/characterAge';
 
 export const generateReferenceImage = async (
     prompt: string,
@@ -157,8 +158,11 @@ export const planReferenceRender = (input: {
     base?: { url: string; label: string; purpose: string; /** Always sent: the image is made from it. */ fixed?: boolean };
     ownText: string;
     lockedText?: string;
+    /** Why a text is not sent, or ''. Also asked for the text edited in the review. */
+    refuse?: (text: string) => string;
 }) => {
     const { referenceImageModel, imageSize } = hub.get();
+    const check = (text: string) => { const refused = input.refuse?.(text); if (refused) throw new Error(refused); };
     const moodboardItems = getMoodboardItems();
     const asStarted = rememberStart();
     const requested = input.model || referenceImageModel;
@@ -190,7 +194,7 @@ export const planReferenceRender = (input: {
         sentFor,
         textFor: (excluded) => adaptPromptForModel(model, input.prompt(sentFor(excluded)), { kind: 'image', aspectRatio: input.aspectRatio, hasReferences: Boolean(baseFor(excluded)) }),
         priceFor: (sentCount) => asStarted(() => projectImagePrice(model, input.aspectRatio, sentCount)),
-        problemFor: (excluded, text) => conceptInputProblem(model, sentFor(excluded)) || (isRunwayImageModel(model)
+        problemFor: (excluded, text) => input.refuse?.(text) || conceptInputProblem(model, sentFor(excluded)) || (isRunwayImageModel(model)
             ? runwayImageRequestProblem({ model: model as RunwayImageModelId, prompt: text, referenceCount: sentFor(excluded).length })
             : null),
         notes: [
@@ -199,13 +203,17 @@ export const planReferenceRender = (input: {
         ownText: input.ownText,
         lockedText: input.lockedText,
     });
+    check(request.prompt);
     return {
         request,
-        render: (approved: { text: string; excluded: string[] }) => asStarted(() => generateReferenceImage(approved.text, input.aspectRatio, baseFor(approved.excluded), model, {
-            keepBaseAsIdentity: true,
-            moodboardUrls: moodFor(approved.excluded),
-            exactPrompt: true,
-        })),
+        render: async (approved: { text: string; excluded: string[] }) => {
+            check(approved.text);
+            return asStarted(() => generateReferenceImage(approved.text, input.aspectRatio, baseFor(approved.excluded), model, {
+                keepBaseAsIdentity: true,
+                moodboardUrls: moodFor(approved.excluded),
+                exactPrompt: true,
+            }));
+        },
     };
 };
 
@@ -221,7 +229,11 @@ export const editImageReview = (input: {
     lockedText?: string;
     warning?: string;
     focusCancel?: boolean;
+    /** Why a text is not sent, or ''. */
+    refuse?: (text: string) => string;
 }) => {
+    const refused = input.refuse?.(input.prompt([]));
+    if (refused) throw new Error(refused);
     const { referenceAspectRatio, imageSize } = hub.get();
     const asStarted = rememberStart();
     const aspectRatio = input.aspectRatio || referenceAspectRatio;
@@ -238,7 +250,7 @@ export const editImageReview = (input: {
         sentFor,
         textFor: input.prompt,
         priceFor: (sentCount) => asStarted(() => projectImagePrice(input.model, aspectRatio, sentCount)),
-        problemFor: (excluded) => (sentFor(excluded).length === 0 ? 'This model edits images: tick at least one.' : conceptInputProblem(input.model, sentFor(excluded))),
+        problemFor: (excluded, text) => input.refuse?.(text) || (sentFor(excluded).length === 0 ? 'This model edits images: tick at least one.' : conceptInputProblem(input.model, sentFor(excluded))),
         ownText: input.ownText,
         lockedText: input.lockedText,
         warning: input.warning,
@@ -357,7 +369,9 @@ export const generateConceptReferenceImage = async (
         let excluded: string[] = initiallyExcluded;
         let finalText = textFor(excluded);
         let edited = false;
-        const inputProblem = (list: readonly string[]) => conceptInputProblem(model, sentFor(list));
+        const inputProblem = (list: readonly string[], typed: string) => swimwearProblem(reference, typed) || conceptInputProblem(model, sentFor(list));
+        const refused = swimwearProblem(reference, finalText);
+        if (refused) throw new Error(refused);
         if (options?.review !== false && !skipImageReview) {
             const images: FilmingReviewImage[] = [
                 ...(previous ? [{
@@ -392,7 +406,7 @@ export const generateConceptReferenceImage = async (
                 costPerTake: priceFor(excluded)?.label ?? null,
                 costFor: (list) => priceFor(list)?.label ?? null,
                 costTitle: imagePriceTitle(priceFor(excluded)),
-                problemFor: (list, typed) => inputProblem(list) || (isRunwayImageModel(model)
+                problemFor: (list, typed) => inputProblem(list, typed) || (isRunwayImageModel(model)
                     ? runwayImageRequestProblem({ model: model as RunwayImageModelId, prompt: typed, referenceCount: sentFor(list).length })
                     : null),
                 editNote: 'Edit it to send your text for this image. The reference\'s own prompt is not changed.',
@@ -406,8 +420,10 @@ export const generateConceptReferenceImage = async (
             excluded = approval.excluded;
             edited = approval.editedText !== null;
             finalText = approval.editedText ?? textFor(excluded);
+            const changed = swimwearProblem(reference, finalText);
+            if (changed) throw new Error(changed);
         } else {
-            const problem = inputProblem(excluded);
+            const problem = inputProblem(excluded, finalText);
             if (problem) throw new Error(problem);
         }
         const base = baseFor(excluded);

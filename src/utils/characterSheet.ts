@@ -1,7 +1,7 @@
 /**
  * Prompts for cast reference sheets and the creature workshop.
  *
- * Human sheet: one 16:9 image, three views on seamless grey — full-body front with
+ * Human sheet: one 16:9 image, three views on seamless white — full-body front with
  * the face hidden, full-body back, and a front close-up. Hiding the face in the
  * full-body view is deliberate: image models copy the one large, sharp face from the
  * close-up instead of averaging it with a tiny one, so identity holds across shots,
@@ -30,8 +30,9 @@ const sentence = (value?: string | null) => {
 
 const CREATURE_HINT = /\b(creature|monster|beast|dragon|troll|ogre|goblin|orc|demon|alien|mutant|werewolf|kaiju|chimera|hybrid|half[- ](?:man|woman|human|animal|bear|wolf|fish|insect)|insectoid|reptilian|tentacle|cyborg|golem|mantis|fairy|faun|centaur|mermaid|merman|harpy|gargoyle|minotaur|yeti|kreatur|bestie|dämon|außerirdisch)\b/i;
 
-/** True when a cast entry reads as a non-human creature (tags or wording). */
-export const isCreatureReference = (ref: { tags?: string[]; description?: string; prompt?: string; name?: string }) => {
+/** True for a creature: what the user said, or else how it reads (tags or wording). */
+export const isCreatureReference = (ref: { isCreature?: boolean; tags?: string[]; description?: string; prompt?: string; name?: string }) => {
+  if (typeof ref.isCreature === 'boolean') return ref.isCreature;
   if ((ref.tags || []).some((tag) => /creature|monster|kreatur|alien|beast/i.test(tag))) return true;
   return CREATURE_HINT.test([ref.name, ref.description, ref.prompt].filter(Boolean).join(' '));
 };

@@ -1,3 +1,4 @@
+import { swimwearProblem } from '../utils/characterAge';
 import type { CharacterAgeVariant, ReferenceItem } from '../types';
 import { directImageBatchSummary } from '../utils/directImageReview';
 import { getSessionWriters } from '../project/lifecycle/sessionWriters.ts';
@@ -41,7 +42,7 @@ export const planAgeVariant = (reference: ReferenceItem, variant: CharacterAgeVa
     const { referenceAspectRatio } = hub.get();
     const stylePrompt = getStylePrompt();
     const baseAge = reference.baseAge ? ` (the reference shows them at about ${reference.baseAge})` : '';
-    const minor = variant.age < 18;
+    const minor = !(variant.age >= 18); // also an age that is none
     const wardrobe = minor
         ? 'fully dressed in simple age-appropriate everyday clothing'
         : resolveBaseReferenceMode(reference) === 'outfit' ? 'wearing the same outfit as the reference, adjusted to fit' : 'wearing the same plain neutral base layer as the reference';
@@ -59,7 +60,9 @@ export const planAgeVariant = (reference: ReferenceItem, variant: CharacterAgeVa
         aspectRatio: referenceAspectRatio,
         base: { url: reference.imageUrl!, label: 'Base reference', purpose: 'The person', fixed: true },
         ownText: 'The character\'s own prompt',
-        lockedText: variant.age < 18 ? 'This text cannot be edited: for a minor, the line about being fully dressed always goes.' : undefined,
+        // Its own words may dress the adult; at this age they are another matter.
+        refuse: (text) => (minor ? swimwearProblem(reference, text, true) : swimwearProblem(reference, text)),
+        lockedText: minor ? 'This text cannot be edited: for a minor, the line about being fully dressed always goes.' : undefined,
     });
 };
 

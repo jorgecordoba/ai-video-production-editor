@@ -8,7 +8,7 @@ const app = await startHeadlessApp({
   projects: 'services/projectService.ts', session: 'project/session.ts', state: 'app/appState.ts', tools: 'app/agentTools.ts', open: 'project/lifecycle/open.ts', save: 'project/lifecycle/save.ts', film: 'hub/filmShot.ts',
   cloud: 'project/lifecycle/cloud.ts', usage: 'app/usage.ts', rates: 'app/costRates.ts', effective: 'app/effectiveCostRates.ts', hub: 'hub/state.ts', reviewGate: 'hub/reviewGate.ts', director: 'hub/director.ts', writers: 'project/lifecycle/sessionWriters.ts',
   store: 'state/store.ts', references: 'hub/references.ts', tracker: 'utils/usageTracker.ts', agentState: 'app/studioAgent.ts', sync: 'hub/scriptSync.ts', automation: 'hub/automation.ts', status: 'hub/status.ts', access: 'app/access.ts', offered: 'config/offered.ts', paid: 'services/paidMedia.ts', journal: 'utils/runwayTaskJournal.ts', pending: 'utils/runwayPendingTasks.ts', jobs: 'services/providerTasks.ts', consent: 'services/paidConsent.ts', payments: 'app/agentPayments.ts', assistant: 'app/assistantTools.ts', library: 'app/library.ts', script: 'hub/script.ts', filming: 'hub/filmingSettings.ts', batch: 'hub/filmBatch.ts', guard: 'mcp/paidGuard.ts', progress: 'hub/progress.ts', phase: 'hub/phase.ts', personas: 'hub/personas.ts', memory: 'services/geminiEmbeddingService.ts',
-  prompts: 'hub/promptWriting.ts', render: 'hub/referenceRender.ts', compose: 'hub/prompts/references.ts', versions: 'hub/versions.ts', concepts: 'hub/concepts.ts',
+  prompts: 'hub/promptWriting.ts', profile: 'hub/profileWriting.ts', cast: 'hub/newCharacter.ts', render: 'hub/referenceRender.ts', compose: 'hub/prompts/references.ts', versions: 'hub/versions.ts', concepts: 'hub/concepts.ts',
 });
 const { projectAgentExecutor: agent } = app.tools;
 const { projectStore } = app.session;
@@ -1112,6 +1112,62 @@ test('an answer without a prompt is an error that is said, not the description p
   assert.deepEqual([mara().prompt, writing().message], ['', 'The prompt was not written. The reply had no prompt.']);
 }));
 
+test('AI fills only what is empty in a profile, also when it is typed meanwhile, and blocks nothing (#234)', () => withPrompts(async ({ mara, set }) => {
+  const writing = () => app.hub.hub.now().profileWriting.mara;
+  const profile = (texts: object) => ({ candidates: [{ content: { role: 'model', parts: [{ text: JSON.stringify(texts) }] }, finishReason: 'STOP' }] });
+  let answer = (_: object) => {};
+  let asked = 0;
+  app.answers.fetch = () => new Promise((resolve) => { asked += 1; answer = (texts) => resolve(profile(texts)); });
+  set((all: any[]) => all.map((item) => ({ ...item, backstory: 'Mine' })));
+  const work = app.profile.fillProfileWithAi('mara');
+  await until(() => asked, 'nothing was asked');
+  assert.deepEqual([writing().state, app.hub.hub.now().isLoading], ['writing', false]);
+  await app.profile.fillProfileWithAi('mara');
+  assert.equal(asked, 1, 'asked twice');
+  set((all: any[]) => all.map((item) => ({ ...item, characterGoals: 'Typed' })));
+  answer({ backstory: 'AI', characterGoals: 'AI', personalityNotes: ' Calm ', gestureNotes: { not: 'a text' }, imageUrl: 'https://example.com/x.png' });
+  await work;
+  assert.deepEqual([mara().backstory, mara().characterGoals, mara().personalityNotes, mara().gestureNotes, mara().imageUrl], ['Mine', 'Typed', 'Calm', undefined, null]);
+  assert.deepEqual(writing(), { state: 'written', count: 1, texts: { personalityNotes: 'Calm' } });
+  app.profile.undoProfileWriting('mara');
+  assert.deepEqual([mara().personalityNotes, mara().backstory, writing()], ['', 'Mine', undefined]);
+
+  const cancelled = app.profile.fillProfileWithAi('mara');
+  await until(() => asked === 2, 'nothing was asked');
+  app.profile.cancelProfileWriting('mara');
+  await cancelled;
+  answer({ characterArc: 'Late' });
+  await wait(20);
+  assert.deepEqual([mara().characterArc, writing()], [undefined, undefined]);
+
+  const empty = app.profile.fillProfileWithAi('mara');
+  await until(() => asked === 3, 'nothing was asked');
+  answer({});
+  await empty;
+  assert.match(writing().message, /^The profile was not written\./);
+
+  // An old project may have neither text.
+  set((all: any[]) => all.map((item) => ({ ...item, name: null, description: undefined, prompt: undefined })));
+  const left = app.profile.fillProfileWithAi('mara');
+  await until(() => asked === 4, 'nothing was asked');
+  await agent.project_new({});
+  await left;
+  assert.deepEqual(app.hub.hub.now().profileWriting, {});
+}));
+
+test('a new character is added without paying, and what the user says it is goes before what its words say (#234)', () => withPrompts(async ({ mara }) => {
+  const made = (id: string) => projectStore.now().references.find((item: any) => item.id === id) as any;
+  const id = app.cast.addCharacter({ name: ' ', description: 'A troll', prompt: '', baseAge: 10 });
+  assert.deepEqual([made(id).name, made(id).imageUrl, made(id).isGenerating, made(id).type], ['New character', null, false, 'character']);
+  assert.match(app.cast.composeCharacterImage(made(id)), /fully dressed/);
+  assert.doesNotMatch(app.cast.composeCharacterImage({ ...made(id), isCreature: true, baseReferenceMode: 'neutral' }), /swimsuit/, 'a child in the neutral base');
+  const photo = made(app.cast.addCharacter({ name: 'Leo', description: '', prompt: '', photo: 'data:image/png;base64,AAAA' }));
+  assert.deepEqual([photo.imageUrl, photo.imageVersions, photo.multiAngleUrls], ['data:image/png;base64,AAAA', ['data:image/png;base64,AAAA'], []]);
+  const adult = { ...mara(), description: 'A woman', baseAge: 40, tags: [] };
+  assert.match(app.cast.composeCharacterImage(adult), /swimsuit/);
+  assert.doesNotMatch(app.cast.composeCharacterImage({ ...adult, isCreature: true }), /swimsuit/, 'a creature in the neutral base');
+}));
+
 test('missing prompts are written one by one, only where there is none, and Cancel ends the list (#228)', () => withPrompts(async ({ reply, mara, set }) => {
   set((all) => [...all, { ...all[0], id: 'mine', name: 'Mine', prompt: 'My own text' }]);
   app.answers.fetch = async () => reply('Written');
@@ -1145,6 +1201,13 @@ test('a character is always on white, also one saved with another background (#2
     assert.doesNotMatch(text, /gr[ae]y backdrop|black background|environment/i);
   }
   assert.doesNotMatch(app.compose.composeReferencePrompt({ id: 'b', type: 'prop', name: 'Cup', description: 'A cup', prompt: '' }), /white/);
+});
+
+test('a character of unknown age is never drawn in a swimsuit, not even as its first outfit (#234)', () => {
+  const draw = (extra: object) => app.compose.composeCharacterBaseReferencePrompt({ id: 'a', type: 'character', name: 'Leo', description: '', prompt: '', tags: [], baseReferenceMode: 'neutral', outfits: [{ id: 'o', name: 'Swimsuit' }], ...extra });
+  assert.doesNotMatch(draw({}), /swimsuit|underwear/i);
+  assert.doesNotMatch(draw({ baseAge: 10 }), /swimsuit|underwear/i);
+  assert.match(draw({ baseAge: 30 }), /swimsuit/i);
 });
 
 test('an earlier image is made the main one without losing the one it replaces (#231)', () => {

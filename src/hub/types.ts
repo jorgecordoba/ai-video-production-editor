@@ -137,6 +137,14 @@ export type ScriptSceneBlock = {
 };
 
 /** What AI is doing with the prompt of a reference. Never saved. */
+export type CharacterSheetTab = 'portrait' | 'angles' | 'sheet' | 'outfits' | 'ages' | 'profile' | 'creature';
+
+/** AI filling the profile of a character from the script. */
+export type ProfileWriting =
+| { state: 'writing'; by: string; startedAt: number }
+| { state: 'written'; count: number; /** What was filled, for Undo. */ texts: Record<string, string> }
+| { state: 'failed'; message: string };
+
 export type PromptWriting =
 | { state: 'writing'; by: string; startedAt: number }
 | { state: 'written'; prompt: string; before: { prompt: string; tags?: string[] } }

@@ -75,7 +75,9 @@ const characters = async (theme) => {
     await media.getByRole('button', { name: 'v1 of 3' }).waitFor(); // none was lost
 
     // Angles have their own tab, and Ages has no cards over it.
-    const tab = (name) => page.getByRole('button', { name, exact: true }).first();
+    const views = page.getByRole('group', { name: 'Views of the characters' });
+    const tab = (name) => views.getByRole('button', { name: new RegExp(`^${name}`) });
+    assert.match(await tab('Angles').textContent(), /2$/, 'the number of angles');
     await tab('Angles').click();
     assert.equal(await media.locator('img').count(), 2);
     await see('angles');
@@ -97,29 +99,130 @@ const characters = async (theme) => {
     // The prompt: AI writes it while the page goes on, Cancel stops it, Undo takes it back.
     await page.getByRole('button', { name: 'Write 1 missing prompt' }).waitFor();
     const second = page.locator('.ref-card').nth(1);
-    await second.locator('.pk-details > summary').first().click();
-    const prompt = second.getByLabel('Image prompt');
-    await second.getByRole('button', { name: 'Write with AI' }).click();
+    const inside = page.locator('.char-sheet');
+    await second.getByRole('button', { name: 'Open', exact: true }).click();
+    await inside.waitFor();
+    await isInside(inside, 'the sheet');
+    assert.match(await styleOf(inside, 'backgroundColor'), /^rgb\(/, 'the sheet is see-through');
+    const prompt = inside.getByLabel('Image prompt');
+    await inside.getByRole('button', { name: 'Write with AI' }).click();
     await asked();
-    await second.getByText('Gemini is writing the prompt…').waitFor();
-    assert.equal(await second.locator('.ref-card__busy').count(), 0, 'the card is covered');
+    await inside.getByText('Gemini is writing the prompt…').waitFor();
+    assert.equal(await inside.locator('.ref-card__busy').count(), 0, 'the image is covered');
     await see('prompt-writing');
-    await second.getByRole('button', { name: 'Cancel' }).click();
-    await second.getByTestId('prompt-writing').waitFor({ state: 'detached' });
+    await inside.getByRole('button', { name: 'Cancel' }).click();
+    await inside.getByTestId('prompt-writing').waitFor({ state: 'detached' });
     answer = null;
-    await second.getByRole('button', { name: 'Write with AI' }).click();
+    await inside.getByRole('button', { name: 'Write with AI' }).click();
     await asked();
     await answer();
-    await second.getByText('Prompt written by AI.').waitFor();
+    await inside.getByText('Prompt written by AI.').waitFor();
     assert.notEqual(await prompt.inputValue(), '');
-    await second.locator('.prompt-preview summary').click();
-    const sent = await second.locator('.prompt-preview__text').textContent();
+    await inside.locator('.prompt-preview summary').click();
+    const sent = await inside.locator('.prompt-preview__text').textContent();
     assert.match(sent, /white/);
     assert.match(sent, /t-pose/i, 'the preview is not what is sent');
     await see('prompt-written');
-    await second.getByRole('button', { name: 'Undo' }).click();
+    await inside.getByRole('button', { name: 'Undo' }).click();
     assert.equal(await prompt.inputValue(), '');
     assert.equal(await page.getByText('Background', { exact: true }).count(), 0);
+
+    // All of a character is in this window: the name, every part with its label, and the workshop of a creature (#234).
+    const part = (name) => inside.getByRole('group', { name: 'Parts of the character' }).getByRole('button', { name: new RegExp(`^${name}`) });
+    await inside.getByLabel('Name', { exact: true }).fill('Ada Rowe');
+    await inside.getByRole('heading', { name: 'Ada Rowe' }).waitFor();
+    assert.equal(await part('Creature Workshop').count(), 0);
+    await inside.getByRole('button', { name: 'Creature', exact: true }).click();
+    await part('Creature Workshop').click();
+    await see('sheet-creature');
+    for (const name of ['Angles', '3-View Sheet', 'Outfits', 'Ages', 'Profile']) { await part(name).click(); await see(`sheet-${name.toLowerCase()}`); }
+    assert.equal(await inside.locator('textarea').evaluateAll((all) => all.filter((field) => !field.labels?.length).length), 0, 'a field has no name');
+    // The profile is filled in the background, and what was written stays.
+    await inside.getByLabel('Personality').fill('Calm under pressure');
+    answer = null;
+    await inside.getByRole('button', { name: 'Auto-fill from script' }).click();
+    await asked();
+    await inside.getByText('Gemini is writing the profile…').waitFor();
+    assert.equal(await page.locator('.project-hub__loading').count(), 0, 'the page is blocked');
+    await answer();
+    await inside.getByText('8 fields were filled by AI.').waitFor();
+    assert.equal(await inside.getByLabel('Personality').inputValue(), 'Calm under pressure');
+    assert.notEqual(await inside.getByLabel('Backstory').inputValue(), '');
+    await see('sheet-profile-filled');
+    await inside.getByRole('button', { name: 'Undo', exact: true }).click();
+    assert.deepEqual([await inside.getByLabel('Backstory').inputValue(), await inside.getByLabel('Personality').inputValue()], ['', 'Calm under pressure']);
+    // The other windows open over it, and Escape closes the front one first.
+    await part('Portrait').click();
+    await inside.getByRole('button', { name: 'Human', exact: true }).click();
+    assert.equal(await part('Creature Workshop').count(), 0);
+    await inside.getByRole('button', { name: 'Choose the voice' }).click();
+    const voices = page.getByRole('dialog', { name: 'Voice for Ada Rowe' });
+    await voices.waitFor();
+    await page.keyboard.press('Tab');
+    assert.equal(await voices.evaluate((element) => element.contains(document.activeElement)), true, 'Tab leaves the voices');
+    await page.keyboard.press('Escape');
+    await voices.waitFor({ state: 'detached' });
+    assert.equal(await inside.count(), 1, 'Escape closed the sheet with the voices');
+    await inside.getByRole('button', { name: 'Relight…' }).click();
+    const relight = page.getByRole('dialog', { name: 'Relight: Ada Rowe' });
+    await relight.waitFor();
+    await relight.getByRole('button', { name: 'Full View' }).click({ trial: true }); // nothing is over it
+    await page.keyboard.press('Escape');
+    await relight.waitFor({ state: 'detached' });
+    assert.equal(await inside.count(), 1, 'Escape closed the sheet too');
+    await page.keyboard.press('Escape');
+    await inside.waitFor({ state: 'detached' });
+    assert.equal(await second.getByLabel('Reference name').inputValue(), 'Ada Rowe');
+
+    // What a character has is on its card, and opens there.
+    await card.getByRole('button', { name: /^2 angles/ }).click();
+    assert.equal(await part('Angles').getAttribute('aria-pressed'), 'true');
+    await see('sheet-angles-made');
+    await inside.getByRole('button', { name: /^Generate 4 angles$/ }).waitFor();
+    await page.keyboard.press('Escape');
+
+    // The menu of a card closes with Escape and with a click elsewhere.
+    const more = card.locator('.ref-card__menu');
+    for (const close of [() => page.keyboard.press('Escape'), () => page.mouse.click(5, 5)]) {
+      await more.locator('summary').click();
+      await more.getByRole('button', { name: 'Upload an image…' }).waitFor();
+      await close();
+      assert.equal(await more.evaluate((element) => element.open), false, 'the menu stays open');
+    }
+
+    // A new character: in the project once it is saved, from an idea or from a photo.
+    const cards = await page.locator('.ref-card').count();
+    const add = page.getByRole('button', { name: '+ Add character' });
+    const fresh = page.getByRole('dialog', { name: 'New character' });
+    await add.click();
+    assert.equal(await fresh.getByRole('button', { name: /^Create and generate/ }).isDisabled(), true);
+    await fresh.getByLabel('Name').fill('Moss');
+    await fresh.getByLabel('Brief description').fill('An old troll of the breakwater');
+    assert.equal(await fresh.getByRole('button', { name: 'Creature', exact: true }).getAttribute('aria-pressed'), 'true');
+    await isInside(fresh, 'New character');
+    await see('new-character');
+    await page.keyboard.press('Escape');
+    assert.equal(await fresh.count(), 1, 'Escape lost what was written');
+    assert.equal(await page.locator('.ref-card').count(), cards);
+    await fresh.getByRole('button', { name: 'Save without an image' }).click();
+    await fresh.waitFor({ state: 'detached' });
+    assert.equal(await page.locator('.ref-card').count(), cards + 1);
+    await page.locator('.ref-card').last().getByRole('button', { name: 'Creature' }).waitFor();
+    await add.click();
+    await fresh.getByRole('button', { name: 'From a photo' }).click();
+    await fresh.getByLabel('Photo', { exact: true }).setInputFiles(join(work, `cast-${theme}`, 'media/images/references/ref_1.png'));
+    await fresh.getByRole('img', { name: 'The photo' }).waitFor();
+    await fresh.getByLabel('Name').fill('Leo');
+    await see('new-character-photo');
+    await fresh.getByRole('button', { name: 'Create', exact: true }).click();
+    await page.locator('.ref-card').last().locator('.char-card__picture img').waitFor();
+    // Narrow cards never, at any size of the window.
+    for (const width of [1100, 1400, 1900]) {
+      await page.setViewportSize({ width, height: 900 });
+      const box = await boxOf(card);
+      assert.ok(box.right - box.left >= 225, `a card of ${box.right - box.left} px at ${width}`);
+      await see(`cast-${width}`);
+    }
   } finally { await studio.close(); }
 };
 
@@ -382,7 +485,12 @@ const checks = async (theme) => {
       return box;
     };
     const who = await refCard.getByLabel('Reference name').inputValue();
-    const full = await windowOf('Full view', who, 'full-view');
+    await refCard.getByRole('button', { name: 'Full view', exact: true }).click();
+    const full = page.getByRole('dialog', { name: who, exact: true });
+    await full.waitFor();
+    assert.match(await styleOf(full, 'backgroundColor'), /^rgb\(/, 'Full view is see-through');
+    await isInside(full, 'Full view');
+    await see('full-view');
     const [picture, frameOf] = [await boxOf(full.locator('img')), await boxOf(full)];
     assert.ok(picture.top >= frameOf.top && picture.bottom <= frameOf.bottom, 'Full view cuts the picture');
     await page.keyboard.press('Escape');
@@ -401,8 +509,11 @@ const checks = async (theme) => {
     await notes.fill('');
     await page.keyboard.press('Escape');
     await relight.waitFor({ state: 'detached' });
-    const sheet = await windowOf('Open sheet', who, 'sheet');
-    assert.equal(await sheet.evaluate((element) => element === document.activeElement), true, 'the first key could pay for angles');
+    await refCard.getByRole('button', { name: `Open ${who}`, exact: true }).click();
+    const sheet = page.getByRole('dialog', { name: who, exact: true });
+    await sheet.waitFor();
+    await see('sheet');
+    assert.equal(await sheet.evaluate((element) => element === document.activeElement), true, 'the first key could pay for an image');
     await page.keyboard.press('Shift+Tab');
     assert.equal(await sheet.evaluate((element) => element.contains(document.activeElement)), true, 'Shift+Tab leaves the window');
     await page.keyboard.press('Escape');

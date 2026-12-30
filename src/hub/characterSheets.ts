@@ -7,7 +7,7 @@ import type { ReferenceImageModel } from './models.ts';
 import type { AspectRatioOption } from './types.ts';
 import { buildAngleEditPrompt } from '../utils/anglePrompt';
 import { getBase64FromUrl } from '../utils/helpers';
-import { baseOutfitForMinor, isLikelyChildReference } from '../utils/characterAge';
+import { baseOutfitForMinor, isKnownAdult, isLikelyChildReference, swimwearProblem } from '../utils/characterAge';
 import {
     buildCharacterSheetPrompt,
     buildClaySculptPrompt,
@@ -70,6 +70,8 @@ export const planCharacterAngles = (character: ReferenceItem, angles?: AnglePres
 export const generateAnglesForCharacter = async (character: ReferenceItem, jobs: AngleJob[]) => {
     const { referenceAspectRatio } = hub.get();
     const asStarted = rememberStart();
+    const refused = jobs.map(({ prompt }) => swimwearProblem(character, prompt)).find(Boolean);
+    if (refused) throw new Error(refused);
     const sameProject = conceptSessionGuard();
     const baseImage = await getBase64FromUrl(character.imageUrl!);
     const results: MediaItem[] = [];
@@ -99,7 +101,7 @@ export const generateAnglesForCharacter = async (character: ReferenceItem, jobs:
 /** Three-view sheet: full-body front (face hidden), full-body back, front close-up. Returns the stored URL. */
 export const planCharacterSheet = (reference: ReferenceItem, modelChoice: string = hub.get().sheetImageModel) => {
     const { referenceImageModel } = hub.get();
-    const firstOutfit = isLikelyChildReference(reference) ? baseOutfitForMinor(reference.outfits) : reference.outfits?.[0];
+    const firstOutfit = !isKnownAdult(reference) ? baseOutfitForMinor(reference.outfits) : reference.outfits?.[0];
     const baseUrl = reference.imageUrl || undefined;
     const prompt = (sent: readonly string[]) => buildCharacterSheetPrompt({
         name: reference.name,
@@ -116,6 +118,7 @@ export const planCharacterSheet = (reference: ReferenceItem, modelChoice: string
         model,
         base: baseUrl ? { url: baseUrl, label: 'Base reference', purpose: 'Identity' } : undefined,
         ownText: 'The character\'s own prompt',
+        refuse: (text) => swimwearProblem(reference, text),
     });
 };
 
@@ -184,8 +187,10 @@ export const planCreatureStep = (
     const concept = (creature.concept || reference.prompt || reference.description || reference.name).trim();
     const name = reference.name || 'Creature';
     const ownText = 'The text in the workshop';
+    // A monster may be called naked; a child marked as a creature may not.
+    const refuse = (text: string) => (isLikelyChildReference(reference) ? swimwearProblem(reference, text) : '');
     const fromText = (label: string, prompt: string, aspectRatio: AspectRatioOption, model: ReferenceImageModel, store: (url: string) => Partial<NonNullable<ReferenceItem['creature']>>) => {
-        const plan = asStarted(() => planReferenceRender({ subject: `${name} · ${label}`, prompt: () => prompt, aspectRatio, model, ownText }));
+        const plan = asStarted(() => planReferenceRender({ subject: `${name} · ${label}`, prompt: () => prompt, aspectRatio, model, ownText, refuse }));
         return {
             request: plan.request,
             render: async (approved: { text: string; excluded: string[] }) => {
@@ -232,10 +237,13 @@ export const planCreatureStep = (
         })),
         prompt: promptFor,
         ownText,
+        refuse,
     }));
     return {
         request,
         render: async (approved) => {
+            const refused = refuse(approved.text);
+            if (refused) throw new Error(refused);
             assertImageModelCanRun('seedream-v55-edit-fal', 'Seedream 5.5 Edit');
             const refs = await Promise.all(imagesFor(approved.excluded).map((image) => image.url).map(asStarted(() => imageLoader())));
             const [image] = await editImageWithFalSeedreamV5Pro(approved.text, refs, { version: '5.5', aspectRatio, numOutputs: 1, outputFormat: 'png' });
@@ -316,7 +324,7 @@ export const handleGenerateCharacterAngles = async (
                 name: character.name,
                 baseUrl: character.imageUrl || '',
                 jobs: planCharacterAngles(character, options?.angles || (fallbackAngles.length > 0 ? fallbackAngles : undefined)),
-            }]));
+            }], (text) => swimwearProblem(character, text)));
             if (!approved) {
                 setReferences(prev => prev.map(ref => ref.id === characterId ? { ...ref, isGeneratingAngles: false } : ref));
                 return;

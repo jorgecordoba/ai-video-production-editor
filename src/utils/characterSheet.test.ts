@@ -105,3 +105,10 @@ test('Combine sends ten images at most; the next one enters when one is unticked
   assert.deepEqual(inputs.imagesFor(['m0']).slice(-1)[0].url, 'm8');
   assert.match(inputs.promptFor(['m0']), /Image 10 is the real material for the part 8/);
 });
+
+test('the user says whether it is a creature; without it, the words tell (#234)', () => {
+  const troll = { name: 'Moss', description: 'An old troll' };
+  assert.equal(isCreatureReference(troll), true);
+  assert.equal(isCreatureReference({ ...troll, isCreature: false }), false);
+  assert.equal(isCreatureReference({ name: 'Ada', description: 'A pilot', isCreature: true }), true);
+});

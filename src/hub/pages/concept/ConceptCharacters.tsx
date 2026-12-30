@@ -3,7 +3,7 @@ import { CharacterOutfits } from './CharacterOutfits.tsx';
 import { CharacterCards } from './CharacterCards.tsx';
 import { UserCircleIcon } from '../../../components/icons';
 import { describeVoice } from '../../../utils/characterVoice';
-import { hub, setVoicePickerTarget } from '../../state.ts';
+import { hub, setNewCharacterOpen, setVoicePickerTarget } from '../../state.ts';
 import { handleGenerateAllCharacterAngles } from '../../outfitAngles.ts';
 import { projectStore } from '../../../project/session.ts';
 import { observer } from '../../../state/observer.ts';
@@ -31,14 +31,17 @@ export const ConceptCharacters = observer(function ConceptCharacters() {
                             Project voice: {storyBible.defaultVoice ? describeVoice(storyBible.defaultVoice) : 'ElevenLabs default'}
                         </button>
                     </div>
-                    {conceptCharacterSubtab === 'angles' && (
-                        <button
-                            onClick={handleGenerateAllCharacterAngles}
-                            className="text-xs font-semibold px-3 py-1.5 rounded bg-indigo-700/70 text-white hover:bg-indigo-600"
-                        >
-                            Generate All Angles
-                        </button>
-                    )}
+                    <div className="flex items-center gap-2">
+                        {conceptCharacterSubtab === 'angles' && (
+                            <button
+                                onClick={handleGenerateAllCharacterAngles}
+                                className="text-xs font-semibold px-3 py-1.5 rounded bg-indigo-700/70 text-white hover:bg-indigo-600"
+                            >
+                                Generate All Angles
+                            </button>
+                        )}
+                        <button type="button" className="edit-text-btn edit-text-btn--outline" onClick={() => setNewCharacterOpen(true)}>+ Add character</button>
+                    </div>
                 </div>
                 {conceptCharacterSubtab === 'angles' && (
                     <div className="text-xs text-gray-400 bg-gray-900/60 border border-gray-800 rounded-lg p-3 mb-4">

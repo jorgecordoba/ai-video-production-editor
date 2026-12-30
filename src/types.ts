@@ -813,6 +813,8 @@ export type ReferenceItem = {
   characterBackground?: 'auto' | 'white' | 'black' | 'green' | 'natural';
   /** What the base reference wears: neutral base layer for costume-driven humans, the first outfit for creatures, uniforms, armour. */
   baseReferenceMode?: 'auto' | 'neutral' | 'outfit';
+  /** Said by the user. Without it, the tags and the texts tell (`isCreatureReference`). */
+  isCreature?: boolean;
   characterPerspective?: 'auto' | 'close_up' | 'full_body' | 'side' | 'profile_full' | 'back';
   environmentTimeOfDay?: 'auto' | 'day' | 'night' | 'sunset' | 'sunrise';
   environmentCoverageZones?: string[];

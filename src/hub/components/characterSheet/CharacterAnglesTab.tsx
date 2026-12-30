@@ -1,36 +1,40 @@
-import React from 'react';
+import { useState } from 'react';
 import type { ReferenceItem } from '../../../types';
 import type { AnglePreset } from '../../prompts/presets.ts';
-import type { AngleImageModel } from '../../models.ts';
-import { CHARACTER_ANGLE_PRESETS, getReferenceAngleMeta } from '../../prompts/presets.ts';
+import { CHARACTER_ANGLE_PRESETS, DEFAULT_CHARACTER_ANGLE_IDS, getReferenceAngleMeta } from '../../prompts/presets.ts';
 import { formatCameraAngleHintFromAngles, getCameraViewLabel } from '../../prompts/references.ts';
+import { getAngleSameLabel, setAngleImageModel } from '../../angles.ts';
+import { handleGenerateCharacterAngles } from '../../characterSheets.ts';
 import { AngleModelSelect } from '../ModelSelects.tsx';
 import { CameraAngleControl } from '../CameraAngleControl.tsx';
-import { setFullResView } from '../../state.ts';
-import type { AnglePresetSelection } from '../../../types';
+import { hub, setFullResView } from '../../state.ts';
 import { DraftInput } from '../DraftField.tsx';
-import type { ReferenceChange } from '../../references.ts';
+import { patchReference, type ReferenceChange } from '../../references.ts';
 import { observer } from '../../../state/observer.ts';
 
+/** The angles to make: as picked, or the usual four until the user picks. */
+const pickedAngles = ({ anglePresetIds, customAnglePresets }: ReferenceItem): AnglePreset[] => {
+    if (!anglePresetIds && !customAnglePresets?.length) return CHARACTER_ANGLE_PRESETS.filter(({ id }) => DEFAULT_CHARACTER_ANGLE_IDS.has(id));
+    return [...CHARACTER_ANGLE_PRESETS.filter(({ id }) => anglePresetIds?.includes(id)), ...new Map((customAnglePresets || []).map((angle) => [angle.id, angle])).values()].filter((angle, index, all) => all.findIndex(({ id }) => id === angle.id) === index);
+};
+
 /** The character from other angles. */
-export const CharacterAnglesTab = observer(function CharacterAnglesTab({ angleModel, onAngleModelChange, angleSameLabel, selectedAngles, setSelectedAngles, customAngle, setCustomAngle, onGenerateCharacterAngles, character, setRegenAngleIds, regenAngleIds, onUpdate }: {
-    angleModel: AngleImageModel;
-    onAngleModelChange: (model: AngleImageModel) => void;
-    angleSameLabel: string;
-    selectedAngles: AnglePresetSelection[];
-    setSelectedAngles: React.Dispatch<React.SetStateAction<AnglePresetSelection[]>>;
-    customAngle: { yaw: number; pitch: number; };
-    setCustomAngle: React.Dispatch<React.SetStateAction<{ yaw: number; pitch: number; }>>;
-    onGenerateCharacterAngles: (characterId: string, options?: { angles?: AnglePreset[]; replaceAngleIds?: string[]; }) => void;
-    character: ReferenceItem;
-    setRegenAngleIds: React.Dispatch<React.SetStateAction<string[]>>;
-    regenAngleIds: string[];
-    onUpdate: (id: string, change: ReferenceChange) => void;
-}) {
+export const CharacterAnglesTab = observer(function CharacterAnglesTab({ character }: { character: ReferenceItem }) {
+    const [customAngle, setCustomAngle] = useState({ yaw: 0, pitch: 0 });
+    const [ticked, setRegenAngleIds] = useState<string[]>([]);
+    const { angleImageModel } = hub.get();
+    const selectedAngles = pickedAngles(character);
+    /** Saved in the character, so they are the same the next time. */
+    const setSelectedAngles = (next: (now: AnglePreset[]) => AnglePreset[]) => patchReference(character.id, (now) => {
+        const angles = next(pickedAngles(now));
+        const isPreset = ({ id }: AnglePreset) => CHARACTER_ANGLE_PRESETS.some((preset) => preset.id === id);
+        return { anglePresetIds: angles.filter(isPreset).map(({ id }) => id), customAnglePresets: angles.filter((angle) => !isPreset(angle)) };
+    });
     const angleMeta = getReferenceAngleMeta(character);
     const angleUrls = angleMeta.map((meta) => meta.url).filter(Boolean);
     const hasAngles = angleUrls.length > 0;
-    const update = (change: ReferenceChange) => onUpdate(character.id, change);
+    const regenAngleIds = ticked.filter((id) => angleMeta.some((angle) => angle.id === id));
+    const update = (change: ReferenceChange) => patchReference(character.id, change);
     const toggleAnglePreset = (preset: AnglePreset) => {
         setSelectedAngles((prev) => {
             if (prev.some((item) => item.id === preset.id)) {
@@ -60,7 +64,7 @@ export const CharacterAnglesTab = observer(function CharacterAnglesTab({ angleMo
     };
     const handleGenerateSelectedAngles = () => {
         if (selectedAngles.length === 0) return;
-        onGenerateCharacterAngles(character.id, { angles: selectedAngles });
+        void handleGenerateCharacterAngles(character.id, { angles: selectedAngles });
     };
     const handleRegenerateSelectedAngles = () => {
         if (regenAngleIds.length === 0) return;
@@ -92,7 +96,7 @@ export const CharacterAnglesTab = observer(function CharacterAnglesTab({ angleMo
                 }
             );
         });
-        onGenerateCharacterAngles(character.id, {
+        void handleGenerateCharacterAngles(character.id, {
             angles,
             replaceAngleIds: selectedMeta.map((angle) => angle.id),
         });
@@ -100,16 +104,17 @@ export const CharacterAnglesTab = observer(function CharacterAnglesTab({ angleMo
     };
     return (
         <div className="space-y-4">
+            {character.multiAngleStale && angleMeta.length > 0 && <div className="pk-alert pk-alert--warn">These angles were made before the main image changed and show an older look. Generate them again to match it.</div>}
             <div className="flex items-center justify-between gap-2">
                 <div className="text-[10px] text-gray-500">Angle model</div>
-                <AngleModelSelect value={angleModel} onChange={onAngleModelChange} sameLabel={angleSameLabel} />
+                <AngleModelSelect value={angleImageModel} onChange={setAngleImageModel} sameLabel={getAngleSameLabel()} className="max-w-[24rem]" />
             </div>
             <div className="bg-gray-900/60 border border-gray-800 rounded-xl p-4 space-y-4">
                 <div className="text-[10px] text-gray-400">
-                    Default set: Left Side, Right Side, Back, Face Close-Up.
+                    Pick the views to make. They start with the usual four: left side, right side, back and face close-up.
                 </div>
                 <div>
-                    <div className="text-[10px] uppercase tracking-wide text-gray-500 mb-2">Preset Angles</div>
+                    <div className="text-[10px] uppercase tracking-wide text-gray-500 mb-2">Angles</div>
                     <div className="flex flex-wrap gap-2">
                         {CHARACTER_ANGLE_PRESETS.map((preset) => {
                             const selected = selectedAngles.some((item) => item.id === preset.id);
@@ -130,7 +135,7 @@ export const CharacterAnglesTab = observer(function CharacterAnglesTab({ angleMo
                     </div>
                 </div>
                 <div>
-                    <div className="text-[10px] uppercase tracking-wide text-gray-500 mb-2">Custom Angle</div>
+                    <div className="text-[10px] uppercase tracking-wide text-gray-500 mb-2">Other angle</div>
                     <CameraAngleControl
                         yaw={customAngle.yaw}
                         pitch={customAngle.pitch}
@@ -145,12 +150,12 @@ export const CharacterAnglesTab = observer(function CharacterAnglesTab({ angleMo
                             onClick={handleAddCustomAngle}
                             className="text-[10px] text-indigo-300 hover:text-indigo-200 font-semibold"
                         >
-                            Add Angle
+                            Add this angle
                         </button>
                     </div>
                 </div>
                 <div>
-                    <div className="text-[10px] uppercase tracking-wide text-gray-500 mb-2">Selected Angles</div>
+                    <div className="text-[10px] uppercase tracking-wide text-gray-500 mb-2">To generate</div>
                     {selectedAngles.length === 0 ? (
                         <div className="text-[10px] text-gray-500">Pick at least one angle to generate.</div>
                     ) : (
@@ -179,14 +184,7 @@ export const CharacterAnglesTab = observer(function CharacterAnglesTab({ angleMo
                             disabled={selectedAngles.length === 0 || character.isGeneratingAngles}
                             className="px-3 py-1.5 rounded text-xs font-semibold bg-indigo-600/80 text-white hover:bg-indigo-500 disabled:opacity-50"
                         >
-                            {character.isGeneratingAngles ? 'Generating...' : 'Generate Selected Angles'}
-                        </button>
-                        <button
-                            type="button"
-                            onClick={() => setSelectedAngles([])}
-                            className="text-[10px] text-gray-400 hover:text-gray-200"
-                        >
-                            Clear
+                            {character.isGeneratingAngles ? 'Generating…' : `Generate ${selectedAngles.length} angle${selectedAngles.length === 1 ? '' : 's'}`}
                         </button>
                     </div>
                 </div>
@@ -216,7 +214,7 @@ export const CharacterAnglesTab = observer(function CharacterAnglesTab({ angleMo
                                 disabled={regenAngleIds.length === 0 || character.isGeneratingAngles}
                                 className="px-3 py-1.5 rounded text-[10px] font-semibold bg-indigo-600/80 text-white hover:bg-indigo-500 disabled:opacity-50"
                             >
-                                {character.isGeneratingAngles ? 'Regenerating...' : 'Regenerate Selected'}
+                                {character.isGeneratingAngles ? 'Generating…' : 'Generate the ticked ones again'}
                             </button>
                         </div>
                     </div>
@@ -246,7 +244,7 @@ export const CharacterAnglesTab = observer(function CharacterAnglesTab({ angleMo
                                         onChange={() => toggleRegenAngle(angle.id)}
                                         className="rounded border-gray-600 bg-gray-800"
                                     />
-                                    Re-generate
+                                    Generate again
                                 </label>
                             </div>
                         ))}

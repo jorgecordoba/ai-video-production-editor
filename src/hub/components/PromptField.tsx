@@ -1,4 +1,4 @@
-import React, { useEffect, useId, useState } from 'react';
+import { useId } from 'react';
 import type { ReferenceItem } from '../../types.ts';
 import PromptPreview from '../../components/PromptPreview';
 import { observer } from '../../state/observer.ts';
@@ -7,28 +7,13 @@ import { hub } from '../state.ts';
 import { getIsMultiAngleModel, isReferenceModelBaseImageOnly } from '../referenceModels.ts';
 import { cancelPromptWriting, dismissPromptWriting, promptWritingOf, undoPromptWriting, writeReferencePromptWithAi } from '../promptWriting.ts';
 import { DraftTextarea } from './DraftField.tsx';
+import { NotWrittenRow, WritingRow } from './WritingRow.tsx';
 
 /** Who writes the prompt and since when, how it ended, and what can be done about it. Nothing is covered meanwhile (#228). */
 export const PromptWritingStatus = observer(function PromptWritingStatus({ reference }: { reference: ReferenceItem }) {
     const writing = promptWritingOf(hub.get().promptWriting, reference.id);
-    const [, tick] = useState(0);
-    const isWriting = writing?.state === 'writing';
-    useEffect(() => {
-        if (!isWriting) return;
-        const timer = setInterval(() => tick((count) => count + 1), 1000);
-        return () => clearInterval(timer);
-    }, [isWriting]);
     if (!writing) return null;
-    if (writing.state === 'writing') {
-        const seconds = Math.max(0, Math.floor((Date.now() - writing.startedAt) / 1000));
-        return (
-            <div className="prompt-writing" data-testid="prompt-writing">
-                <span className="pk-spinner" aria-hidden="true" />
-                <span className="prompt-writing__text"><span role="status">{writing.by} is writing the prompt…</span> {`${seconds}\u00a0s`}</span>
-                <button type="button" className="edit-text-btn edit-text-btn--outline" onClick={() => cancelPromptWriting(reference.id)}>Cancel</button>
-            </div>
-        );
-    }
+    if (writing.state === 'writing') return <WritingRow what="the prompt" by={writing.by} startedAt={writing.startedAt} onCancel={() => cancelPromptWriting(reference.id)} />;
     if (writing.state === 'written') {
         // Changed by hand afterwards: Undo would throw that away.
         if (reference.prompt !== writing.prompt) return null;
@@ -43,13 +28,7 @@ export const PromptWritingStatus = observer(function PromptWritingStatus({ refer
         );
     }
     return (
-        <div className="prompt-writing prompt-writing--failed" data-testid="prompt-writing">
-            <span className="prompt-writing__text" role="alert">{writing.message}</span>
-            <span className="prompt-writing__actions">
-                <button type="button" className="edit-text-btn edit-text-btn--outline" onClick={() => void writeReferencePromptWithAi(reference.id)}>Try again</button>
-                <button type="button" className="edit-icon-btn" aria-label="Close this message" onClick={() => dismissPromptWriting(reference.id)}>×</button>
-            </span>
-        </div>
+        <NotWrittenRow message={writing.message} onRetry={() => void writeReferencePromptWithAi(reference.id)} onClose={() => dismissPromptWriting(reference.id)} />
     );
 });
 

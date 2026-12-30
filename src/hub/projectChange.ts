@@ -5,6 +5,7 @@ import { rewritingShots } from './shotEdit.ts';
 import { paidVoiceSamplesRef } from './filmingAudio.ts';
 import { mergeAnchorRef } from './scenes.ts';
 import { stopPromptWriting } from './promptWriting.ts';
+import { stopProfileWriting } from './profileWriting.ts';
 import { hub } from './state.ts';
 
 /** Closes every window of Project Hub. What waits for an answer gets a no. */
@@ -18,7 +19,7 @@ export const closeHubWindows = () => {
         sceneRepairOpen: false, scriptLinkOpen: false, syncSceneKey: null, syncShowKept: false,
         personaImportOpen: false, showPresets: false, showEditPopup: false, revisionsOpen: false, isDirectorVoiceOpen: false,
         activeInpaintShotId: null, activeKlingPanelShotId: null, activeAngleShotId: null, activeRelight: null,
-        activeCharacterSheetId: null, voicePickerTarget: null, fullResView: null, activeHistoryId: null, compareState: null,
+        activeCharacterSheetId: null, newCharacterOpen: false, voicePickerTarget: null, fullResView: null, activeHistoryId: null, compareState: null,
         libraryPicker: { isOpen: false, target: null },
     });
 };
@@ -48,6 +49,7 @@ whenProjectChanges(({ sameFolder }) => {
     pendingReverseRendersRef.current.clear();
     reviewGate.cancelAll();
     stopPromptWriting();
+    stopProfileWriting();
     hub.now().scriptLineDialog?.resolve(null);
     // New ones: a run still going in the old project neither blocks nor unlocks anything here.
     conceptBusyIds.current = new Set();

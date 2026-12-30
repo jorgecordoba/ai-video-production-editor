@@ -1,145 +1,55 @@
-import { hub, setConceptBrandingSubtab, setConceptCharacterSubtab, setConceptEntityTab, setConceptEnvironmentSubtab, setConceptPropSubtab } from '../../state.ts';
+import type { ReferenceItem } from '../../../types';
+import { projectStore } from '../../../project/session.ts';
 import { observer } from '../../../state/observer.ts';
+import { getReferenceAngleMeta } from '../../prompts/presets.ts';
+import { hub, setConceptBrandingSubtab, setConceptCharacterSubtab, setConceptEntityTab, setConceptEnvironmentSubtab, setConceptPropSubtab } from '../../state.ts';
 
-/** What the page shows and which references. */
+type Tab<Id> = { id: Id; label: string; count?: number };
+
+const Tabs = <Id extends string>({ label, tabs, open, onOpen }: { label: string; tabs: Array<Tab<NoInfer<Id>>>; open: Id; onOpen: (id: NoInfer<Id>) => void }) => (
+    <div className="char-tabs char-tabs--page" role="group" aria-label={label}>
+        {tabs.map(({ id, label: name, count }) => (
+            <button key={id} type="button" aria-pressed={id === open} onClick={() => onOpen(id)}>{name}{count === undefined ? null : <small>{count}</small>}</button>
+        ))}
+    </div>
+);
+
+/** What the page shows and which references, with how many there are. */
 export const ConceptTabs = observer(function ConceptTabs() {
     const { conceptEntityTab, conceptCharacterSubtab, conceptEnvironmentSubtab, conceptPropSubtab, conceptBrandingSubtab } = hub.get();
+    const { references } = projectStore.get();
+    const of = (...types: Array<ReferenceItem['type']>) => references.filter(({ type }) => types.includes(type));
+    const cast = of('character');
+    const sum = (count: (character: ReferenceItem) => number | undefined) => cast.reduce((all, character) => all + (count(character) ?? 0), 0);
     return (
-        <div className="space-y-2">
-            <div className="flex flex-wrap items-center gap-2">
-                <span className="text-[10px] uppercase tracking-wide text-gray-500">Concept Areas</span>
-                <button
-                    type="button"
-                    onClick={() => setConceptEntityTab('characters')}
-                    className={`text-xs px-3 py-1.5 rounded border ${conceptEntityTab === 'characters' ? 'bg-indigo-600/80 text-white border-indigo-500' : 'bg-gray-900 text-gray-300 border-gray-700 hover:border-gray-500'}`}
-                >
-                    Characters
-                </button>
-                <button
-                    type="button"
-                    onClick={() => setConceptEntityTab('environments')}
-                    className={`text-xs px-3 py-1.5 rounded border ${conceptEntityTab === 'environments' ? 'bg-indigo-600/80 text-white border-indigo-500' : 'bg-gray-900 text-gray-300 border-gray-700 hover:border-gray-500'}`}
-                >
-                    Environments
-                </button>
-                <button
-                    type="button"
-                    onClick={() => setConceptEntityTab('props')}
-                    className={`text-xs px-3 py-1.5 rounded border ${conceptEntityTab === 'props' ? 'bg-indigo-600/80 text-white border-indigo-500' : 'bg-gray-900 text-gray-300 border-gray-700 hover:border-gray-500'}`}
-                >
-                    Props
-                </button>
-                <button
-                    type="button"
-                    onClick={() => setConceptEntityTab('branding')}
-                    className={`text-xs px-3 py-1.5 rounded border ${conceptEntityTab === 'branding' ? 'bg-indigo-600/80 text-white border-indigo-500' : 'bg-gray-900 text-gray-300 border-gray-700 hover:border-gray-500'}`}
-                >
-                    Branding
-                </button>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-                <span className="text-[10px] uppercase tracking-wide text-gray-500">Tab</span>
-                {conceptEntityTab === 'characters' && (
-                    <>
-                        <button
-                            type="button"
-                            onClick={() => setConceptCharacterSubtab('base_ref')}
-                            className={`text-xs px-3 py-1.5 rounded border ${conceptCharacterSubtab === 'base_ref' ? 'bg-indigo-600/80 text-white border-indigo-500' : 'bg-gray-900 text-gray-300 border-gray-700 hover:border-gray-500'}`}
-                        >
-                            Base Ref
-                        </button>
-                        <button
-                            type="button"
-                            onClick={() => setConceptCharacterSubtab('angles')}
-                            className={`text-xs px-3 py-1.5 rounded border ${conceptCharacterSubtab === 'angles' ? 'bg-indigo-600/80 text-white border-indigo-500' : 'bg-gray-900 text-gray-300 border-gray-700 hover:border-gray-500'}`}
-                        >
-                            Angles
-                        </button>
-                        <button
-                            type="button"
-                            onClick={() => setConceptCharacterSubtab('outfits')}
-                            className={`text-xs px-3 py-1.5 rounded border ${conceptCharacterSubtab === 'outfits' ? 'bg-indigo-600/80 text-white border-indigo-500' : 'bg-gray-900 text-gray-300 border-gray-700 hover:border-gray-500'}`}
-                        >
-                            Outfits
-                        </button>
-                        <button
-                            type="button"
-                            onClick={() => setConceptCharacterSubtab('ages')}
-                            className={`text-xs px-3 py-1.5 rounded border ${conceptCharacterSubtab === 'ages' ? 'bg-indigo-600/80 text-white border-indigo-500' : 'bg-gray-900 text-gray-300 border-gray-700 hover:border-gray-500'}`}
-                        >
-                            Ages
-                        </button>
-                    </>
-                )}
-                {conceptEntityTab === 'environments' && (
-                    <>
-                        <button
-                            type="button"
-                            onClick={() => setConceptEnvironmentSubtab('base_ref')}
-                            className={`text-xs px-3 py-1.5 rounded border ${conceptEnvironmentSubtab === 'base_ref' ? 'bg-teal-600/80 text-white border-teal-500' : 'bg-gray-900 text-gray-300 border-gray-700 hover:border-gray-500'}`}
-                        >
-                            Base Ref
-                        </button>
-                        <button
-                            type="button"
-                            onClick={() => setConceptEnvironmentSubtab('angles')}
-                            className={`text-xs px-3 py-1.5 rounded border ${conceptEnvironmentSubtab === 'angles' ? 'bg-teal-600/80 text-white border-teal-500' : 'bg-gray-900 text-gray-300 border-gray-700 hover:border-gray-500'}`}
-                        >
-                            Angles
-                        </button>
-                        <button
-                            type="button"
-                            onClick={() => setConceptEnvironmentSubtab('time_of_day')}
-                            className={`text-xs px-3 py-1.5 rounded border ${conceptEnvironmentSubtab === 'time_of_day' ? 'bg-teal-600/80 text-white border-teal-500' : 'bg-gray-900 text-gray-300 border-gray-700 hover:border-gray-500'}`}
-                        >
-                            Time of Day
-                        </button>
-                    </>
-                )}
-                {conceptEntityTab === 'props' && (
-                    <>
-                        <button
-                            type="button"
-                            onClick={() => setConceptPropSubtab('base_ref')}
-                            className={`text-xs px-3 py-1.5 rounded border ${conceptPropSubtab === 'base_ref' ? 'bg-amber-600/80 text-white border-amber-500' : 'bg-gray-900 text-gray-300 border-gray-700 hover:border-gray-500'}`}
-                        >
-                            Base Ref
-                        </button>
-                        <button
-                            type="button"
-                            onClick={() => setConceptPropSubtab('angles')}
-                            className={`text-xs px-3 py-1.5 rounded border ${conceptPropSubtab === 'angles' ? 'bg-amber-600/80 text-white border-amber-500' : 'bg-gray-900 text-gray-300 border-gray-700 hover:border-gray-500'}`}
-                        >
-                            Angles
-                        </button>
-                        <button
-                            type="button"
-                            onClick={() => setConceptPropSubtab('state')}
-                            className={`text-xs px-3 py-1.5 rounded border ${conceptPropSubtab === 'state' ? 'bg-amber-600/80 text-white border-amber-500' : 'bg-gray-900 text-gray-300 border-gray-700 hover:border-gray-500'}`}
-                        >
-                            State
-                        </button>
-                    </>
-                )}
-                {conceptEntityTab === 'branding' && (
-                    <>
-                        <button
-                            type="button"
-                            onClick={() => setConceptBrandingSubtab('base_ref')}
-                            className={`text-xs px-3 py-1.5 rounded border ${conceptBrandingSubtab === 'base_ref' ? 'bg-pink-600/80 text-white border-pink-500' : 'bg-gray-900 text-gray-300 border-gray-700 hover:border-gray-500'}`}
-                        >
-                            Base Ref
-                        </button>
-                        <button
-                            type="button"
-                            onClick={() => setConceptBrandingSubtab('variations')}
-                            className={`text-xs px-3 py-1.5 rounded border ${conceptBrandingSubtab === 'variations' ? 'bg-pink-600/80 text-white border-pink-500' : 'bg-gray-900 text-gray-300 border-gray-700 hover:border-gray-500'}`}
-                        >
-                            Variations
-                        </button>
-                    </>
-                )}
-            </div>
+        <div className="char-tabs-row">
+            <Tabs
+                label="Areas of Concept"
+                open={conceptEntityTab}
+                onOpen={setConceptEntityTab}
+                tabs={[
+                    { id: 'characters', label: 'Characters', count: cast.length },
+                    { id: 'environments', label: 'Environments', count: of('environment').length },
+                    { id: 'props', label: 'Props', count: of('prop').length },
+                    { id: 'branding', label: 'Branding', count: of('product').length },
+                ]}
+            />
+            {conceptEntityTab === 'characters' && (
+                <Tabs
+                    label="Views of the characters"
+                    open={conceptCharacterSubtab}
+                    onOpen={setConceptCharacterSubtab}
+                    tabs={[
+                        { id: 'base_ref', label: 'Base Ref' },
+                        { id: 'angles', label: 'Angles', count: sum((character) => getReferenceAngleMeta(character).length) },
+                        { id: 'outfits', label: 'Outfits', count: sum(({ outfits }) => outfits?.length) },
+                        { id: 'ages', label: 'Ages', count: sum(({ ageVariants }) => ageVariants?.length) },
+                    ]}
+                />
+            )}
+            {conceptEntityTab === 'environments' && <Tabs label="Views of the environments" open={conceptEnvironmentSubtab} onOpen={setConceptEnvironmentSubtab} tabs={[{ id: 'base_ref', label: 'Base Ref' }, { id: 'angles', label: 'Angles' }, { id: 'time_of_day', label: 'Time of Day' }]} />}
+            {conceptEntityTab === 'props' && <Tabs label="Views of the props" open={conceptPropSubtab} onOpen={setConceptPropSubtab} tabs={[{ id: 'base_ref', label: 'Base Ref' }, { id: 'angles', label: 'Angles' }, { id: 'state', label: 'State' }]} />}
+            {conceptEntityTab === 'branding' && <Tabs label="Views of the branding" open={conceptBrandingSubtab} onOpen={setConceptBrandingSubtab} tabs={[{ id: 'base_ref', label: 'Base Ref' }, { id: 'variations', label: 'Variations' }]} />}
         </div>
     );
 });

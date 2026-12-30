@@ -7,6 +7,8 @@ import { getSessionWriters } from '../project/lifecycle/sessionWriters.ts';
 import { derived } from '../state/store.ts';
 import { projectStore } from '../project/session.ts';
 import { app } from '../app/appState.ts';
+import { imageUploadProblem } from '../utils/libraryImages.ts';
+import { setError } from './status.ts';
 
 export const openLibraryPicker = (target: LibraryTarget) => {
     setLibrarySearch('');
@@ -19,6 +21,8 @@ export const closeLibraryPicker = () => {
 };
 
 export const handleReferenceUpload = async (id: string, file: File) => {
+    const refused = imageUploadProblem(file);
+    if (refused) { setError(`${refused}.`); return; }
     const setReferences = getSessionWriters().setReferences;
     const base64 = await fileToBase64(file);
     const mime = file.type || 'image/png';

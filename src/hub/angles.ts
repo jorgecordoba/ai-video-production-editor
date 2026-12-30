@@ -274,7 +274,8 @@ export const generateAnglesForReference = async (reference: ReferenceItem, plann
  * Asks before paid angles (#38): one view opens the full review, several open one list with the
  * total. Returns the approved views (the text as approved), or null when cancelled.
  */
-export const reviewAngles = async <T extends { name: string; baseUrl: string; jobs: AngleJob[] }>(items: T[]): Promise<T[] | null> => {
+/** `refuse`: why the text of a view is not sent, or ''. */
+export const reviewAngles = async <T extends { name: string; baseUrl: string; jobs: AngleJob[] }>(items: T[], refuse?: (text: string) => string): Promise<T[] | null> => {
     const { angleImageModel, referenceAspectRatio } = hub.get();
     const asStarted = rememberStart();
     const sameProject = conceptSessionGuard();
@@ -282,6 +283,8 @@ export const reviewAngles = async <T extends { name: string; baseUrl: string; jo
     assertImageModelCanRun(model, angleModelLabel(model));
     const jobs = items.flatMap((item) => item.jobs.map((job) => ({ item, job })));
     if (jobs.length === 0) return null;
+    const refused = jobs.map(({ job }) => refuse?.(job.prompt)).find(Boolean);
+    if (refused) throw new Error(refused);
     if (jobs.length === 1) {
         const { item, job } = jobs[0];
         const approved = await reviewDirectImage(editImageReview({
@@ -291,6 +294,7 @@ export const reviewAngles = async <T extends { name: string; baseUrl: string; jo
             images: [{ url: item.baseUrl, label: 'Image to turn', purpose: 'The angle is made from it', kind: 'composition' }],
             prompt: () => job.prompt,
             ownText: 'The reference\'s own prompt',
+            refuse,
         }));
         return approved ? items.map((entry) => (entry === item ? { ...entry, jobs: [{ ...job, prompt: approved.text }] } : entry)) : null;
     }
