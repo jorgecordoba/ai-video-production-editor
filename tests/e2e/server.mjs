@@ -493,7 +493,7 @@ const checks = {
       // The other tab has the project as it was before: its save would erase this one, so it is refused.
       await other.getByPlaceholder('In a world where...').fill('From the second tab.');
       const refusal = other.waitForEvent('dialog');
-      await other.keyboard.press('Control+s');
+      void other.keyboard.press('Control+s'); // it ends when the dialog is answered
       const dialog = await refusal;
       assert.match(dialog.message(), /saved in another window/);
       await dialog.accept();
