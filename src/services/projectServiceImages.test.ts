@@ -62,9 +62,6 @@ const everyImage = () => {
   live.set('https://cdn/1.png', image(21));
   return snapshot({
     characterSheetUrl: png(2), characterSheetVersions: [png(1), png(2)],
-    scaleReferenceUrl: png(3), turnaroundUrls: { front: png(4), back: png(5) },
-    expressionSet: [{ id: 'e1', label: 'Angry', url: png(6) }, { id: 'e2', label: 'Empty', url: '' }],
-    materialSwatches: [{ id: 'm1', label: 'Fur', url: png(7) }],
     ageVariants: [{ id: 'a1', label: 'Old', age: 70, imageUrl: 'blob:x/1', imageVersions: ['blob:x/1'] }, { id: 'a2', label: 'Todo', age: 40 }],
     creature: { concept: 'bear', clayUrl: png(8), claySheetUrl: png(9), faceUrl: 'https://cdn/1.png', finalUrl: png(10), materials: [{ id: 'c1', part: 'horn', material: 'bone', url: png(11) }, { id: 'c2', part: 'x', material: 'y' }] },
   }, {
@@ -78,14 +75,12 @@ test('every kind of image is saved as one file and comes back', async () => {
   const result = await saveProjectToFolder('/i1', state);
   assert.deepEqual(result.unreadableAssets, []);
   assert.doesNotMatch(JSON.stringify(saved['/i1']), /data:image|blob:|https:/);
-  assert.equal(writes.length, 16);
+  assert.equal(writes.length, 11);
 
   const project = await loadProjectFromFolder('/i1');
   const ref = project.references[0] as any;
   assert.deepEqual(ref.characterSheetVersions.map(byteOf), [1, 2]);
   assert.equal(ref.characterSheetUrl, ref.characterSheetVersions[1]);
-  assert.deepEqual([ref.scaleReferenceUrl, ref.turnaroundUrls.front, ref.turnaroundUrls.back, ref.expressionSet[0].url, ref.materialSwatches[0].url].map(byteOf), [3, 4, 5, 6, 7]);
-  assert.equal(ref.expressionSet[1].url, '');
   assert.deepEqual([ref.ageVariants[0].imageUrl, ref.ageVariants[0].imageVersions[0]].map(byteOf), [20, 20]);
   assert.equal(ref.ageVariants[1].age, 40);
   const { creature } = ref;
@@ -141,40 +136,40 @@ test('an opened project cannot make a save copy outside files or contact private
   assert.deepEqual(result.unreadableAssets, []);
   // The user's own pick in this session is copied.
   disk.set('/home/me/picked.png', image(5));
-  await saveProjectToFolder('/i10', snapshot({ scaleReferenceUrl: 'file:///home/me/picked.png' }));
-  assert.match(saved['/i10'].references[0].scaleReferenceUrl, /^media\//);
+  await saveProjectToFolder('/i10', snapshot({ characterSheetUrl: 'file:///home/me/picked.png' }));
+  assert.match(saved['/i10'].references[0].characterSheetUrl, /^media\//);
 });
 
 test('what one project keeps outside does not limit the next one', async () => {
   disk.set('/library/portrait.png', image(1));
   await saveProjectToFolder('/i13', snapshot({}));
-  saved['/i13'].references[0].scaleReferenceUrl = 'file:///library/portrait.png';
+  saved['/i13'].references[0].creature = { clayUrl: 'file:///library/portrait.png' };
   await saveProjectToFolder('/i14', snapshot({ characterSheetUrl: png(2) }));
   saved['/i13'].references[0].characterSheetUrl = `file:///i14/${saved['/i14'].references[0].characterSheetUrl}`;
   await openProject('/i13');
   await loadProjectFromFolder('/i14'); // read for the Library: the open project keeps its limits
-  await saveProjectToFolder('/i13', snapshot({ scaleReferenceUrl: 'file:///library/portrait.png' }));
-  assert.equal(saved['/i13'].references[0].scaleReferenceUrl, 'file:///library/portrait.png');
+  await saveProjectToFolder('/i13', snapshot({ creature: { clayUrl: 'file:///library/portrait.png' } }));
+  assert.equal(saved['/i13'].references[0].creature.clayUrl, 'file:///library/portrait.png');
   const project = await openProject('/i14');
-  await saveProjectToFolder('/i15', { ...snapshot({}), references: [{ ...project.references[0], scaleReferenceUrl: 'file:///library/portrait.png' }] } as any);
-  assert.match(saved['/i15'].references[0].scaleReferenceUrl, /^media/);
+  await saveProjectToFolder('/i15', { ...snapshot({}), references: [{ ...project.references[0], creature: { clayUrl: 'file:///library/portrait.png' } }] } as any);
+  assert.match(saved['/i15'].references[0].creature.clayUrl, /^media/);
   assert.match(saved['/i15'].references[0].characterSheetUrl, /^media/);
 });
 
 test('a failed open, or one during a save, keeps the limits of the open project', async () => {
   disk.set('/private.png', image(1));
   await saveProjectToFolder('/i17', snapshot({}));
-  saved['/i17'].references[0].scaleReferenceUrl = 'file:///private.png';
+  saved['/i17'].references[0].characterSheetUrl = 'file:///private.png';
   saved['/good'] = { ...saved['/i17'], references: [] };
   const project = await openProject('/i17');
   await assert.rejects(openProject('/missing'));
   const state = { ...snapshot({}), references: project.references } as any;
   await saveProjectToFolder('/i17', state);
-  assert.equal(saved['/i17'].references[0].scaleReferenceUrl, 'file:///private.png');
+  assert.equal(saved['/i17'].references[0].characterSheetUrl, 'file:///private.png');
   const saving = saveProjectToFolder('/i17', state);
   await openProject('/good');
   await saving;
-  assert.equal(saved['/i17'].references[0].scaleReferenceUrl, 'file:///private.png');
+  assert.equal(saved['/i17'].references[0].characterSheetUrl, 'file:///private.png');
   assert.deepEqual(writes, []);
 });
 
@@ -193,7 +188,7 @@ test('images named by an incoming update are not read from this computer; my own
 test('a public link that leads to a private address is refused', async () => {
   const plain = globalThis.fetch;
   globalThis.fetch = (async () => Object.defineProperty(new Response(image(1)), 'url', { value: 'http://127.0.0.1:8188/a.png' })) as typeof fetch;
-  const result = await saveProjectToFolder('/i19', snapshot({ scaleReferenceUrl: 'https://cdn.example.com/a.png' }));
+  const result = await saveProjectToFolder('/i19', snapshot({ characterSheetUrl: 'https://cdn.example.com/a.png' }));
   globalThis.fetch = plain;
   assert.equal(result.unreadableAssets.length, 1);
   assert.equal(writes.length, 0);
@@ -213,7 +208,7 @@ test('an angle inside project.json is never swapped, nor an outside one let in b
 });
 
 test('the cloud copy takes only media files and survives damaged entries', () => {
-  const raw = { storyBible: { extraAssets: 'x' }, references: [null, { creature: 'bad', turnaroundUrls: 'bad', characterSheetVersions: ['project.json', 'media/../project.json', 'media/./a.png', 'media\\a.png', 'media/a.png:s', '.', 'media/images/a.png'] }] };
+  const raw = { storyBible: { extraAssets: 'x' }, references: [null, { creature: 'bad', characterSheetVersions: ['project.json', 'media/../project.json', 'media/./a.png', 'media\\a.png', 'media/a.png:s', '.', 'media/images/a.png'] }] };
   assert.deepEqual(collectAssetPathsFromProjectJson(JSON.stringify(raw)), ['media/images/a.png']);
 });
 
@@ -251,7 +246,7 @@ test('files are named after what they really are', async () => {
   for (const [index, [content, ext]] of Object.entries(kinds).entries()) {
     writes = [];
     live.set(`https://cdn/${index}`, bytes(content)); // always served as image/png
-    await saveProjectToFolder(`/k${index}`, snapshot({ scaleReferenceUrl: `https://cdn/${index}` }));
+    await saveProjectToFolder(`/k${index}`, snapshot({ characterSheetUrl: `https://cdn/${index}` }));
     assert.equal(writes[0]?.split('.').pop() ?? null, ext, content);
   }
 });
@@ -271,13 +266,13 @@ test('entries without a usable name or id do not stop the save', async () => {
 });
 
 test('an image two characters share is one file', async () => {
-  live.set('https://cdn/scale.png', image(5));
-  const state = snapshot({ scaleReferenceUrl: 'https://cdn/scale.png' });
+  live.set('https://cdn/sheet.png', image(5));
+  const state = snapshot({ characterSheetUrl: 'https://cdn/sheet.png' });
   state.references.push({ ...state.references[0], id: 'r2', name: 'Other' });
   await saveProjectToFolder('/i6', state);
   assert.equal(writes.length, 1);
   assert.equal(fetched.filter((url) => url.startsWith('https:')).length, 1);
-  assert.equal(saved['/i6'].references[0].scaleReferenceUrl, saved['/i6'].references[1].scaleReferenceUrl);
+  assert.equal(saved['/i6'].references[0].characterSheetUrl, saved['/i6'].references[1].characterSheetUrl);
 });
 
 test('a dead sheet in use gives way to the last one left; a sheet turned off stays off', async () => {

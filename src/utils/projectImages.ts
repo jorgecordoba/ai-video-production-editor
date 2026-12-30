@@ -39,21 +39,12 @@ export const mapReferenceImages = <T extends Partial<Omit<ReferenceItem, 'outfit
     const value = (reference as Partial<ReferenceItem>)[key];
     if (value !== undefined && value !== null) (next as Partial<ReferenceItem>)[key] = build(value as NonNullable<ReferenceItem[K]>);
   };
-  const items = (type: string) => (value: Array<{ id: string; label: string; url: string }>) =>
-    list(value).map((item, index) => ({ ...item, url: mapOne(item.url, map, place(type, index + 1, item.id)) ?? '' }));
 
   set('characterSheetVersions', (value) => (Array.isArray(value) ? value : [])
     .map((url, index) => mapOne(url, map, place('sheet', index + 1))).filter((url): url is string => Boolean(url)));
   // A sheet in use that is dropped gives way to the last one left; none in use stays none.
   set('characterSheetUrl', (value) => mapOne(value, map, place('sheet')) ?? (value ? next.characterSheetVersions?.at(-1) : undefined));
   set('multiAngleMeta', (value) => mapAngleMeta(value, map, reference));
-  set('scaleReferenceUrl', (value) => mapOne(value, map, place('scale')));
-  set('expressionSet', items('expression'));
-  set('materialSwatches', items('swatch'));
-  set('turnaroundUrls', (value) => (!isRecord(value) ? undefined : {
-    ...value,
-    ...Object.fromEntries((['front', 'side', 'back'] as const).filter((view) => value[view]).map((view, index) => [view, mapOne(value[view], map, place('turnaround', index + 1))])),
-  }));
   set('ageVariants', (value) => list(value).map((variant): CharacterAgeVariant => mapVersions(variant, map, place('age', 1, variant.id))));
   set('creature', (value) => {
     if (!isRecord(value)) return undefined;

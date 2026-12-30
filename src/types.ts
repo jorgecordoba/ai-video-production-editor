@@ -847,9 +847,6 @@ export type ReferenceItem = {
   characterGoals?: string;
   characterArc?: string;
   designNotes?: string;
-  turnaroundUrls?: { front?: string; side?: string; back?: string };
-  expressionSet?: Array<{ id: string; label: string; url: string }>;
-  materialSwatches?: Array<{ id: string; label: string; url: string }>;
   /** Three-view sheet (full-body front with hidden face, full-body back, front close-up); preferred identity reference for renders. */
   characterSheetUrl?: string;
   /** A new main image was made after the angle views (#66): they show an older look and are not sent with it. */
@@ -859,8 +856,6 @@ export type ReferenceItem = {
   /** Creature workshop: clay → real face → material swatches → combined makeup-test photo. */
   creature?: CreatureWorkshop;
   creatureBusyStep?: string | null;
-  scaleReferenceUrl?: string;
-  scaleReferenceNote?: string;
   swimsuitBaseUrl?: string;
   outfits?: CharacterOutfit[];
   /** Age the base reference depicts; age variants are derived from it. */

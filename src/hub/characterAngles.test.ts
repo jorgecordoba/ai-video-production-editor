@@ -80,7 +80,7 @@ test('Simple shows the basics of a character, what it has and what is open; Pro 
   assert.deepEqual(tabs(person()), ['portrait', 'profile']);
   assert.deepEqual(tabs(person({ multiAngleMeta: [view('left', 'l1')], ageVariants: [{ id: 'a' }] })), ['portrait', 'angles', 'ages', 'profile']);
   assert.deepEqual(tabs(person({ swimsuitBaseUrl: 'x' }), 'sheet'), ['portrait', 'sheet', 'outfits', 'profile']);
-  assert.deepEqual(tabs(person({ turnaroundUrls: { front: 'x' } })), ['portrait', 'sheet', 'profile']);
+  assert.deepEqual(tabs(person({ characterSheetVersions: ['x'] })), ['portrait', 'sheet', 'profile']);
   assert.deepEqual(tabs(person({ isCreature: true })), ['portrait', 'profile', 'creature']);
   app.mode.setUiMode('pro');
   assert.deepEqual(tabs(person()), ['portrait', 'angles', 'sheet', 'outfits', 'ages', 'profile']);

@@ -15,7 +15,6 @@ import { CharacterPortraitTab } from './characterSheet/CharacterPortraitTab.tsx'
 import { CharacterProfileTab } from './characterSheet/CharacterProfileTab.tsx';
 import { CharacterRail } from './characterSheet/CharacterRail.tsx';
 import { CharacterOutfitsPanel, OutfitModelBar } from './characterSheet/CharacterOutfitsPanel.tsx';
-import { LookReferences } from './characterSheet/LookReferences.tsx';
 import { SheetModelNote, SheetModelPicker } from './characterSheet/SheetModelPicker.tsx';
 import { HubWindow } from './HubWindow.tsx';
 
@@ -56,18 +55,15 @@ const Sheet = observer(function Sheet({ character }: { character: ReferenceItem 
                         {open === 'portrait' && <CharacterPortraitTab character={character} />}
                         {open === 'angles' && <CharacterAnglesTab character={character} />}
                         {open === 'sheet' && (
-                            <>
-                                <ReferenceSheetTab
-                                    character={character}
-                                    picker={<SheetModelPicker name="Model of the 3-View Sheet" value={sheetImageModel} onChange={setSheetImageModel} fromImage={Boolean(character.imageUrl)} same={describeSheetModel(sheetModelOf(character, 'project'), character.imageUrl).label} prices={[{ per: 'image', price: sheetNow.priceOf('16:9') }]} />}
-                                    note={<SheetModelNote now={sheetNow} />}
-                                    canGenerate={!sheetNow.problem}
-                                    onGenerate={() => void handleGenerateCharacterSheet(id)}
-                                    onUpdate={update}
-                                    onViewFull={onViewFull}
-                                />
-                                <LookReferences character={character} />
-                            </>
+                            <ReferenceSheetTab
+                                character={character}
+                                picker={<SheetModelPicker name="Model of the 3-View Sheet" value={sheetImageModel} onChange={setSheetImageModel} fromImage={Boolean(character.imageUrl)} same={describeSheetModel(sheetModelOf(character, 'project'), character.imageUrl).label} prices={[{ per: 'image', price: sheetNow.priceOf('16:9') }]} />}
+                                note={<SheetModelNote now={sheetNow} />}
+                                canGenerate={!sheetNow.problem}
+                                onGenerate={() => void handleGenerateCharacterSheet(id)}
+                                onUpdate={update}
+                                onViewFull={onViewFull}
+                            />
                         )}
                         {open === 'outfits' && (
                             <div className="pk-stack char-form">

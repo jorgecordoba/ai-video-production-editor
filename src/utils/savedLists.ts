@@ -10,7 +10,7 @@ export const listOf = <T,>(value: T[] | null | undefined): T[] => (Array.isArray
 const isText = (value: unknown) => typeof value === 'string';
 /** Lists of texts, and of groups of fields, that shots, references and outfits have. Many screens go through them without looking. */
 const TEXT_LISTS = ['imageVersionPaths', 'videoVersionPaths', 'imageVersions', 'videoVersions', 'visualTriggers', 'analysisNotes', 'multiAnglePaths', 'multiAngleUrls', 'anglePresetIds', 'tags', 'consistencyLocks', 'environmentCoverageZones', 'characterSheetVersions', 'clothingReferencePaths', 'clothingReferenceUrls', 'referencePaths', 'referenceUrls'];
-const RECORD_LISTS = ['pendingVideoVersions', 'contextReferences', 'filmingReferences', 'filmingAudioReferences', 'runwayDrafts', 'runwayPendingTasks', 'videoReviews', 'multiAngleMeta', 'customAnglePresets', 'expressionSet', 'materialSwatches', 'outfits', 'ageVariants', 'garmentPieces'];
+const RECORD_LISTS = ['pendingVideoVersions', 'contextReferences', 'filmingReferences', 'filmingAudioReferences', 'runwayDrafts', 'runwayPendingTasks', 'videoReviews', 'multiAngleMeta', 'customAnglePresets', 'outfits', 'ageVariants', 'garmentPieces'];
 /** The record with those lists put right: what is not a list is an empty one, and out go its entries of another type. The same one when all is well. */
 export const withLists = <T extends object>(record: T, depth = 0): T => {
   const fixed: Record<string, unknown> = {};
@@ -29,15 +29,18 @@ export const withLists = <T extends object>(record: T, depth = 0): T => {
 };
 
 /** Texts of a reference that are drawn or searched without looking. */
-const REFERENCE_TEXTS = ['name', 'description', 'prompt', 'generatedBy', 'consistencyNotes', 'scaleReferenceNote', 'personalityNotes', 'voiceNotes', 'speechStyle', 'gestureNotes', 'doDontRules', 'backstory', 'characterGoals', 'characterArc', 'designNotes'];
-const LABELLED_LISTS = ['multiAngleMeta', 'customAnglePresets', 'expressionSet', 'materialSwatches', 'outfits', 'ageVariants'];
+const REFERENCE_TEXTS = ['name', 'description', 'prompt', 'generatedBy', 'consistencyNotes', 'personalityNotes', 'voiceNotes', 'speechStyle', 'gestureNotes', 'doDontRules', 'backstory', 'characterGoals', 'characterArc', 'designNotes'];
+const LABELLED_LISTS = ['multiAngleMeta', 'customAnglePresets', 'outfits', 'ageVariants'];
+/** The "Additional look references" of before #241: no generator read them, so they are left out when a project opens. */
+const REMOVED_FIELDS = ['turnaroundUrls', 'expressionSet', 'materialSwatches', 'scaleReferenceUrl', 'scaleReferenceNote'];
+const withoutRemoved = <T extends object>(entry: T): T => (REMOVED_FIELDS.some((name) => name in entry) ? Object.fromEntries(Object.entries(entry).filter(([name]) => !REMOVED_FIELDS.includes(name))) as T : entry);
 const saysSwimwear = ({ name, description, prompt }: Record<string, unknown>) => showsAdultGarment([name, description, prompt] as string[]);
 const PART_TEXTS = ['label', 'name', 'description', 'prompt'];
 const textsFixed = (record: Record<string, unknown>, names: string[]): Record<string, unknown> => Object.fromEntries(names.filter((name) => record[name] != null && typeof record[name] !== 'string').map((name) => [name, typeof record[name] === 'number' ? String(record[name]) : '']));
 
 /** The references of a saved project: their lists, and the texts that every page writes and searches without looking. */
 export const referencesOf = <T extends object>(saved: T[] | null | undefined): T[] => listOf(saved).map((entry) => {
-  const item = withLists(entry) as Record<string, unknown>;
+  const item = withLists(withoutRemoved(entry)) as Record<string, unknown>;
   const fixed = textsFixed(item, REFERENCE_TEXTS);
   // "Character" is a character: read as of no kind, it would be in no list and out of the rule of its age.
   const kind = typeof item.type === 'string' ? item.type.trim().toLowerCase() : '';

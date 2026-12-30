@@ -3896,3 +3896,8 @@ The user said yes to the redesign of Personal - UX Designer, with four decisions
 - **Left for later:** the face, the materials and *Combine* of the Creature Workshop still run only on fal or Higgsfield (#240).
 - **Personal - QA:** passed on its nine points, with one key of each provider and none, in both themes and at 400 px. A double click asks once and makes one request. Nothing was paid.
 - **Checks:** 1885 unit tests pass (2 only for Windows), the ten browser suites, types and the public release check.
+
+## 2026-12-30: Additional look references are gone (#241)
+
+- **Decided by the user:** remove them unless they had a use. They had none of their own: turnarounds are the *Angles* and the *3-View Sheet*, materials are in the *Creature Workshop*, scale fits in *Consistency notes*, and an expression belongs to a shot. No generator read them.
+- **An older project** opens as always: `referencesOf` (`src/utils/savedLists.ts`) leaves the five fields out without a word, as the user asked. Other fields that this version does not know are still kept (#95). The image files stay in the folder of the project.

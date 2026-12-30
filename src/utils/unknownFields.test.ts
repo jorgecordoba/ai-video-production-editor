@@ -84,8 +84,7 @@ const everyList = (project: Json) => {
   });
   Object.assign(project.references[0], {
     outfits: [{ id: 'o1', name: 'Coat', imagePath: image, garmentPieces: [{ id: 'g1', name: 'Hat', imagePath: image }], multiAnglePaths: [image], multiAngleMeta: [{ id: 'a1', url: image }] }],
-    expressionSet: [{ id: 'e1', label: 'Angry', url: image }], ageVariants: [{ id: 'v1', label: 'Old', age: 70, imageUrl: image }], creature: { concept: 'bear', materials: [{ id: 'c1', part: 'horn', material: 'bone', url: image }] },
-    turnaroundUrls: { front: image }, materialSwatches: [{ id: 's1', label: 'Fur', url: image }],
+    ageVariants: [{ id: 'v1', label: 'Old', age: 70, imageUrl: image }], creature: { concept: 'bear', materials: [{ id: 'c1', part: 'horn', material: 'bone', url: image }] },
   });
   Object.assign(project.storyBible, {
     scriptScenes: [{ id: 'sc1', number: 1, slugline: 'INT. HOUSE - DAY', text: 'INT. HOUSE - DAY' }], scriptRevisions: [{ id: 'r1', label: 'First', createdAt: at, script: 'Old' }],

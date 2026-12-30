@@ -70,9 +70,17 @@ test('a project whose lists have holes opens with the rest', async () => {
   assert.equal(opened.highestShotNumber, 3);
 });
 
+test('the look references of before #241 are left out, and the rest of the character stays', async () => {
+  const person = { id: 'r', type: 'character', name: 'Bo', description: 'd', prompt: 'p', characterSheetVersions: ['https://cdn/s.png'], retired: 'kept' };
+  const removed = { turnaroundUrls: { front: 'media/f.png' }, expressionSet: [{ id: 'e', label: 'Angry', url: 'media/e.png' }], materialSwatches: 'x', scaleReferenceUrl: 'media/s.png', scaleReferenceNote: 'two metres' };
+  const [plain, old] = [await open({ references: [person] }), await open({ references: [{ ...person, ...removed }] })].map(({ references }) => references);
+  assert.deepEqual(old, plain);
+  assert.equal((old[0] as any).retired, 'kept');
+});
+
 test('a shot or a reference whose fields have the wrong type opens with the rest (#109)', async () => {
   const shotFields = ['imageVersionPaths', 'videoVersionPaths', 'videoVersions', 'characters', 'products', 'contextReferences', 'filmingReferences', 'filmingAudioReferences', 'runwayDrafts', 'pendingVideoVersions', 'takeRecords', 'imageRecords', 'imagePath', 'videoPath', 'sketchPath', 'voiceoverPath', 'burstFrame', 'prompt', 'motionPrompt', 'scriptPassages'];
-  const referenceFields = ['imageVersionPaths', 'multiAnglePaths', 'multiAngleMeta', 'outfits', 'imagePath', 'expressionSet', 'characterSheetVersions', 'ageVariants', 'name'];
+  const referenceFields = ['imageVersionPaths', 'multiAnglePaths', 'multiAngleMeta', 'outfits', 'imagePath', 'characterSheetVersions', 'ageVariants', 'name'];
   for (const wrong of ['not-an-array', 7, {}, true, null, [null, 5]]) {
     for (const key of shotFields) {
       const { shotPrompts } = await open({ projectHub: { shotPrompts: [{ shot: 3, prompt: 'p', description: 'd', characters: [], environment: null, [key]: wrong }] } }).catch((error) => assert.fail(`shot.${key} = ${JSON.stringify(wrong)}: ${error.stack}`));

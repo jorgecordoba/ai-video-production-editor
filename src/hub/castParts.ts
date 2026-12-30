@@ -9,9 +9,6 @@ export type CastPart = { tab: CharacterSheetTab; label: string; count?: number }
 /** Simple shows the basics, what is already used and what is open; Pro shows everything (#234). */
 export const isPartShown = (used: unknown, isOpen = false) => app.get().uiMode === 'pro' || isOpen || Boolean(used);
 
-/** What the 3-View Sheet tab has besides the sheet: pictures and notes brought by the user. */
-const hasLookReferences = (character: ReferenceItem) => Boolean(character.characterSheetVersions?.length || Object.values(character.turnaroundUrls || {}).some(Boolean) || character.expressionSet?.length || character.materialSwatches?.length || character.scaleReferenceUrl || character.scaleReferenceNote);
-
 /** The parts of the sheet of a character. */
 export const sheetParts = (character: ReferenceItem, open: CharacterSheetTab): CastPart[] => {
     const parts: CastPart[] = [
@@ -23,5 +20,5 @@ export const sheetParts = (character: ReferenceItem, open: CharacterSheetTab): C
         { tab: 'profile', label: 'Profile' },
         ...(isCreatureReference(character) || character.creature ? [{ tab: 'creature' as const, label: 'Creature Workshop' }] : []),
     ];
-    return parts.filter(({ tab, count }) => tab === 'portrait' || tab === 'profile' || tab === 'creature' || isPartShown(count || (tab === 'outfits' && character.swimsuitBaseUrl) || (tab === 'sheet' && hasLookReferences(character)), tab === open));
+    return parts.filter(({ tab, count }) => tab === 'portrait' || tab === 'profile' || tab === 'creature' || isPartShown(count || (tab === 'outfits' && character.swimsuitBaseUrl) || (tab === 'sheet' && character.characterSheetVersions?.length), tab === open));
 };
