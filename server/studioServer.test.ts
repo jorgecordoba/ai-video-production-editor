@@ -12,7 +12,7 @@ import { after, before, describe, test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { gunzipSync } from 'node:zlib';
 import { contract, operations, testBackendContract, usable } from '../src/backend/backendContract.ts';
-import { connectHttpBackend, type HttpConnection } from '../src/backend/httpAdapter.ts';
+import { connectHttpBackend, takeStreamOf, type HttpConnection } from '../src/backend/httpAdapter.ts';
 import { HTTP_EVENTS, HTTP_OPERATIONS } from '../src/backend/httpOperations.ts';
 import type { BackendQuestion } from '../src/backend/client.ts';
 import { createGuards } from './guards.ts';
@@ -290,6 +290,41 @@ test('an answer that waits for the user frees its connection, and many can wait 
   await until(() => questions.length === 12 && statuses.filter((status) => status === 202).length === 12, 'all are asked, and their connections are free');
   for (const questionId of questions) await slow.client.consent!.answer({ questionId, accepted: false });
   assert.deepEqual(await Promise.all(waiting), Array(12).fill(null));
+});
+
+test('a tab without a stream hears its events too, and one in the background is not taken as closed (#236)', async () => {
+  const { root, ...folders } = makeFolders();
+  const server = await startStudioServer({ ...folders, roots: [folders.films], port: 0, env: {}, graceMs: 1500 }); // a tab asks every second
+  const session = await signIn(server);
+  const good = () => ({ cookie: session.cookie, 'x-studio-key': session.key, 'sec-fetch-site': 'same-origin' });
+  const page = await connectHttpBackend(`${server.origin}/api/v1`, session.key, asPage(server, session.cookie), undefined, async () => null);
+  pages.push(page);
+  const heard: unknown[] = [];
+  page.client.localAi!.onStreamEvent((event) => { heard.push(event); });
+  await wait(100);
+  server.broadcast('localAi:streamEvent', { id: 'one' });
+  await until(() => heard.length, 'an event without a stream');
+  await wait(1200);
+  assert.equal(heard.length, 1, 'each one once');
+  page.close();
+  // By hand: what is told while the tab is in the background waits for it, longer than for a closed one.
+  const id = 'a-page-in-the-background';
+  const ask = async (once: string, last = '') => (await raw(server.origin, 'GET', '/api/v1/events', { ...good(), 'x-studio-page': id, 'x-studio-once': once, ...(last ? { 'last-event-id': last } : {}) })).text;
+  await ask('hidden');
+  server.broadcast('localAi:streamEvent', { id: 'two' });
+  await wait(1800);
+  const missed = await ask('shown');
+  assert.match(missed, /"two"/);
+  assert.doesNotMatch(await ask('shown', /id: (\S+)/.exec(missed)![1]), /"two"/);
+  // A question waits however much is said after it.
+  void raw(server.origin, 'POST', '/api/v1/project/selectFolder', { ...good(), 'x-studio-page': id, origin: server.origin, 'x-studio-request': '1' }).catch(() => undefined);
+  await wait(100);
+  for (let count = 0; count < 2100; count += 1) server.broadcast('localAi:streamEvent', { id: 'many' });
+  assert.match(await ask('shown'), /consent\.onQuestion/);
+  await wait(1800);
+  assert.doesNotMatch(await ask('shown'), /event: /, 'a tab in front that asks no more has gone');
+  await server.close();
+  rmSync(root, { recursive: true, force: true });
 });
 
 describe('the server', () => {
@@ -603,6 +638,11 @@ describe('the server', () => {
     const second = await read({ 'last-event-id': last });
     await until(() => second.text().includes('"two"'), 'what was told meanwhile');
     assert.doesNotMatch(second.text(), /"one"/);
+    // A question without a stream that comes late does not take the stream away (#236).
+    assert.match((await raw(server.origin, 'GET', '/api/v1/events', { ...headers, 'x-studio-once': 'shown' })).text, /"two"/);
+    await wait(400);
+    server.broadcast('localAi:streamEvent', { id: 'after' });
+    await until(() => second.text().includes('"after"'), 'the stream goes on');
     second.stop();
     await wait(400);
     const third = await read({ 'last-event-id': last });
@@ -610,6 +650,22 @@ describe('the server', () => {
     server.broadcast('localAi:streamEvent', { id: 'three' });
     await until(() => third.text().includes('"three"'), 'a page that comes back late hears again');
     third.stop();
+  });
+
+  test('only a few tabs of a browser keep a stream, and one that goes away leaves its place (#236)', async () => {
+    const held = new Set<string>();
+    const request = async (name: string, _options: unknown, work: (lock: object | null) => unknown) => {
+      if (held.has(name)) return work(null);
+      held.add(name);
+      try { return await work({ name }); } finally { held.delete(name); }
+    };
+    const takeStream = takeStreamOf({ request } as never);
+    const taken = await Promise.all([1, 2, 3, 4].map(() => takeStream()));
+    assert.ok(taken.every(Boolean) && held.size === 4);
+    assert.equal(await takeStream(), null);
+    taken[1]!();
+    await wait(10);
+    assert.ok(await takeStream());
   });
 
   test('two tabs that save the same project leave a whole one, and the late one is told', async () => {

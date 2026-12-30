@@ -3863,3 +3863,11 @@ The user said yes to the redesign of Personal - UX Designer, with four decisions
 - **Cards of 205 px in a window of 1100 px (fixed):** the smallest card was in `rem`, and the letter is smaller there. The check of `ui.mjs` passed when it measured while the side menu was moving; it now waits until the width stays the same. A check of a colour waits too.
 - **From Personal - QA (fixed):** at 400 px the tools of the step stayed over the tabs when the page was moved; they move with the page now under 640 px. Nothing serious found.
 - **Limits:** see handover, Next steps.
+
+## 2026-12-30: The project opens however many tabs there are (#236)
+
+- **Reported by the user:** the app stayed on "Opening your last project…" and "Updating latest API prices…".
+- **Why:** each tab kept a connection for its events, and a browser opens six to one address. `npm start` opens a tab each time and the older ones come back by themselves (#152), so the sixth had none left for its own requests.
+- **Now:** at most four tabs keep a stream (`takeStreamOf`, Web Locks). The others ask with `X-Studio-Once` every second, and every five in the background; the server keeps those for 150 s, because a browser may let their clocks run once a minute. A tab that closes says so.
+- **From the reviews (fixed):** a late question without a stream could cut an open one and end a living page; the place of a stream was kept while a tab came back; events that the page has are no longer kept or sent again; a question, the end of a call and a call of an agent are never dropped to make room.
+- **Limit:** a background tab without a stream that the browser kills counts as open for up to 150 s.

@@ -34,14 +34,38 @@ const formOf = (payload: any) => {
 };
 const hasBytes = (payload: any) => isBytes(payload?.data) || (Array.isArray(payload?.assets) && payload.assets.some((asset: any) => isBytes(asset?.data)));
 
+/** Takes one of the few streams of this browser, and gives what lets it go; null when all are taken. */
+export type TakeStream = () => Promise<(() => void) | null>;
+/** A browser opens six connections to a server, for all its tabs: the rest are for what the tabs ask (#236). */
+const MOST_STREAMS = 4;
+/** A tab that goes away, however it does, lets its lock go. */
+export const takeStreamOf = (locks: Pick<LockManager, 'request'>): TakeStream => async () => {
+  for (let index = 0; index < MOST_STREAMS; index += 1) {
+    const release = await new Promise<(() => void) | null>((resolve) => {
+      locks.request(`studio-events-${index}`, { ifAvailable: true }, (lock) => (lock ? new Promise<void>((done) => { resolve(done); }) : resolve(null))).catch(() => resolve(null));
+    }).catch(() => null); // refused at once
+    if (release) return release;
+  }
+  return null;
+};
+const isHidden = () => typeof document !== 'undefined' && document.visibilityState === 'hidden';
+/** Until it is time to ask again, or the tab is shown or hidden. */
+const untilNextAsk = (signal: AbortSignal) => new Promise<void>((resolve) => {
+  if (signal.aborted) { resolve(); return; }
+  const go = () => { clearTimeout(timer); signal.removeEventListener('abort', go); globalThis.document?.removeEventListener('visibilitychange', go); resolve(); };
+  const timer = setTimeout(go, isHidden() ? 5000 : 1000);
+  signal.addEventListener('abort', go, { once: true });
+  globalThis.document?.addEventListener('visibilitychange', go);
+});
+
 type Start = { mode: any; live: string[]; agents: boolean; hostFolder?: StudioBackendClient['hostFolder']; keys: KeyState; folders: Array<{ folderPath: string; projectId: string }> };
 
 /**
  * `base` is the address of the API, as in "http://127.0.0.1:4310/api/v1", and `key` the page's half of the session.
  * `latestKey`: the key that this browser has now, which another tab may have got from a server started again (#152).
- * `request` is replaced only in tests.
+ * `request` is replaced only in tests. `takeStream`: without one, the page always has a stream.
  */
-export const connectHttpBackend = async (base: string, key: string, request: typeof fetch = (input, init) => fetch(input, init), latestKey: () => string = () => key): Promise<HttpConnection> => {
+export const connectHttpBackend = async (base: string, key: string, request: typeof fetch = (input, init) => fetch(input, init), latestKey: () => string = () => key, takeStream: TakeStream = async () => () => undefined): Promise<HttpConnection> => {
   const own = { 'X-Studio-Page': crypto.randomUUID(), 'X-Studio-Key': key };
   const listeners = new Map<string, Set<Listener>>();
   const waiting = new Map<string, () => void>();
@@ -121,22 +145,39 @@ export const connectHttpBackend = async (base: string, key: string, request: typ
     return { answer: JSON.parse(new TextDecoder().decode(answer)) as RelayAnswer, body: response.body };
   };
 
+  /** A tab in the background asks less often, and the server waits longer for it. One that is being closed says so. */
+  let isLeaving = false;
+  let hasStream = false;
+  let lastId = '';
+  const heard = () => (lastId ? { 'Last-Event-ID': lastId } : {});
+  const once = () => ({ 'X-Studio-Once': isHidden() && !isLeaving ? 'hidden' : 'shown' });
+  globalThis.addEventListener?.('pagehide', () => {
+    isLeaving = true;
+    if (!hasStream && !isEnded) void request(`${base}/events`, { headers: { ...own, ...heard(), ...once() }, keepalive: true }).catch(() => undefined);
+  }, { signal: closing.signal });
+  globalThis.addEventListener?.('pageshow', () => { isLeaving = false; }, { signal: closing.signal });
+
   const listen = async () => {
     streaming.abort();
     const { signal } = streaming = new AbortController();
-    let lastId = '';
-    for (let failures = 0; !signal.aborted;) {
+    lastId = '';
+    for (let failures = 0, isFollowing = false; !signal.aborted;) {
+      let release = await takeStream();
       try {
+        if (signal.aborted) return;
+        hasStream = Boolean(release);
         const sentKey = own['X-Studio-Key'];
-        const response = await request(`${base}/events`, { headers: { ...own, ...(lastId ? { 'Last-Event-ID': lastId } : {}) }, signal, cache: 'no-store' });
+        const response = await request(`${base}/events`, { headers: { ...own, ...heard(), ...(release ? {} : once()) }, signal, cache: 'no-store' });
         // With the new key comes another stream; until there is one, there is nothing to hear.
-        if (response.status === 401) { if (sentKey === own['X-Studio-Key'] && !await comeBack()) end(); return; }
+        if (response.status === 401) { release?.(); release = null; if (sentKey === own['X-Studio-Key'] && !await comeBack()) end(); return; }
         if (!response.ok || !response.body) throw new Error('No events.');
-        for (const wake of [...waiting.values()]) wake(); // some may have ended while there was no stream
+        if (!isFollowing) for (const wake of [...waiting.values()]) wake(); // some may have ended while there was no stream
+        isFollowing = !release;
         const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
         let text = '';
         for (;;) {
           const { value, done } = await reader.read();
+          if (signal.aborted) return; // another one listens now, maybe to a server started again
           if (done) break;
           failures = 0;
           const blocks = (text + value).split('\n\n');
@@ -149,7 +190,8 @@ export const connectHttpBackend = async (base: string, key: string, request: typ
             if (fields.event === 'calls.onDone') { const wake = waiting.get(value.callId); if (wake) wake(); else ready.add(value.callId); } else emit(fields.event, value);
           }
         }
-      } catch { /* opened again below */ }
+        if (!release) { await untilNextAsk(signal); continue; }
+      } catch { isFollowing = false; /* opened again below */ } finally { release?.(); }
       failures += 1;
       if (!signal.aborted) await wait(Math.min(5000, 250 * failures));
     }
@@ -236,7 +278,7 @@ export const startHttpBackend = async () => {
   }
   const own = window.fetch.bind(window);
   try {
-    const { client, keys, ask, comeBack } = await connectHttpBackend(new URL(path, window.location.origin).href, localStorage.getItem(KEY) ?? '', own, () => localStorage.getItem(KEY) ?? '');
+    const { client, keys, ask, comeBack } = await connectHttpBackend(new URL(path, window.location.origin).href, localStorage.getItem(KEY) ?? '', own, () => localStorage.getItem(KEY) ?? '', navigator.locks && takeStreamOf(navigator.locks));
     // The address of a server that was started again, opened in another tab.
     window.addEventListener('storage', (event) => { if (event.key === KEY) void comeBack(); });
     installKeptKeys(Storage.prototype, await moveKeysToServer(localStorage, client.providers!, keys), client.providers!.onKeys);

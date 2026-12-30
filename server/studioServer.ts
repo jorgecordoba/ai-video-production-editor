@@ -335,6 +335,8 @@ export const startStudioServer = async ({ dataFolder, roots: rootFolders, port =
   });
   app.get(`${API}/events`, (c) => {
     const page = pageOf(c);
+    const once = c.req.header('x-studio-once');
+    if (once) return new Response(`: once\n\n${page.missed(c.req.header('last-event-id') ?? '', once === 'hidden')}`, { headers: { 'Content-Type': 'text/event-stream' } });
     let close = () => {};
     const stream = new ReadableStream<Uint8Array>({
       start: (controller) => {

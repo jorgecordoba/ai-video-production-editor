@@ -1241,9 +1241,10 @@ paths:
       x-http-only: true
       parameters:
         - { name: Last-Event-ID, in: header, schema: { type: string } }
+        - { name: X-Studio-Once, in: header, description: 'For a tab without a stream, because a browser opens six connections for all its tabs: what was told until now, and the answer ends. `hidden`: the tab is in the background and will ask later', schema: { type: string, enum: [shown, hidden] } }
       responses:
         '200':
-          description: The stream; it stays open
+          description: The stream; it stays open, but with `X-Studio-Once`
           content:
             text/event-stream: { schema: { type: string } }
         default: { $ref: '#/components/responses/Failed' }

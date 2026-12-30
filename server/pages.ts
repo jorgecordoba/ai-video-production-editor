@@ -9,10 +9,15 @@ import { eventOf } from './operations.ts';
 
 /** A stream that breaks is opened again at once; a page that was closed or loaded again is not coming back. */
 const GRACE_MS = 10_000;
+/** A tab in the background without a stream (#236): browsers let its clocks run once a minute. */
+const HIDDEN_GRACE_MS = 150_000;
 const MOST_KEPT = 2000;
 const MOST_PAGES = 50;
 
-type Sent = { id: number; text: string };
+/** Something waits for these: they are never dropped to make room for text that comes in small pieces. */
+const ALWAYS_KEPT = /^(consent\.onQuestion|calls\.onDone|studioTools\.onCall)$/;
+
+type Sent = { id: number; event: string; text: string };
 export class Page extends EventEmitter {
   readonly id: string;
   /** Of this opening: after a restart of the server the same page counts its events again. */
@@ -30,26 +35,35 @@ export class Page extends EventEmitter {
   send(channel: string, payload: unknown) { if (eventOf[channel]) this.tell(eventOf[channel], payload); }
   tell(event: string, payload: unknown) {
     if (this.#isGone) return;
-    const sent = { id: ++this.#last, text: `id: ${this.#opening}-${this.#last}\nevent: ${event}\ndata: ${JSON.stringify(payload ?? null)}\n\n` };
+    const sent = { id: ++this.#last, event, text: `id: ${this.#opening}-${this.#last}\nevent: ${event}\ndata: ${JSON.stringify(payload ?? null)}\n\n` };
     this.#kept.push(sent);
-    if (this.#kept.length > MOST_KEPT) this.#kept.shift();
+    if (this.#kept.length > MOST_KEPT) this.#kept.splice(Math.max(0, this.#kept.findIndex((one) => !ALWAYS_KEPT.test(one.event))), 1);
     this.#write?.(sent.text);
   }
   /** Opens its stream, from the event after `lastId`. Returns what closes it. */
   listen(write: (text: string) => void, lastId: string) {
-    const last = lastId.startsWith(`${this.#opening}-`) ? Number(lastId.split('-')[1]) : 0;
     clearTimeout(this.#leaving);
     this.#write = write;
-    for (const sent of this.#kept) if (sent.id > last) write(sent.text);
+    for (const text of this.#after(lastId)) write(text);
     return () => {
       if (this.#write !== write) return; // another one took its place
       this.#write = null;
       this.#leaveSoon();
     };
   }
-  #leaveSoon() {
+  /** What was told after `lastId`, for a tab that asks now and then instead of keeping a stream. */
+  missed(lastId: string, isHidden: boolean) {
+    if (!this.#write) this.#leaveSoon(isHidden ? Math.max(this.#graceMs, HIDDEN_GRACE_MS) : this.#graceMs); // its stream may be open already
+    return this.#after(lastId).join('');
+  }
+  #after(lastId: string) {
+    const last = lastId.startsWith(`${this.#opening}-`) ? Number(lastId.split('-')[1]) || 0 : 0;
+    this.#kept = this.#kept.filter((sent) => sent.id > last); // the page has the others
+    return this.#kept.map((sent) => sent.text);
+  }
+  #leaveSoon(graceMs = this.#graceMs) {
     clearTimeout(this.#leaving);
-    this.#leaving = setTimeout(() => this.leave(), this.#graceMs);
+    this.#leaving = setTimeout(() => this.leave(), graceMs);
     this.#leaving.unref();
   }
   leave() {

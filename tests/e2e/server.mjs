@@ -544,6 +544,21 @@ const checks = {
     } finally { await studio.close(); }
   },
 
+  'the project opens in every tab, also with more of them than connections of a browser (#236)': async () => {
+    const studio = await startApp({ roots: [work] });
+    try {
+      await openProject(studio, makeProject('legacy', join(work, 'many tabs')));
+      for (let count = 2; count <= 8; count += 1) {
+        const tab = await studio.newPage();
+        await tab.getByText('Updating latest API prices').waitFor({ state: 'detached', timeout: 15_000 });
+        await tab.getByTestId('project-gate').waitFor({ state: 'detached', timeout: 15_000 });
+        await tab.locator('[data-studio-action="workspace:project"]').first().waitFor();
+        // One of those without a stream says that it goes.
+        if (count === 7) await Promise.all([studio.context.waitForEvent('request', (request) => request.headers()['x-studio-once'] === 'shown' && request.url().endsWith('/events')), tab.reload()]);
+      }
+    } finally { await studio.close(); }
+  },
+
   'a page that was open when the server was started again saves what it has (#152)': async () => {
     const folder = makeProject('legacy', join(work, 'restarted'));
     const studio = await startApp({ roots: [work], localStorage: { autosave_settings_v1: JSON.stringify({ enabled: true, debounceMs: 3000, minIntervalMs: 15000 }) } });
