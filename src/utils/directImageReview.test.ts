@@ -52,7 +52,6 @@ test('several images: count, total, one unknown price means no total', () => {
   assert.deepEqual(mixed.lines, ['[$0.10] A0', '[$0.20] A1']);
   assert.match(batch([price(0.1), null]).cost, /no price/);
   assert.deepEqual(same.texts, ['t0', 't1']);
-  assert.equal(same.focusCancel, true);
   const free: ImagePrice = { usd: 0, label: 'free (runs on your computer)', source: null };
   assert.match(batch([free, free]).headline, /free on your computer/);
 });

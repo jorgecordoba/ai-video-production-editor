@@ -14,7 +14,7 @@ const MEDIA_WORKSPACE_PRIORITY: AppHistoryDomain[] = ['media', 'timeline', 'shot
 const DEFAULT_PRIORITY: AppHistoryDomain[] = ['references', 'shots', 'media', 'timeline'];
 
 const getWorkspacePriority = (workspace: Workspace): AppHistoryDomain[] => {
-  if (workspace === 'PROJECT' || workspace === 'OUTFIT') {
+  if (workspace === 'PROJECT') {
     return PROJECT_WORKSPACE_PRIORITY;
   }
   if (workspace === 'EDIT') {

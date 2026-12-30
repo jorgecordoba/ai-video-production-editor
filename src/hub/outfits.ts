@@ -573,7 +573,6 @@ export const confirmPlannedOutfits = async (plans: Array<{ character: ReferenceI
             ownText: 'The planned outfit',
             refuse: (text) => outfitProblem(character, outfit, text),
             warning: warnings.join(' ') || undefined,
-            focusCancel: true,
         }), { always: warnings.length > 0 });
         return approved ? new Map([[outfit.id, { urls, model, prompt: approved.text }]]) : null;
     }

@@ -230,7 +230,6 @@ export const editImageReview = (input: {
     ownText: string;
     lockedText?: string;
     warning?: string;
-    focusCancel?: boolean;
     /** Why a text is not sent, or ''. */
     refuse?: (text: string) => string;
 }) => {
@@ -256,7 +255,6 @@ export const editImageReview = (input: {
         ownText: input.ownText,
         lockedText: input.lockedText,
         warning: input.warning,
-        focusCancel: input.focusCancel,
     });
 };
 

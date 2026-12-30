@@ -3944,3 +3944,10 @@ The user said yes to the redesign of Personal - UX Designer, with four decisions
 - **Reviews:** Neon (4 HIGH), Security (Claude), Security (Alt) (1 HIGH), UX (7 changes), two rounds: all fixed. Among them, a price of variants that left out the current image, a tap on a phone that pressed what was behind the help, and the help painted over the question about money.
 - **QA:** one HIGH, fixed: in a browser without popovers, answering any question broke the page (`closeHelp` gave React a value that is not a function). `tests/e2e/ui.mjs` (help) covers it. The rest passed: mouse and keyboard, three widths, both themes, prices of the workshop and of the variants of Environments equal to their review. Not tried by hand: a real touch screen, and the variants of Props and Branding (a unit test compares them).
 - **CI:** the first run stopped at its limit of 8 minutes. A browser test ("two tabs") waited for a key press to end while the dialog that the key had opened waited for its answer: a race of the test, older than this, and not of the app. It answers the dialog first now (1 of 6 runs hung before, none of 12 after).
+
+## 2026-12-30: The review before paying has the focus on Cancel, and the Outfit workspace is gone (#235, two parts)
+
+- **Before:** in the review of one image or one film, the focus was on the button that pays: an Enter still held down could pay.
+- **Now** the focus is on Cancel in every review, one or many, image or film (`FilmingReviewPanel.tsx`). `focusCancel` is gone. A browser test (`mock.mjs`) presses the key of before: it neither answers nor pays.
+- **Removed:** `OutfitWorkspace.tsx`, which no button opened. A start page saved as Outfit opens Project.
+- **Still open in #235:** the bar at 400 px, the focus back to its button after closing the review, and the notice of an outfit that is refused.

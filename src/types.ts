@@ -2,7 +2,6 @@
 
 export type Workspace =
   | 'PROJECT'
-  | 'OUTFIT'
   | 'ASSET_LIBRARY'
   | 'EDIT'
   | 'IMAGE_GEN'

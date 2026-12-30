@@ -59,9 +59,7 @@ const Shell: React.FC<{ title: string; testId: string; children: React.ReactNode
 export const FilmingReviewPanel: React.FC<{
   request: FilmingReviewRequest;
   onDecide: (decision: FilmingReviewDecision) => void;
-  /** Enter must not pay. */
-  focusCancel?: boolean;
-}> = ({ request, onDecide, focusCancel }) => {
+}> = ({ request, onDecide }) => {
   const [excluded, setExcluded] = useState<string[]>(() => [...(request.initiallyExcluded || [])]);
   // The text as the app would send it with the current ticks; the user's own text once they type.
   const baseline = useMemo(() => (request.promptFor ? request.promptFor(excluded) : request.prompt), [request, excluded]);
@@ -69,15 +67,14 @@ export const FilmingReviewPanel: React.FC<{
   const prompt = typed ?? baseline;
   const setPrompt = (text: string | null) => setTyped(text);
   const [dontAskAgain, setDontAskAgain] = useState(false);
-  const filmButton = useRef<HTMLButtonElement | null>(null);
   const cancelButton = useRef<HTMLButtonElement | null>(null);
   useEscape(() => onDecide({ approved: false }));
   const edited = typed !== null && typed.trim() !== baseline.trim();
   const empty = prompt.trim().length === 0;
   const problem = !empty && request.problemFor ? request.problemFor(excluded, prompt) : null;
   const warning = request.warningFor?.(prompt) || null;
-  // With a warning, Enter must not pay: Cancel has the focus.
-  useEffect(() => { (warning || request.focusCancel || focusCancel ? cancelButton : filmButton).current?.focus(); }, []);
+  // Enter must not pay: Cancel has the focus (#235).
+  useEffect(() => { cancelButton.current?.focus(); }, []);
   const cost = request.costFor ? request.costFor(excluded) : request.costPerTake;
   const frames = request.images.filter((image) => image.kind !== 'reference');
   const refs = request.images.filter((image) => image.kind === 'reference');
@@ -99,7 +96,7 @@ export const FilmingReviewPanel: React.FC<{
             Don't ask again for this project
           </label>
           <button ref={cancelButton} type="button" className="app-button app-secondary" data-testid="filming-review.cancel" onClick={() => onDecide({ approved: false })}>Cancel</button>
-          <button ref={filmButton} type="button" className="app-button app-primary" data-testid="filming-review.film" disabled={empty || Boolean(problem)}
+          <button type="button" className="app-button app-primary" data-testid="filming-review.film" disabled={empty || Boolean(problem)}
             title={empty ? 'The text is empty: type a prompt or undo your edits' : problem || undefined}
             onClick={() => onDecide({ approved: true, prompt, excludedUrls: excluded, dontAskAgain, edited })}>
             {action}{cost ? ` · ${cost}` : ''}
@@ -216,9 +213,7 @@ export const FilmingBatchReviewPanel: React.FC<{
   onDecide: (approved: boolean) => void;
   /** 'image': "Generate all" for storyboard images (#33). */
   variant?: 'video' | 'image';
-  focusCancel?: boolean;
-}> = ({ summary, onDecide, variant, focusCancel }) => {
-  const onCancel = Boolean(summary.warnings?.length || summary.focusCancel || focusCancel);
+}> = ({ summary, onDecide, variant }) => {
   useEscape(() => onDecide(false));
   const isImage = variant === 'image';
   return (
@@ -227,8 +222,8 @@ export const FilmingBatchReviewPanel: React.FC<{
       testId={isImage ? 'image-batch-review' : 'filming-batch-review'}
       footer={(
         <>
-          <button type="button" className="app-button app-secondary" data-testid="filming-batch-review.cancel" onClick={() => onDecide(false)} autoFocus={onCancel}>Cancel</button>
-          <button type="button" className="app-button app-primary" data-testid="filming-batch-review.film" onClick={() => onDecide(true)} autoFocus={!onCancel}>{isImage ? 'Generate all' : 'Film all'}</button>
+          <button type="button" className="app-button app-secondary" data-testid="filming-batch-review.cancel" onClick={() => onDecide(false)} autoFocus>Cancel</button>
+          <button type="button" className="app-button app-primary" data-testid="filming-batch-review.film" onClick={() => onDecide(true)}>{isImage ? 'Generate all' : 'Film all'}</button>
         </>
       )}
     >

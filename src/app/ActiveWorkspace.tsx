@@ -3,7 +3,6 @@ import LocalAiWorkspace from '../workspaces/LocalAiWorkspace';
 import ProjectHubWorkspace from '../workspaces/ProjectHubWorkspace';
 import CloudSyncWorkspace from '../workspaces/CloudSyncWorkspace';
 import { backend } from '../backend/client.ts';
-import OutfitWorkspace from '../workspaces/OutfitWorkspace';
 import AssetLibraryWorkspace from '../workspaces/AssetLibraryWorkspace';
 import EditWorkspace from '../workspaces/EditWorkspace';
 import ImageGenerationWorkspace from '../workspaces/ImageGenerationWorkspace';
@@ -68,10 +67,6 @@ export const ActiveWorkspace = observer(function ActiveWorkspace() {
             return (
                 <CloudSyncPage />
             );
-        case 'OUTFIT':
-            return (
-                <OutfitPage />
-            );
         case 'ASSET_LIBRARY': return (
             <LibraryPage />
         );
@@ -124,17 +119,6 @@ export const CloudSyncPage = observer(function CloudSyncPage() {
                     pullProjectFromCloud();
                 }
             }}
-        />
-    );
-});
-
-export const OutfitPage = observer(function OutfitPage() {
-    const { references } = projectStore.get();
-    return (
-        <OutfitWorkspace
-            references={references}
-            setReferences={setReferences}
-            onOpenProject={() => setActiveWorkspace('PROJECT')}
         />
     );
 });

@@ -344,13 +344,7 @@ export const StartUp = observer(function StartUp() {
     useEffect(() => {
         if (startupAppliedRef.current) return;
         startupAppliedRef.current = true;
-        const normalizedStartupWorkspace: Workspace =
-            startupPreferences.startupWorkspace === 'OUTFIT'
-                ? 'PROJECT'
-                : startupPreferences.startupWorkspace;
-        if (normalizedStartupWorkspace !== 'PROJECT') {
-            setActiveWorkspace(normalizedStartupWorkspace);
-        }
+        if (startupPreferences.startupWorkspace !== 'PROJECT') setActiveWorkspace(startupPreferences.startupWorkspace);
         if (!showOnboarding && startupPreferences.autoOpenAssistant) {
             window.setTimeout(() => setIsAssistantVisible(true), 240);
         }

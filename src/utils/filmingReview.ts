@@ -73,8 +73,6 @@ export type FilmingReviewRequest = {
   editedNote?: string;
   /** Why the text cannot be edited here; it is then shown read-only (#38). */
   lockedText?: string;
-  /** The window opens after a wait: Cancel has the focus, so a key typed elsewhere does not pay (#38). */
-  focusCancel?: boolean;
 };
 
 /** One confirmation for several renders ("Film all", "Generate all"). */
@@ -87,7 +85,6 @@ export type FilmingBatchSummary = {
   texts?: string[];
   note?: string;
   warnings?: string[];
-  focusCancel?: boolean;
 };
 
 export type FilmingReviewDecision =

@@ -134,14 +134,15 @@ const checks = {
       await review.click();
       await review.waitFor({ state: 'detached' });
 
-      // Space goes down before the window opens and comes up over its pay button.
+      // Space goes down before the window opens and comes up over it: it neither answers nor pays (#235).
       await toStoryboard();
       await page.evaluate(() => document.activeElement?.blur());
       await page.keyboard.down('Space');
       await regenerate.evaluate((button) => button.click());
       await review.waitFor();
-      assert.equal(await focused(), 'filming-review.film');
+      assert.equal(await focused(), 'filming-review.cancel', 'the first Enter could pay');
       await page.keyboard.up('Space');
+      assert.equal(await review.count(), 1, 'a key from before answered');
       await review.click();
       assert.deepEqual(await mockFiles(folder), []);
 

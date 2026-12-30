@@ -61,7 +61,6 @@ export type DirectImageReview = {
   /** Why the text cannot be edited; shown read-only. */
   lockedText?: string;
   warning?: string;
-  focusCancel?: boolean;
 };
 
 /** Models whose request has no size and no aspect ratio. */
@@ -95,7 +94,6 @@ export const directImageRequest = (input: DirectImageReview): FilmingReviewReque
     costTitle: imagePriceTitle(priceFor([])),
     problemFor: input.problemFor,
     lockedText: input.lockedText,
-    focusCancel: input.focusCancel,
     warningFor: input.warning ? () => input.warning! : undefined,
     editNote: `Edit it to send your text for this image. ${input.ownText} is not changed.`,
     editedNote: `Your edited text is sent as written, for this image only. ${input.ownText} is not changed.`,
@@ -135,8 +133,6 @@ export const directImageBatchSummary = (input: {
     // The price goes first: a name that looks like a price cannot pass for it.
     lines: lines.map((line) => `[${line.price?.label ?? 'no price'}] ${cleanReviewText(line.label, 140)}`),
     texts: lines.map((line) => line.text),
-    // Often opens after the AI planned the list.
-    focusCancel: true,
     note: input.note,
     warnings: input.warnings,
   };
