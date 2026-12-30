@@ -4308,8 +4308,22 @@ button.pk-chip:hover { color: var(--app-text); }
 .setting-box { display: grid; gap: 0.65rem; padding: 0.75rem; border: 1px solid var(--app-border); border-radius: var(--radius-md); }
 .setting-box__head { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
 .setting-box__label { color: var(--app-text); font-size: var(--fs-xs); font-weight: 600; }
-.pk-field > .setting-box__count { color: var(--app-muted); font-size: var(--fs-2xs); font-weight: 400; letter-spacing: 0; text-align: right; text-transform: none; }
-.pk-field > .setting-box__count--over { color: var(--app-danger); font-weight: 600; }
+.pk-field .setting-box__count { color: var(--app-muted); font-size: var(--fs-2xs); font-weight: 400; letter-spacing: 0; text-align: right; text-transform: none; }
+.pk-field .setting-box__count--over { color: var(--app-danger); font-weight: 600; }
+.setting-box__under { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
+.setting-box__under > .setting-box__count { margin-left: auto; }
+.setting-help { display: grid; flex: 1; grid-template-columns: minmax(0, 1.35fr) minmax(15rem, 1fr); min-height: 0; }
+.setting-help__questions { gap: 1.1rem; }
+.setting-help__preview { display: grid; align-content: start; gap: 0.45rem; min-height: 0; padding: 1rem; overflow-y: auto; border-left: 1px solid var(--app-border); }
+.setting-help__preview > h3 { margin: 0; }
+.setting-help__preview > .setting-sent { max-height: none; }
+@media (max-width: 719px) {
+  .setting-help { display: flex; flex-direction: column; }
+  .setting-help__preview { flex: none; max-height: 7.5rem; padding: 0.65rem 1rem; border-top: 1px solid var(--app-border); border-left: 0; }
+}
+.setting-help .pk-hint { margin: 0; }
+.setting-help__count { color: var(--app-muted); font-size: var(--fs-2xs); }
+.setting-help__count--over { color: var(--app-danger); font-weight: 600; }
 .setting-under { display: flex; justify-content: flex-end; }
 .setting-item { display: flex; align-items: center; gap: 0.25rem; padding-right: 0.4rem; }
 .setting-item > .app-menu-item { flex: 1; }

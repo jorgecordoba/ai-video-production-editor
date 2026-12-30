@@ -1110,7 +1110,7 @@ const setting = async (theme) => {
   try {
     const folder = makeProject('legacy', join(work, `setting-${theme}`));
     const project = JSON.parse(readFileSync(projectFile(folder), 'utf8'));
-    const world = { universeName: 'Low Tide', era: 'Lisbon, 1974', rules: `Nobody has a phone. ${'The quay is always wet. '.repeat(20)}`.trim(), factions: [{ id: 'f1', name: 'The union', baseRegionId: 'r1' }], mapRegions: [{ id: 'r1', name: 'The docks', kind: 'city' }], environments: [{ id: 'e1', name: 'Pier 9', description: 'Cranes in fog', linkedRegionId: 'r1' }], unknown: 'Of another version' };
+    const world = { universeName: 'Low Tide', era: 'Lisbon, 1974', rules: `Nobody has a phone. ${'The quay is always wet. '.repeat(50)}`.trim(), factions: [{ id: 'f1', name: 'The union', baseRegionId: 'r1' }], mapRegions: [{ id: 'r1', name: 'The docks', kind: 'city' }], environments: [{ id: 'e1', name: 'Pier 9', description: 'Cranes in fog', linkedRegionId: 'r1' }], unknown: 'Of another version' };
     project.storyBible.worldbuilding = world;
     project.references[0].prompt = '';
     writeFileSync(projectFile(folder), JSON.stringify(project));
@@ -1143,6 +1143,48 @@ const setting = async (theme) => {
     await taking.getByLabel('Always true on screen').fill('Nobody has a phone.');
     await taking.getByRole('button', { name: 'Save in Setting' }).click();
     assert.equal(await own.getByLabel('Always true on screen').inputValue(), 'Nobody has a phone.');
+    // Six questions that write the same text (#252): what was there is kept, and nothing is saved before the button.
+    const always = own.getByLabel('Always true on screen');
+    const helpButton = own.getByRole('button', { name: 'Help me describe it…' });
+    await helpButton.click();
+    const helping = page.getByRole('dialog', { name: 'Describe the setting' });
+    assert.equal(await helping.getByLabel('Already written').inputValue(), 'Nobody has a phone.');
+    assert.equal(await helping.getByRole('button', { name: 'Save in Setting' }).isDisabled(), true, 'there is nothing new to save');
+    await helping.getByLabel('Never seen').fill('x'.repeat(1000));
+    await helping.getByText(/too many$/).waitFor();
+    assert.equal(await helping.getByRole('button', { name: 'Save in Setting' }).isDisabled(), true, 'a text over the limit would be cut unseen');
+    await helping.getByLabel('Never seen').fill('Plastic');
+    await helping.getByLabel('People and clothes').fill('Wool coats\nand caps');
+    await isInside(helping, 'the window of the questions');
+    await helping.getByLabel('Technology and transport').scrollIntoViewIfNeeded();
+    await isInside(helping.locator('pre'), 'what will be saved, seen while typing');
+    await see('help');
+    page.once('dialog', (dialog) => void dialog.dismiss());
+    await page.keyboard.press('Escape');
+    assert.ok(await helping.isVisible(), 'Escape threw away what was written');
+    assert.equal(await always.inputValue(), 'Nobody has a phone.', 'saved before the button');
+    await helping.getByRole('button', { name: 'Save in Setting' }).click();
+    assert.equal(await always.inputValue(), 'Nobody has a phone.\nPeople and clothes: Wool coats and caps\nNever seen: Plastic');
+    // Changed from elsewhere while it is open: it asks before replacing it.
+    await helpButton.click();
+    await helping.getByLabel('Signs and writing').fill('Pictures');
+    await always.evaluate((field) => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(field, 'Of an agent'); field.dispatchEvent(new Event('input', { bubbles: true })); });
+    page.once('dialog', (dialog) => void dialog.dismiss());
+    await helping.getByRole('button', { name: 'Save in Setting' }).click();
+    assert.ok(await helping.isVisible());
+    assert.equal(await always.inputValue(), 'Of an agent', 'a newer text was replaced with no question');
+    page.once('dialog', (dialog) => void dialog.accept());
+    await helping.getByRole('button', { name: 'Save in Setting' }).click();
+    assert.equal(await always.inputValue(), 'Nobody has a phone.\nPeople and clothes: Wool coats and caps\nSigns and writing: Pictures\nNever seen: Plastic');
+    await helpButton.click();
+    assert.equal(await helping.getByLabel('People and clothes').inputValue(), 'Wool coats and caps');
+    await page.setViewportSize({ width: 400, height: 844 });
+    await isInside(helping, 'the questions on a phone');
+    await isInside(helping.locator('.setting-help__preview'), 'what will be saved, on a phone');
+    await see('help-phone');
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await helping.getByRole('button', { name: 'Cancel' }).click();
+    await always.fill('Nobody has a phone.');
     await own.getByLabel('When and where').fill('Lisbon, April 1974');
     await own.getByText('18 of 160').waitFor();
     await own.scrollIntoViewIfNeeded();

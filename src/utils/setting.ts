@@ -6,11 +6,11 @@ import { isRecord } from './savedLists.ts';
  * Setting (#245): what is true in the whole film, typed once in Script. Only the AI that writes text reads it.
  * It never goes into the prompt of an image or a video: told "no mobile phones", an image model may paint one.
  */
-export const SETTING_LIMITS = { whenWhere: 160, always: 400 } as const;
+export const SETTING_LIMITS = { whenWhere: 160, always: 1000 } as const;
 export type SettingField = keyof typeof SETTING_LIMITS;
 export const SETTING_FIELDS: ReadonlyArray<{ id: SettingField; label: string; placeholder: string; rows: number }> = [
   { id: 'whenWhere', label: 'When and where', placeholder: 'e.g. Lisbon, April 1974', rows: 2 },
-  { id: 'always', label: 'Always true on screen', placeholder: 'e.g. No mobile phones or plastic bottles. Cars and signs predate 1974.', rows: 4 },
+  { id: 'always', label: 'Always true on screen', placeholder: 'e.g. No mobile phones or plastic bottles. Cars and signs predate 1974.', rows: 6 },
 ];
 
 /**

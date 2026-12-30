@@ -123,7 +123,7 @@ export const ScriptPhase = observer(function ScriptPhase() {
                                 placeholder="In a world where..."
                             />
                         </div>
-                        <SettingSection />
+                        <SettingSection key={`setting-${projectSession}`} />
                         {getShowPersonas() ? <ScriptPersonaSettings /> : <ProjectGroupFields />}
                         <div>
                             <div className="flex justify-between items-center mb-1">

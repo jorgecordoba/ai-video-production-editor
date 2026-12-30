@@ -1,14 +1,17 @@
-import { useId } from 'react';
+import { useId, useState } from 'react';
 import { HelpTip } from '../../../components/HelpTip.tsx';
 import { projectStore } from '../../../project/session.ts';
 import { observer } from '../../../state/observer.ts';
 import { hasSetting, SETTING_FIELDS, SETTING_LIMITS, settingOf, settingText } from '../../../utils/setting.ts';
 import { DraftTextarea } from '../../components/DraftField.tsx';
 import { updateSetting } from '../../setting.ts';
+import { SettingHelp } from './SettingHelp.tsx';
 
 /** When and where the film happens, and what is always true in it (#245). It took the place of the World step. */
 export const SettingSection = observer(function SettingSection() {
     const id = useId();
+    /** The text that the questions start from; null while they are closed. */
+    const [helpFrom, setHelpFrom] = useState<string | null>(null);
     const { storyBible } = projectStore.get();
     const { isOff } = settingOf(storyBible);
     return (
@@ -32,10 +35,14 @@ export const SettingSection = observer(function SettingSection() {
                     <label htmlFor={`${id}-${field}`} className="setting-box__label">{label}</label>
                     <DraftTextarea id={`${id}-${field}`} value={settingText(storyBible, field)} onCommit={(text) => updateSetting({ [field]: text })}
                         maxLength={SETTING_LIMITS[field]} rows={rows} placeholder={placeholder} className="app-textarea" aria-describedby={`${id}-${field}-count`} />
-                    <span id={`${id}-${field}-count`} className="setting-box__count">{settingText(storyBible, field).length} of {SETTING_LIMITS[field]}</span>
+                    <div className="setting-box__under">
+                        {field === 'always' && <button type="button" className="edit-text-btn edit-text-btn--outline" aria-haspopup="dialog" onClick={() => setHelpFrom(settingOf(projectStore.now().storyBible).always)}>Help me describe it…</button>}
+                        <span id={`${id}-${field}-count`} className="setting-box__count">{settingText(storyBible, field).length} of {SETTING_LIMITS[field]}</span>
+                    </div>
                 </div>
             ))}
             {!hasSetting(storyBible) && <p className="pk-hint">Empty: nothing is sent.</p>}
+            {helpFrom !== null && <SettingHelp before={helpFrom} onClose={() => setHelpFrom(null)} />}
         </section>
     );
 });
