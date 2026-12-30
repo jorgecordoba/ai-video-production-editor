@@ -910,5 +910,53 @@ const simple = async (theme) => {
     console.log(`ok: ${theme}, Simple`);
   } finally { await studio.close({ looksFor: ['main 127.0.0.1:7860', 'main 127.0.0.1:11434', 'main 127.0.0.1:1234', 'main 127.0.0.1:8188'] }); } // Local AI looks for them
 };
+/** One moodboard (#244): an old project's two are joined, and each image says whether it goes with Concept. */
+const moodboard = async (theme) => {
+  const studio = await startApp({ env: { PROVIDER_MODE: 'mock' }, localStorage: { ui_theme_v1: theme, ui_mode_v1: 'pro', gemini_api_key: 'AIza-not-a-real-key' }, size: { width: 1440, height: 900 } });
+  const { page } = studio;
+  const see = async (name) => { if (shots) { await page.waitForTimeout(250); await page.screenshot({ path: join(shots, `${theme}-mood-${name}.png`) }); } };
+  try {
+    const folder = makeProject('legacy', join(work, `mood-${theme}`));
+    const project = JSON.parse(readFileSync(projectFile(folder), 'utf8'));
+    const picture = (index) => `media/images/references/ref_${index}.png`;
+    project.storyBible.moodboard = [1, 2].map((index) => ({ id: `old-${index}`, url: picture(index), label: `Script ${index}` }));
+    project.storyBible.categorizedMoodboard = { categories: [{ id: 'uncategorized', label: 'All', icon: '🗂️' }], items: [2, 3].map((index, at) => ({ id: `side-${index}`, kind: 'image', url: picture(index), label: `Side ${index}`, categoryId: 'uncategorized', layout: { x: 80 + at * 360, y: 80, width: 320, height: 240, zIndex: at + 1 } })) };
+    writeFileSync(projectFile(folder), JSON.stringify(project));
+    await openProject(studio, folder);
+    await goToWorkspace(page, 'moodboard');
+    const items = page.locator('.mood-item--image');
+    await items.nth(2).waitFor();
+    assert.equal(await items.count(), 3, 'the boards were not joined');
+    assert.equal(await page.locator('.mood-item__concept').count(), 2);
+    await see('board');
+    // One that was only here is not sent until it is ticked.
+    await items.filter({ hasText: 'Side 3' }).click();
+    const bar = page.locator('.mood-selection-bar');
+    const tick = bar.getByRole('checkbox', { name: 'Send with Concept' });
+    assert.equal(await tick.isChecked(), false);
+    await isInside(bar, 'the bar of the selection');
+    await tick.check();
+    await see('selected');
+    await page.getByText('3 images go with Concept').waitFor();
+    for (const size of [TABLET, { width: 390, height: 844 }]) {
+      await page.setViewportSize(size);
+      await isInside(bar, `the bar of the selection at ${size.width}`);
+      await see(`selected-${size.width}`);
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
+    // Script shows the same images and the same ticks.
+    await goToWorkspace(page, 'project');
+    await goToPhase(page, 'script');
+    await page.getByText('3 images, 3 sent with Concept').waitFor();
+    const section = page.locator('details.script-section', { has: page.locator('summary', { hasText: 'Moodboard' }) });
+    await section.locator('summary').click();
+    await section.getByRole('checkbox', { name: /^Send .* with Concept$/ }).first().uncheck();
+    await page.getByText('3 images, 2 sent with Concept').waitFor();
+    await see('script');
+    await section.getByRole('button', { name: 'Send none' }).click();
+    await page.getByText('3 images, 0 sent with Concept').waitFor();
+    console.log(`ok: ${theme}, one moodboard`);
+  } finally { await studio.close(); }
+};
 // Each theme has its own app: both at the same time.
-try { await Promise.all(['dark', 'light'].map(async (theme) => { await Promise.all([phone(theme).then(() => checks(theme)), simple(theme).then(() => batch(theme)).then(() => characters(theme))]); })); } finally { clean(work); }
+try { await Promise.all(['dark', 'light'].map(async (theme) => { await Promise.all([phone(theme).then(() => checks(theme)), simple(theme).then(() => batch(theme)).then(() => characters(theme)).then(() => moodboard(theme))]); })); } finally { clean(work); }

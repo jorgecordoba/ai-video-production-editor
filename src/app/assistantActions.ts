@@ -2,6 +2,7 @@ import type { ScriptLength, StudioAgentCapabilityId, Workspace } from '../types'
 import { getNextStudioAgentTaskStep } from '../services/studioAgentTaskService';
 import { UI_MODE_META } from '../config/uiModes';
 import { MOST_TRACKS } from '../utils/basicTimeline';
+import { boardOf, imagesOf } from '../utils/moodboards.ts';
 import { extractFramesFromVideoUrl, isLikelyVideoUrl, resolveImageFromWebUrl, searchWikimediaCommonsImages } from '../services/moodboardResearchService';
 import { app, setActiveWorkspace, setIsSnappingEnabled, setShowSettings, setStudioAgentAssistantControlActive } from './appState.ts';
 import {
@@ -536,7 +537,7 @@ export const aiToolExecutor = {
                 machgen: Boolean(localStorage.getItem('machgen_api_key')),
                 unsplash: Boolean(localStorage.getItem('unsplash_access_key')),
             },
-            moodboard: (projectStore.get().storyBible.categorizedMoodboard?.items?.length || projectStore.get().storyBible.moodboard?.length || 0) > 0,
+            moodboard: imagesOf(boardOf(projectStore.get().storyBible)).length > 0,
             storyboard: projectStore.get().shotPrompts.length >= 3 || projectStore.get().shotPrompts.some((shot) => Boolean(shot.imageUrl)),
             firstVideo: projectStore.get().shotPrompts.some((shot) => Boolean(shot.videoUrl)),
         };

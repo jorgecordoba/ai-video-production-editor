@@ -2,6 +2,7 @@
  * Opening a project (#80): everything the app shows is worked out here, before the open project is
  * touched, so a damaged project.json cannot leave half of itself in the project that was open.
  */
+import { withOneBoard } from './moodboards.ts';
 import { nameForFile } from './projectName.ts';
 import { openedUsage } from './usagePrice.ts';
 import type { CostRate, CostSettings, ProjectCollaboration, ProjectSyncConfig, ShotPrompt, StoryBible, TimelineTrack, UsageLedger } from '../types.ts';
@@ -96,7 +97,7 @@ export type OpenedProjectDefaults = {
 
 /** Everything the app takes from a project it opens. It throws, or returns all of it. */
 export const prepareOpenedProject = (project: LoadedProject, defaults: OpenedProjectDefaults) => {
-  const storyBible = openStoryBible(project.storyBible, defaults.storyBible);
+  const storyBible = withOneBoard(openStoryBible(project.storyBible, defaults.storyBible));
   const collaboration = recordOr(project.collaboration, defaults.collaboration);
   const reviewData = openReviewData(project.reviewData);
   // Numbers still named by reviews, Scene Wall, story bible assets or media provenance

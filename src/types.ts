@@ -734,7 +734,7 @@ export type StoryBible = {
   projectType?: ScriptLength;
   targetAudience?: string;
   audienceAnalysis?: string;
-  moodboard?: { id: string; url: string; label?: string }[]; // Legacy flat moodboard
+  moodboard?: { id: string; url: string; label?: string }[]; // Before #244: joined to categorizedMoodboard on opening (utils/moodboards.ts)
   categorizedMoodboard?: import('./data/moodboardTypes').CategorizedMoodboard;
   projectGroup?: string;
   projectSubgroup?: string;

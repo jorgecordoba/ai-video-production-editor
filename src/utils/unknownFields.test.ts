@@ -88,7 +88,7 @@ const everyList = (project: Json) => {
   });
   Object.assign(project.storyBible, {
     scriptScenes: [{ id: 'sc1', number: 1, slugline: 'INT. HOUSE - DAY', text: 'INT. HOUSE - DAY' }], scriptRevisions: [{ id: 'r1', label: 'First', createdAt: at, script: 'Old' }],
-    libraryFolders: [{ id: 'fo1', name: 'Stills' }], moodboard: [{ id: 'm1', url: image }], categorizedMoodboard: { categories: [{ id: 'k1', name: 'Light' }], items: [{ id: 'i1', url: image }] },
+    libraryFolders: [{ id: 'fo1', name: 'Stills' }], moodboard: [{ id: 'm1', url: 'https://a.example/mood.png' }], categorizedMoodboard: { categories: [{ id: 'k1', name: 'Light' }], items: [{ id: 'i1', url: image }] },
     extraAssets: { assets: [{ id: 'p1', category: 'poster', name: 'Poster', createdAt: at, imageUrl: image }] }, styleReferences: [{ id: 'st1', url: image, source: 'upload' }],
   });
   Object.assign(project.mediaItems[0], { folderId: 'fo1', tags: ['One'], archived: { at, reason: 'deleted', shot: 3, label: '1.3', slot: 'frame' } });

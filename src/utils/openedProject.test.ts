@@ -61,7 +61,7 @@ test('a project whose lists have holes opens with the rest', async () => {
     costSettings: { rates: [null], extraLineItems: null },
     sceneWall: { scenes: [null, { sceneNumber: 2 }], reels: [null] },
   });
-  assert.deepEqual([opened.references, opened.mediaItems, opened.timelineClips, opened.shotPrompts, opened.usageLedger.entries, opened.reviewData.comments, opened.storyBible.characters, opened.storyBible.moodboard!, opened.sceneWall!.scenes].map((list) => list.length), Array(9).fill(1));
+  assert.deepEqual([opened.references, opened.mediaItems, opened.timelineClips, opened.shotPrompts, opened.usageLedger.entries, opened.reviewData.comments, opened.storyBible.characters, opened.storyBible.categorizedMoodboard!.items, opened.sceneWall!.scenes].map((list) => list.length), Array(9).fill(1));
   assert.deepEqual(opened.timelineTracks, [{ id: 't', type: 'video', isTargeted: true, isSolo: false }]);
   assert.deepEqual([opened.collaboration.collaborators, opened.collaboration.chatThreads, opened.namingTemplates, opened.costSettings.extraLineItems], [[], [], [], []]);
   assert.deepEqual([opened.reviewData.changeRequests, opened.reviewData.decisions], [[], []]);

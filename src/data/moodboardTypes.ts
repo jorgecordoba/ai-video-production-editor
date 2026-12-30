@@ -48,6 +48,8 @@ export interface MoodboardItem {
     color?: string;
     fontSize?: number;
     locked?: boolean;
+    /** This image goes with every image made in Concept, as a style reference (#244). */
+    withConcept?: boolean;
     url?: string;
     text?: string;
     label?: string;

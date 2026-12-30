@@ -3923,3 +3923,13 @@ The user said yes to the redesign of Personal - UX Designer, with four decisions
 - A removed age, or one with no picture, is the main one. Removing one that shots use is asked first. Choosing an age drops the texts AI had rewritten for the one of before.
 - **Reviews:** Neon (1 HIGH), Security (Alt) (2 HIGH), Security (Claude), four rounds: all fixed. Left out, older than this: scene bursts and marketing images do not ask the rule of the age (#247).
 - **QA:** passed in the browser, both themes (choosing an age, frames from before, swimwear refused, Relight).
+
+## 2026-12-30: One moodboard, and each image says if it goes with Concept (#244)
+
+- **Before:** the Moodboard page and Script > Moodboard were two lists. Only the one of Script went with the images of Concept, and nothing said so.
+- **Now** (`src/utils/moodboards.ts`): one board, the one of the page. `withConcept` in an image says that it is sent. A project of before is joined when it opens: the images of Script stay sent, those only in the page are not until they are ticked. No image or note is lost; ids that clash get a new one.
+- **Where it is said:** a "Concept" badge on the image, "Send with Concept" in the bar of the selection, how many go and how many the model takes in the status bar. Script shows the same images, with "Send", "Delete" and "Send none".
+- What agents add, or what is put in the page, is not sent until the user ticks it; what is uploaded in Script is.
+- **Reviews:** Neon and Security (Alt), MEDIUM only, fixed: damaged boards (null items, connectors, layouts) and very large ones. UX: the bar of the selection is outside the canvas that zooms, and at the bottom under 1100 px.
+- Undo does not cover the moodboard, as before: it covers the timeline, references, shots and Library.
+- **QA:** passed. It found that a file with its categories lost showed no image: they go to the first category now.

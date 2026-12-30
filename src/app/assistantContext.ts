@@ -1,5 +1,5 @@
 import type { StudioAgentCapabilityId, Workspace } from '../types';
-import { createDefaultCategorizedMoodboard } from '../data/moodboardTypes';
+import { boardOf, changeBoard, imagesOf } from '../utils/moodboards.ts';
 import { app, setAssistantPrefill, setIsAssistantVisible, setStudioAgentYieldedToManualControl } from './appState.ts';
 import { getTimelineClips, projectStore, setStoryBible } from '../project/session.ts';
 import { derived } from '../state/store.ts';
@@ -25,7 +25,7 @@ export const addMoodboardResearchItems = (
     let added = 0;
     const requestedCategoryId = (categoryId || '').trim();
     setStoryBible((prev) => {
-        const categorized = prev.categorizedMoodboard || createDefaultCategorizedMoodboard();
+        const categorized = boardOf(prev);
         const fallbackCategoryId = categorized.categories.some((cat) => cat.id === 'uncategorized')
             ? 'uncategorized'
             : (categorized.categories[0]?.id || 'uncategorized');
@@ -49,13 +49,7 @@ export const addMoodboardResearchItems = (
             }));
         added = nextItems.length;
         if (nextItems.length === 0) return prev;
-        return {
-            ...prev,
-            categorizedMoodboard: {
-                ...categorized,
-                items: [...categorized.items, ...nextItems],
-            },
-        };
+        return changeBoard(prev, (board) => ({ ...board, items: [...board.items, ...nextItems] }));
     });
     return added;
 };
@@ -179,9 +173,7 @@ export const getAssistantContext = derived(() => {
     const activeStudioAgentTask = getActiveStudioAgentTask();
     const activeStudioAgentTaskSummary = getActiveStudioAgentTaskSummary();
     const moodboardCount =
-        storyBible.categorizedMoodboard?.items?.length ||
-        storyBible.moodboard?.length ||
-        0;
+        imagesOf(boardOf(storyBible)).length;
     const projectLabel = getProjectName();
     return [
         `Active workspace: ${activeWorkspace}`,

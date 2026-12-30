@@ -33,6 +33,7 @@ import { archiveMediaOfShotsGone, confirmReplacingShots } from './shotEdit.ts';
 import { getEffectiveSceneNumber, selectScene } from './scenes.ts';
 import { resolveLightingPresetId, resolveShotTypePresetId } from './prompts/style.ts';
 import { getLatestShotsRef } from './runwayTasks.ts';
+import { boardOf, conceptImagesOf } from '../utils/moodboards.ts';
 
 export const DIRECTOR_SNAPSHOT_LIMIT = 60;
 
@@ -178,7 +179,7 @@ export const handleRunDirector = async (runOptions?: { background?: boolean; onP
     setIsDirecting(true);
     try {
         const style = stylePrompt.trim() || (visualStyle || storyBible.selectedStyle || '').trim();
-        const moodboardRefs = Array.from(new Set((storyBible.moodboard || []).map((m) => (m.label || '').trim()).filter(Boolean))).slice(0, 12);
+        const moodboardRefs = Array.from(new Set(conceptImagesOf(boardOf(storyBible)).map(({ label }) => (typeof label === 'string' ? label.trim().slice(0, 120) : '')).filter(Boolean))).slice(0, 12);
         const namedRefs = (types: ReferenceItem['type'][]) => references
             .filter((ref) => types.includes(ref.type) && ref.name?.trim())
             .map((ref) => ({ name: ref.name.trim(), description: (ref.description || ref.prompt || '').trim() || undefined }));

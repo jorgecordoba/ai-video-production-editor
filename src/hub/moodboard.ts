@@ -13,8 +13,12 @@ import {
     setMoodboardLinkReport,
     setMoodboardLinkSummary,
     setScriptInputMode,
-    setShowMoodboard,
+    hub,
 } from './state.ts';
+import { boardOf, changeBoard, conceptImagesOf, imagesOf, withoutItems } from '../utils/moodboards.ts';
+import { conceptInputProblem } from '../utils/conceptImageInputs.ts';
+import { conceptInputs } from './referenceModels.ts';
+import { REFERENCE_MODEL_LABELS } from './models.ts';
 import { alignShotToConcept, buildContextReferencesFromConcept } from './conceptMatch.ts';
 import { getSessionWriters, keepToProject } from '../project/lifecycle/sessionWriters.ts';
 import { handleError, messagesOfProject, setError } from './status.ts';
@@ -25,14 +29,33 @@ import { fetchStyleSuggestions } from './script.ts';
 import { runScriptBreakdown } from './scriptBreakdown.ts';
 import { getSceneWallEnabled, getSceneWallFeatureAvailable } from '../app/access.ts';
 
-export const getMoodboardItems = derived(() => projectStore.get().storyBible.moodboard || []);
-
-export const getCategorizedMoodboardItems = derived(() => projectStore.get().storyBible.categorizedMoodboard?.items || []);
+const getBoard = derived(() => boardOf(projectStore.get().storyBible));
+/** Every image of the board. */
+export const getMoodboardImages = derived(() => imagesOf(getBoard()));
+/** Those that go with the images of Concept. */
+export const getMoodboardItems = derived(() => conceptImagesOf(getBoard()));
+/** What the chosen image model does not take of them, or ''. A picture that has a main image sends that one first. */
+export const getMoodboardLimit = derived(() => {
+    const { referenceImageModel: model } = hub.get();
+    const urls = getMoodboardItems().map(({ url }) => url);
+    if (urls.length === 0 || model === 'auto') return '';
+    const problem = conceptInputProblem(model, conceptInputs(model, undefined, urls));
+    const label = REFERENCE_MODEL_LABELS[model] || model;
+    if (problem) return `${label}: ${problem.replace('This model', 'it')}`;
+    const alone = conceptInputs(model, undefined, urls).length;
+    const besides = conceptInputs(model, '\0main', urls).filter((url) => url !== '\0main').length;
+    if (besides === urls.length) return '';
+    if (alone === 0) return `${label} takes none of them. Pick another image model in Concept to use them.`;
+    if (besides === 0) return `${label} takes one image: the first of them, and none when there is already a main image.`;
+    return `${label} takes only the first ${besides} when there is already a main image.`;
+});
+const addToBoard = (images: Array<{ id: string; url: string; label?: string }>) =>
+    setStoryBible((prev) => changeBoard(prev, () => boardOf({ categorizedMoodboard: boardOf(prev), moodboard: images })));
+export const setMoodboardWithConcept = (ids: string[], withConcept: boolean) =>
+    setStoryBible((prev) => changeBoard(prev, (board) => ({ ...board, items: board.items.map((item) => (ids.includes(item.id) ? { ...item, withConcept } : item)) })));
 
 export const getMoodboardCount = derived(() => {
-    const moodboardItems = getMoodboardItems();
-    const categorizedMoodboardItems = getCategorizedMoodboardItems();
-    return Math.max(moodboardItems.length, categorizedMoodboardItems.length);
+    return getMoodboardImages().length; // notes and texts are no references
 });
 
 export const handleMoodboardUpload = async (files: FileList | null) => {
@@ -47,25 +70,12 @@ export const handleMoodboardUpload = async (files: FileList | null) => {
             };
         })
     );
-    setStoryBible(prev => ({
-        ...prev,
-        moodboard: [...(prev.moodboard || []), ...additions],
-    }));
+    addToBoard(additions);
 };
 
 export const handleMoodboardRemove = (id: string) => {
-    setStoryBible(prev => ({
-        ...prev,
-        moodboard: (prev.moodboard || []).filter(item => item.id !== id),
-    }));
+    setStoryBible((prev) => changeBoard(prev, (board) => withoutItems(board, new Set([id]))));
     setMoodboardLinkReport(prev => prev.filter(entry => entry.itemId !== id));
-};
-
-export const handleMoodboardClear = () => {
-    setStoryBible(prev => ({ ...prev, moodboard: [] }));
-    setMoodboardLinkSummary(null);
-    setMoodboardLinkProgress(null);
-    setMoodboardLinkReport([]);
 };
 
 export const buildMoodboardLinkSummary = (entries: MoodboardLinkReportEntry[]) => {
@@ -175,7 +185,7 @@ export const autoLinkMoodboardToConcept = async (items?: Array<{ id: string; url
     const inProject = keepToProject();
     const sourceItems = (items && items.length > 0 ? items : moodboardItems).filter(item => !!item.url);
     if (sourceItems.length === 0) {
-        setError('Upload moodboard images first.');
+        setError('Tick or upload moodboard images first.');
         return;
     }
     if (!apiKeyReady) {
@@ -423,11 +433,7 @@ export const handlePdfMoodboardExtract = async (e: React.ChangeEvent<HTMLInputEl
                 url: item.dataUrl,
                 label: `PDF Page ${item.page}`,
             }));
-            setStoryBible(prev => ({
-                ...prev,
-                moodboard: [...(prev.moodboard || []), ...additions],
-            }));
-            setShowMoodboard(true);
+            addToBoard(additions);
             await asStarted(() => autoLinkMoodboardToConcept(additions.slice(0, maxPages)));
         }
     } catch (err) {

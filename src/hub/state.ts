@@ -197,7 +197,6 @@ export const hub = createStore({
     scriptDoctorPreview: null as ScriptDoctorImprovement | null,
     scriptDoctorStatus: null as string | null,
     isApplyingScriptDoctor: false,
-    showMoodboard: false,
     moodboardLinkSummary: null as string | null,
     moodboardLinkProgress: null as { phase: 'analyzing' | 'mapping'; processed: number; total: number } | null,
     moodboardLinkReport: [] as MoodboardLinkReportEntry[],
@@ -388,7 +387,6 @@ export const setScriptReport = hub.setter('scriptReport');
 export const setScriptDoctorPreview = hub.setter('scriptDoctorPreview');
 export const setScriptDoctorStatus = hub.setter('scriptDoctorStatus');
 export const setIsApplyingScriptDoctor = hub.setter('isApplyingScriptDoctor');
-export const setShowMoodboard = hub.setter('showMoodboard');
 export const setMoodboardLinkSummary = hub.setter('moodboardLinkSummary');
 export const setMoodboardLinkProgress = hub.setter('moodboardLinkProgress');
 export const setMoodboardLinkReport = hub.setter('moodboardLinkReport');

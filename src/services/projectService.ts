@@ -2389,7 +2389,7 @@ export const loadProjectFromFolder = async (folderPath: string, { ask = false }:
       posterUrl: project.storyBible.posterUrl && !/^https?:|^data:|^file:|^blob:/.test(project.storyBible.posterUrl)
         ? resolveAssetUrl(project.storyBible.posterUrl) ?? ''
         : project.storyBible.posterUrl,
-      moodboard: listOf(project.storyBible.moodboard).map((entry) => ({
+      moodboard: project.storyBible.moodboard && listOf(project.storyBible.moodboard).map((entry) => ({
         ...entry,
         url: resolveAssetUrl(entry.url) ?? '',
       })),

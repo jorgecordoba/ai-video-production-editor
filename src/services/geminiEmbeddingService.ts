@@ -9,6 +9,7 @@ import type {
   StoryBible,
 } from '../types';
 import { getBase64FromUrl } from '../utils/helpers';
+import { boardOf, imagesOf } from '../utils/moodboards.ts';
 import { previousInScreenOrder, shotsBeforeInScreenOrder } from '../utils/shotOrder';
 import { pickContextSuggestions, pickContextVideoSuggestions } from '../utils/contextSuggestions';
 import { castFitsShot, isOffCastCharacter } from '../utils/shotCast';
@@ -282,18 +283,7 @@ const buildReferenceCandidates = (shot: ShotPrompt, references: ReferenceItem[],
 };
 
 const buildMoodboardCandidates = (storyBible: StoryBible): ContextCandidate[] => {
-  const categorized = storyBible.categorizedMoodboard?.items || [];
-  const legacy = (storyBible.moodboard || []).map((item, index) => ({
-    id: item.id || `legacy-mood-${index}`,
-    url: item.url,
-    label: item.label || 'Moodboard reference',
-    categoryId: 'other',
-    query: '',
-    sourceLabel: '',
-  }));
-
-  return [...categorized, ...legacy]
-    .filter((item) => item.url)
+  return imagesOf(boardOf(storyBible))
     .slice(0, MAX_MOODBOARD_CANDIDATES)
     .map((item, index) => {
       const label = item.label || item.query || `Moodboard ${index + 1}`;

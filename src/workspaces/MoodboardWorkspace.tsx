@@ -6,10 +6,12 @@ import {
     MoodboardCategory,
     MoodboardConnector,
     MoodboardItem,
-    createDefaultCategorizedMoodboard,
     getCategoryItemCount,
     getItemsByCategory,
 } from '../data/moodboardTypes';
+import { boardOf, changeBoard, conceptImagesOf, withoutItems } from '../utils/moodboards.ts';
+import { getMoodboardLimit } from '../hub/moodboard.ts';
+import { observer } from '../state/observer.ts';
 import { extractFramesFromVideoUrl, isLikelyVideoUrl, resolveImageFromWebUrl, searchWikimediaCommonsImages } from '../services/moodboardResearchService';
 import { UploadIcon, TrashIcon, AddIcon, SearchIcon, ImageIcon, TextIcon, GridIcon, XIcon } from '../components/icons';
 
@@ -83,6 +85,12 @@ const fitImageSize = (width: number, height: number, maxSide = 360) => {
     return { width: Math.max(80, Math.round(width * scale)), height: Math.max(60, Math.round(height * scale)) };
 };
 
+/** What the image model of Concept does not take of the ticked ones. */
+const ConceptLimit = observer(function ConceptLimit() {
+    const limit = getMoodboardLimit();
+    return limit ? <span className="text-[var(--app-warm)]" role="status">{limit}</span> : null;
+});
+
 const MoodboardWorkspace: React.FC<MoodboardWorkspaceProps> = ({ storyBible, setStoryBible }) => {
     const fileInputRef = useRef<HTMLInputElement>(null);
     const stageRef = useRef<HTMLDivElement>(null);
@@ -119,28 +127,10 @@ const MoodboardWorkspace: React.FC<MoodboardWorkspaceProps> = ({ storyBible, set
 
     // --- Data -----------------------------------------------------------------
 
-    const board = useMemo((): CategorizedMoodboard => {
-        if (storyBible.categorizedMoodboard) return storyBible.categorizedMoodboard;
-        const base = createDefaultCategorizedMoodboard();
-        if (storyBible.moodboard && storyBible.moodboard.length > 0) {
-            base.items = storyBible.moodboard.map((item, index) => ({
-                id: item.id,
-                kind: 'image',
-                url: item.url,
-                label: item.label,
-                categoryId: 'uncategorized',
-                createdAt: new Date().toISOString(),
-                layout: createLayout(index, 'image', index + 1),
-            }));
-        }
-        return base;
-    }, [storyBible.categorizedMoodboard, storyBible.moodboard]);
+    const board = useMemo((): CategorizedMoodboard => boardOf(storyBible), [storyBible]);
 
     const updateBoard = useCallback((updater: (prev: CategorizedMoodboard) => CategorizedMoodboard) => {
-        setStoryBible((prev) => ({
-            ...prev,
-            categorizedMoodboard: updater(prev.categorizedMoodboard || createDefaultCategorizedMoodboard()),
-        }));
+        setStoryBible((prev) => changeBoard(prev, updater));
     }, [setStoryBible]);
 
     useEffect(() => {
@@ -229,11 +219,7 @@ const MoodboardWorkspace: React.FC<MoodboardWorkspaceProps> = ({ storyBible, set
     const deleteItems = useCallback((ids: string[]) => {
         if (ids.length === 0) return;
         const idSet = new Set(ids);
-        updateBoard((prev) => ({
-            ...prev,
-            items: prev.items.filter((item) => !idSet.has(item.id)),
-            connectors: (prev.connectors || []).filter((c) => !idSet.has(c.from) && !idSet.has(c.to)),
-        }));
+        updateBoard((prev) => withoutItems(prev, idSet));
         setSelectedIds(new Set());
         setEditingId(null);
     }, [updateBoard]);
@@ -342,7 +328,7 @@ const MoodboardWorkspace: React.FC<MoodboardWorkspaceProps> = ({ storyBible, set
             .filter((item) => selectedIds.has(item.id))
             .map((item, index) => {
                 const layout = layoutOf(item);
-                return { ...item, id: buildId('mood'), layout: { ...layout, x: layout.x + 32, y: layout.y + 32, zIndex: maxZ + index + 1 } };
+                return { ...item, withConcept: undefined, id: buildId('mood'), layout: { ...layout, x: layout.x + 32, y: layout.y + 32, zIndex: maxZ + index + 1 } };
             });
         addItems(copies);
     }, [addItems, items, maxZ, selectedIds]);
@@ -839,6 +825,8 @@ const MoodboardWorkspace: React.FC<MoodboardWorkspaceProps> = ({ storyBible, set
         const maxX = Math.max(...layouts.map((l) => l.x + l.width));
         return { x: minX, y: minY, width: maxX - minX };
     }, [selectedItems]);
+    const selectedImages = selectedItems.filter((item) => !isTextLike(item) && item.url);
+    const withConceptCount = useMemo(() => conceptImagesOf(board).length, [board]);
     const selectedNote = selectedItems.length === 1 && selectedItems[0].kind === 'note' ? selectedItems[0] : null;
 
     const connectorPath = (connector: MoodboardConnector) => {
@@ -1098,6 +1086,7 @@ const MoodboardWorkspace: React.FC<MoodboardWorkspaceProps> = ({ storyBible, set
                                     {kind === 'image' && rawItem.label && (
                                         <div className="mood-item__caption">{rawItem.label}</div>
                                     )}
+                                    {kind === 'image' && rawItem.withConcept && <span className="mood-item__concept">Concept</span>}
                                     {isTextLike(rawItem) && (
                                         isEditing ? (
                                             <textarea
@@ -1127,46 +1116,52 @@ const MoodboardWorkspace: React.FC<MoodboardWorkspaceProps> = ({ storyBible, set
                         {marquee && (
                             <div className="mood-marquee" style={{ transform: `translate(${marquee.x}px, ${marquee.y}px)`, width: marquee.width, height: marquee.height }} />
                         )}
-
-                        {selectionBounds && selectedItems.length > 0 && !editingId && (
-                            <div
-                                className="mood-selection-bar"
-                                style={{ transform: `translate(${selectionBounds.x + selectionBounds.width / 2}px, ${selectionBounds.y}px) scale(${1 / viewport.zoom}) translate(-50%, calc(-100% - 10px))` }}
-                                onPointerDown={(e) => e.stopPropagation()}
-                            >
-                                {selectedNote && (
-                                    <div className="mood-selection-bar__colors">
-                                        {NOTE_COLORS.map((color) => (
-                                            <button
-                                                key={color}
-                                                type="button"
-                                                className={`mood-color ${selectedNote.color === color ? 'mood-color--active' : ''}`}
-                                                style={{ background: color }}
-                                                onClick={() => updateItems([selectedNote.id], (item) => ({ ...item, color }))}
-                                                title="Note colour"
-                                            />
-                                        ))}
-                                    </div>
-                                )}
-                                {selectedItems.length === 1 && isTextLike(selectedItems[0]) && (
-                                    <>
-                                        <button type="button" className="mood-selection-bar__button" onClick={() => updateItems([selectedItems[0].id], (item) => ({ ...item, fontSize: Math.max(10, (item.fontSize || (item.kind === 'note' ? 15 : 20)) - 2) }))} title="Smaller text">A−</button>
-                                        <button type="button" className="mood-selection-bar__button" onClick={() => updateItems([selectedItems[0].id], (item) => ({ ...item, fontSize: Math.min(72, (item.fontSize || (item.kind === 'note' ? 15 : 20)) + 2) }))} title="Larger text">A+</button>
-                                    </>
-                                )}
-                                <button type="button" className="mood-selection-bar__button" onClick={() => { setTool('connect'); setConnectFrom(selectedItems[0].id); setStatus('Click the item to connect to.'); }} title="Connect to another item (C)">⤳</button>
-                                <button type="button" className="mood-selection-bar__button" onClick={() => bringToFront(Array.from(selectedIds))} title="Bring to front (F)">↑</button>
-                                <button type="button" className="mood-selection-bar__button" onClick={() => sendToBack(Array.from(selectedIds))} title="Send to back (B)">↓</button>
-                                <button type="button" className="mood-selection-bar__button" onClick={duplicateSelection} title="Duplicate (⌘D)">⧉</button>
-                                <button type="button" className="mood-selection-bar__button" onClick={() => updateItems(Array.from(selectedIds), (item) => ({ ...item, locked: !item.locked }))} title="Lock / unlock">
-                                    {selectedItems.every((item) => item.locked) ? '🔒' : '🔓'}
-                                </button>
-                                <button type="button" className="mood-selection-bar__button mood-selection-bar__button--danger" onClick={() => deleteItems(Array.from(selectedIds))} title="Delete (⌫)">
-                                    <TrashIcon className="w-3.5 h-3.5" />
-                                </button>
-                            </div>
-                        )}
                     </div>
+
+                    {selectionBounds && selectedItems.length > 0 && !editingId && (
+                        <div
+                            className="mood-selection-bar"
+                            style={{ left: viewport.x + (selectionBounds.x + selectionBounds.width / 2) * viewport.zoom, top: viewport.y + selectionBounds.y * viewport.zoom }}
+                            onPointerDown={(e) => e.stopPropagation()}
+                        >
+                            {selectedNote && (
+                                <div className="mood-selection-bar__colors">
+                                    {NOTE_COLORS.map((color) => (
+                                        <button
+                                            key={color}
+                                            type="button"
+                                            className={`mood-color ${selectedNote.color === color ? 'mood-color--active' : ''}`}
+                                            style={{ background: color }}
+                                            onClick={() => updateItems([selectedNote.id], (item) => ({ ...item, color }))}
+                                            title="Note colour"
+                                        />
+                                    ))}
+                                </div>
+                            )}
+                            {selectedItems.length === 1 && isTextLike(selectedItems[0]) && (
+                                <>
+                                    <button type="button" className="mood-selection-bar__button" onClick={() => updateItems([selectedItems[0].id], (item) => ({ ...item, fontSize: Math.max(10, (item.fontSize || (item.kind === 'note' ? 15 : 20)) - 2) }))} title="Smaller text">A−</button>
+                                    <button type="button" className="mood-selection-bar__button" onClick={() => updateItems([selectedItems[0].id], (item) => ({ ...item, fontSize: Math.min(72, (item.fontSize || (item.kind === 'note' ? 15 : 20)) + 2) }))} title="Larger text">A+</button>
+                                </>
+                            )}
+                            {selectedImages.length > 0 && (
+                                <label className="mood-selection-bar__concept" title="These images go with every image made in Concept, as style references">
+                                    <input type="checkbox" ref={(input) => { if (input) input.indeterminate = selectedImages.some((item) => item.withConcept) && !selectedImages.every((item) => item.withConcept); }} checked={selectedImages.every((item) => item.withConcept)} onChange={(e) => { const withConcept = e.target.checked; updateItems(selectedImages.map((item) => item.id), (item) => ({ ...item, withConcept })); }} />
+                                    Send with Concept
+                                </label>
+                            )}
+                            <button type="button" className="mood-selection-bar__button" onClick={() => { setTool('connect'); setConnectFrom(selectedItems[0].id); setStatus('Click the item to connect to.'); }} title="Connect to another item (C)">⤳</button>
+                            <button type="button" className="mood-selection-bar__button" onClick={() => bringToFront(Array.from(selectedIds))} title="Bring to front (F)">↑</button>
+                            <button type="button" className="mood-selection-bar__button" onClick={() => sendToBack(Array.from(selectedIds))} title="Send to back (B)">↓</button>
+                            <button type="button" className="mood-selection-bar__button" onClick={duplicateSelection} title="Duplicate (⌘D)">⧉</button>
+                            <button type="button" className="mood-selection-bar__button" onClick={() => updateItems(Array.from(selectedIds), (item) => ({ ...item, locked: !item.locked }))} title="Lock / unlock">
+                                {selectedItems.every((item) => item.locked) ? '🔒' : '🔓'}
+                            </button>
+                            <button type="button" className="mood-selection-bar__button mood-selection-bar__button--danger" onClick={() => deleteItems(Array.from(selectedIds))} title="Delete (⌫)">
+                                <TrashIcon className="w-3.5 h-3.5" />
+                            </button>
+                        </div>
+                    )}
 
                     {quickAdd && (
                         <div className="mood-quick-add" style={{ left: quickAdd.client.x, top: quickAdd.client.y }} onPointerDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
@@ -1218,8 +1213,9 @@ const MoodboardWorkspace: React.FC<MoodboardWorkspaceProps> = ({ storyBible, set
                 </div>
 
                 <div className="mood-statusbar">
-                    <span>{status || (tool === 'connect' ? 'Connect: click two items.' : 'Double-click to add · Space+drag or two fingers to pan · ⌘+scroll or pinch to zoom')}</span>
-                    {selectedIds.size > 0 && <span className="ml-auto">{selectedIds.size} selected</span>}
+                    <span>{status || (tool === 'connect' ? 'Connect: click two items.' : <span className="mood-statusbar__keys">Double-click to add · Space+drag or two fingers to pan · ⌘+scroll or pinch to zoom</span>)}</span>
+                    <ConceptLimit />
+                    <span className="ml-auto whitespace-nowrap">{[withConceptCount > 0 && `${withConceptCount} image${withConceptCount === 1 ? ' goes' : 's go'} with Concept`, selectedIds.size > 0 && `${selectedIds.size} selected`].filter(Boolean).join(' · ')}</span>
                 </div>
             </div>
 
