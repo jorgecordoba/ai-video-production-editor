@@ -79,10 +79,15 @@ const characters = async (theme) => {
     const tab = (name) => views.getByRole('button', { name: new RegExp(`^${name}`) });
     assert.match(await tab('Angles').textContent(), /2$/, 'the number of angles');
     await tab('Angles').click();
-    assert.equal(await media.locator('img').count(), 2);
+    const row = page.locator('.angle-row').first();
+    const tile = (name) => row.getByRole('article', { name, exact: true });
+    assert.equal(await row.locator('.angle-tile img').count(), 2);
+    assert.equal(await row.getByRole('button', { name: /^Generate (Left Side|Right Side|Face Close-Up)$/ }).count(), 3, 'the usual views it does not have');
+    await page.getByRole('button', { name: /^Generate \d+ missing angles$/ }).waitFor();
+    assert.match(await page.locator('.char-price').textContent(), /per angle$/, 'the price is not in sight');
     await see('angles');
-    // An angle is made the main image on purpose, and it is said without looking like an error.
-    await media.getByRole('button').first().click();
+    // Looking at an angle changes nothing; it is made the main image on purpose, and it is said without looking like an error.
+    await tile('Front').getByRole('button', { name: 'Full view of Front' }).click();
     const angle = page.getByRole('dialog', { name: /Front$/ });
     await angle.getByRole('button', { name: 'Set as main image' }).waitFor();
     await angle.getByRole('button', { name: 'Set as main image' }).click();
@@ -92,6 +97,30 @@ const characters = async (theme) => {
     const price = await boxOf(page.getByTestId('concept-image-price'));
     assert.ok(price.bottom - price.top < 24, 'the price is broken in lines');
     await see('notice');
+    assert.equal(await tile('Front').getByRole('button', { name: 'Is main' }).isDisabled(), true);
+    await tile('Back').getByRole('button', { name: 'Set as main' }).click();
+    await tile('Back').getByRole('button', { name: 'Is main' }).waitFor();
+    assert.equal(await row.locator('.angle-tile img').count(), 2, 'an angle was lost');
+
+    // Outfits: the same panel in the page and in the sheet. One is added by hand, and nothing is asked for until it has a text.
+    await tab('Outfits').click();
+    const person = page.locator('.outfit-person').first();
+    const outfits = person.locator('.outfit-card');
+    const had = await outfits.count();
+    await person.getByRole('button', { name: '+ Add outfit' }).click();
+    const outfit = outfits.nth(had);
+    const makeOutfit = outfit.getByRole('button', { name: /^Generate( \(|$)/ });
+    assert.equal(await makeOutfit.isDisabled(), true, 'an empty outfit can be paid for');
+    await outfit.getByLabel('What they wear').fill('A yellow raincoat');
+    await outfit.getByLabel('Name', { exact: true }).fill('Storm coat');
+    await page.waitForFunction((element) => !element.disabled, await makeOutfit.elementHandle());
+    assert.equal(await outfit.getByRole('group', { name: 'Shoes' }).isVisible(), false, 'the pieces are not folded');
+    await outfit.getByText('Try on individual pieces').click();
+    await outfit.getByRole('group', { name: 'Shoes' }).waitFor();
+    await see('outfits');
+    page.once('dialog', (dialog) => dialog.accept());
+    await outfit.getByRole('button', { name: 'Remove', exact: true }).click();
+    await outfit.waitFor({ state: 'detached' });
     await tab('Ages').click();
     assert.equal(await card.isVisible(), false, 'the cards are over Ages');
     await tab('Base Ref').click();
@@ -178,7 +207,7 @@ const characters = async (theme) => {
     await card.getByRole('button', { name: /^2 angles/ }).click();
     assert.equal(await part('Angles').getAttribute('aria-pressed'), 'true');
     await see('sheet-angles-made');
-    await inside.getByRole('button', { name: /^Generate 4 angles$/ }).waitFor();
+    await inside.getByRole('button', { name: /^Generate 3 angles/ }).waitFor();
     await page.keyboard.press('Escape');
 
     // The menu of a card closes with Escape and with a click elsewhere.
@@ -219,10 +248,23 @@ const characters = async (theme) => {
     // Narrow cards never, at any size of the window.
     for (const width of [1100, 1400, 1900]) {
       await page.setViewportSize({ width, height: 900 });
-      const box = await boxOf(card);
+      // The page folds its side menu a moment after the window changes.
+      let box = await boxOf(card);
+      for (let same = 0, tries = 0; same < 6 && tries < 100; tries += 1) {
+        await page.waitForTimeout(50);
+        const next = await boxOf(card);
+        same = next.left === box.left && next.right === box.right ? same + 1 : 0;
+        box = next;
+      }
       assert.ok(box.right - box.left >= 225, `a card of ${box.right - box.left} px at ${width}`);
       await see(`cast-${width}`);
     }
+    // In a small window the tools of the step, in many rows there, do not stay over the tabs.
+    await page.setViewportSize({ width: 400, height: 900 });
+    await card.evaluate((element) => element.scrollIntoView({ block: 'end' }));
+    const [tools, tabs] = [await boxOf(page.locator('.phase-bar').first()), await boxOf(page.getByRole('button', { name: /^Characters/ }).first())];
+    assert.ok(tools.bottom <= tabs.top, `the tools (to ${tools.bottom}) are over the tabs (from ${tabs.top})`);
+    await see('cast-400');
   } finally { await studio.close(); }
 };
 
@@ -260,7 +302,9 @@ const checks = async (theme) => {
   try {
     // The start screen: Cancel is a no (#202), and a field is seen (#199).
     await page.waitForTimeout(400); // the colours of the theme come in with a transition
-    if (theme === 'light') assert.notEqual(await styleOf(page.getByPlaceholder('e.g. Harbour short'), 'borderTopColor'), 'rgba(0, 0, 0, 0)');
+    const field = page.getByPlaceholder('e.g. Harbour short');
+    for (let tries = 0; theme === 'light' && tries < 60 && await styleOf(field, 'borderTopColor') === 'rgba(0, 0, 0, 0)'; tries += 1) await page.waitForTimeout(50); // later on a busy computer
+    if (theme === 'light') assert.notEqual(await styleOf(field, 'borderTopColor'), 'rgba(0, 0, 0, 0)');
     await page.getByTestId('project-gate.open').click();
     await page.getByTestId('backend-question.cancel').click();
     await page.waitForTimeout(600);
@@ -589,6 +633,26 @@ const simple = async (theme) => {
     await see('more-steps');
     await more.click();
     assert.deepEqual(await steps(), ['script', 'concept', 'storyboard', 'filming', 'worldbuilding'], 'the open step left the list');
+    // The cast: the basics, and what a character already has (#234).
+    await goToPhase(page, 'concept');
+    await page.locator('.ref-card').first().waitFor();
+    for (const name of [/^Write .* missing prompt/, /^Project voice/]) assert.equal(await page.getByRole('button', { name }).count(), 0, `${name} is in Simple`);
+    await see('cast');
+    await page.locator('.ref-card').first().getByRole('button', { name: 'Open', exact: true }).click();
+    const sheet = page.locator('.char-sheet');
+    assert.equal(await sheet.getByRole('button', { name: 'Creature Workshop' }).count(), 0);
+    assert.equal(await sheet.getByLabel('Framing').count(), 0);
+    await sheet.getByLabel('Image prompt').waitFor();
+    await see('sheet');
+    // In a narrow window the portrait is over the tabs, not on them.
+    await page.setViewportSize({ width: 700, height: 1000 });
+    const [rail, main] = [await boxOf(sheet.locator('.char-rail')), await boxOf(sheet.locator('.char-sheet__main'))];
+    const voice = await boxOf(sheet.locator('.char-voice'));
+    assert.ok(voice.bottom <= rail.bottom && rail.bottom <= main.top + 1, `the portrait covers the tabs: ${voice.bottom}, ${rail.bottom}, ${main.top}`);
+    await see('sheet-narrow');
+    await page.setViewportSize(BIG);
+    await page.keyboard.press('Escape');
+    await sheet.waitFor({ state: 'detached' });
     await goToPhase(page, 'storyboard');
     assert.equal(await page.getByText('Director Persona').count(), 0);
     await see('storyboard');

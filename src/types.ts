@@ -999,6 +999,8 @@ export type OutfitGarmentPiece = {
   referenceUrls?: string[];
   selectedReferenceIndex?: number;
   imageUrl?: string;
+  /** One of its pictures was made from a text with swimwear or underwear. */
+  hasSwimwearPicture?: boolean;
   isGenerating?: boolean;
 };
 
@@ -1022,6 +1024,8 @@ export type CharacterOutfit = {
   garmentPieces?: OutfitGarmentPiece[];
   multiAngleUrls?: string[];
   multiAngleMeta?: AngleMetadata[];
+  /** One of its pictures was made with swimwear or underwear, whatever its text says now. */
+  hasSwimwearPicture?: boolean;
   cameraYaw?: number;
   cameraPitch?: number;
   isGenerating?: boolean;

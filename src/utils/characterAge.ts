@@ -71,12 +71,12 @@ export const isLikelyChildReference = (reference: ReferenceItem): boolean => {
 export const isKnownAdult = (reference: ReferenceItem): boolean => typeof reference.baseAge === 'number' && reference.baseAge >= 18;
 
 /** Why no body base is made (it shows the character in swimwear), or ''. */
-export const bodyBaseProblem = (reference: ReferenceItem) => (isLikelyChildReference(reference) ? MINOR_BODY_BASE_NOTE : isKnownAdult(reference) ? '' : 'No AI body base without an age: set Base age in Ages, 18 or more. Until then outfits use the character image.');
-const MINOR_BODY_BASE_NOTE = 'No AI body base: this character reads as under 18. Outfits use the character image. An adult? Set Base age in Ages.';
+export const bodyBaseProblem = (reference: ReferenceItem) => (isLikelyChildReference(reference) ? MINOR_BODY_BASE_NOTE : isKnownAdult(reference) ? '' : 'No AI body base without an age: set Age in Portrait & Prompt, 18 or more. Until then outfits use the character image.');
+const MINOR_BODY_BASE_NOTE = 'No AI body base: this character reads as under 18. Outfits use the character image. An adult? Set Age in Portrait & Prompt.';
 
-const UNDRESS_REGEX = /(?<!\p{L})(swim(?:suits?|wear)|swim(?:ming)?[- ]?(?:suits?|costumes?|trunks|shorts|briefs)|(?:mono|tan)?[- ]?kinis?|bikinis?|bath(?:ing)?[- ](?:suits?|costumes?|trunks)|bathers|beachwear|(?<=(?<!\p{L})(?:in|wears|wearing)(?: \p{L}+){0,2} )(?<!(?:tree|elephant|pine|palm|oak|steamer|car|travel) )(?:trunks|boxers)|board[- ]?shorts|underwear|underpants|undergarments?|undies|lingerie|bras?|brassieres?|panty|panties|(?<!(?:legal|mission|case|news|policy|press|design|creative|carrying|reading) )briefs(?! (?:the|him|her|them|his|on|about)(?!\p{L}))|boxer[- ](?:shorts|briefs)|(?<!leather )thongs?(?! of)|g-strings?|jockstraps?|speedos?|(?<!thermal )base[- ]layers?|leotards?|nude(?![- ](?:lip|heel|shoe|pump|make-?up|nail|polish|tone|colou?r|shade))|nudity|naked(?! (?:eye|blade|sword|steel|flame|light|bulb|truth|branch))|undressed|unclothed|topless|shirtless|bare[- ]?chest(?:ed)?|badeanz(?:ug|üge)|badehosen?|bademode|unterwäsche|unterhosen?|nackte?[nrs]?|oberkörperfrei|bañador(?:es)?|trajes? de baño|ropa interior|calzoncillos|bragas|sujetador(?:es)?|desnud[oa]s?|sin camiseta)(?!\p{L})/iu;
+const UNDRESS_REGEX = /(?<!\p{L})(swim(?:suits?|wear)|swim(?:ming)?[- ]?(?:suits?|costumes?|trunks|shorts|briefs)|(?:mono|tan)?[- ]?kinis?|bikinis?|bath(?:ing)?[- ](?:suits?|costumes?|trunks)|bathers|beachwear|(?<=(?<!\p{L})(?:in|wears|wearing)(?: \p{L}+){0,2} )(?<!(?:tree|elephant|pine|palm|oak|steamer|car|travel) )(?:trunks|boxers)|board[- ]?shorts|underwear|underpants|undergarments?|undies|lingerie|bras?|brassieres?|panty|panties|(?<!(?:legal|mission|case|news|policy|press|design|creative|carrying|reading) )briefs(?! (?:the|him|her|them|his|on|about)(?!\p{L}))|boxer[- ](?:shorts|briefs)|(?<!leather )thongs?(?! of)|g-strings?|jockstraps?|speedos?|(?<!thermal )base[- ]layers?|leotards?|nude(?![- ](?:lip|heel|shoe|pump|make-?up|nail|polish|tone|colou?r|shade))|nudity|naked(?! (?:eye|blade|sword|steel|flame|light|bulb|truth|branch))|undressed|unclothed|topless|shirtless|bare[- ]?chest(?:ed)?|budgie smugglers|costum[ei] da bagno|badeanz(?:ug|üge)|badehosen?|bademode|unterwäsche|unterhosen?|nackte?[nrs]?|oberkörperfrei|bañador(?:es)?|trajes? de baño|ropa interior|calzoncillos|bragas|sujetador(?:es)?|desnud[oa]s?|sin camiseta)(?!\p{L})/iu;
 /** The same words however they are written: hyphens, invisible characters, spaces. */
-const showsSwimwear = (words: Array<string | undefined>): boolean => UNDRESS_REGEX.test(words.filter(Boolean).join(' . ').normalize('NFC')
+const showsSwimwear = (words: Array<string | undefined>): boolean => UNDRESS_REGEX.test(words.filter(Boolean).join(' . ').normalize('NFKC')
     .replace(/[\u2010-\u2015\u2212]/g, '-').replace(/[\u00AD\u200B-\u200D\u2060\uFEFF]/g, '').replace(/\s+/g, ' '));
 
 /** The first outfit a character not known to be an adult may wear on the studio base: never swimwear or underwear. */
@@ -85,11 +85,22 @@ export const baseOutfitForMinor = (outfits: ReferenceItem['outfits']) =>
 
 /** Why a text that shows swimwear or underwear is not sent for this character, or ''. `isMinor`: the image shows them under 18, whatever their own age. */
 export const swimwearProblem = (character: ReferenceItem, text: string, isMinor = false): string => (character.type === 'character' && (isMinor || !isKnownAdult(character)) && showsSwimwear([text])
-    ? `The image of ${character.name || 'this character'} was not made: its text mentions swimwear or underwear, ${isMinor ? 'and it shows them under 18. Take it out of the prompt' : 'which needs a Base age of 18 or more (Ages). Set it, or take it out of the prompt'}.`
+    ? `The image of ${character.name || 'this character'} was not made: its text mentions swimwear or underwear, ${isMinor ? 'and it shows them under 18. Take it out of the prompt' : 'which needs an age of 18 or more (Portrait & Prompt). Set it, or take it out of the prompt'}.`
     : '');
 
 /** Why this outfit is not made for the character, or ''. `text` is what would be sent. */
 export const outfitProblem = (character: ReferenceItem, outfit: CharacterOutfit, text = ''): string => (!isKnownAdult(character)
     && showsSwimwear([outfit.name, outfit.description, outfit.prompt, ...(outfit.garmentPieces || []).flatMap((piece) => [piece?.name, piece?.prompt]), text])
-    ? `"${outfit.name}" was not made: it mentions swimwear or underwear, which needs a Base age of 18 or more (Ages).`
+    || (!isKnownAdult(character) && (outfit.garmentPieces || []).some((piece) => piece?.hasSwimwearPicture && piece.referenceUrls?.some(Boolean)))
+    ? `"${outfit.name}" was not made: it mentions or shows swimwear or underwear, which needs an age of 18 or more (Portrait & Prompt).`
     : '');
+
+/** Whether a picture of an outfit made from this text may only be used for an adult. */
+export const showsAdultOutfit = (outfit: CharacterOutfit, text = ''): boolean => showsSwimwear([outfit.name, outfit.description, outfit.prompt, text]);
+
+/** Why no picture of this outfit is chosen or turned for the character, or '': one may show swimwear although its text no longer says it. */
+export const outfitPictureProblem = (character: ReferenceItem, outfit: CharacterOutfit): string => outfitProblem(character, outfit)
+    || (outfit.hasSwimwearPicture && !isKnownAdult(character) ? `The pictures of "${outfit.name}" are not used: one was made with swimwear or underwear, which needs an age of 18 or more (Portrait & Prompt).` : '');
+
+/** The same for the picture of one piece. */
+export const showsAdultGarment = (texts: Array<string | undefined>): boolean => showsSwimwear(texts);

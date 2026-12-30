@@ -2,6 +2,8 @@ import { useId, useState } from 'react';
 import type { ReferenceItem } from '../../../types';
 import { observer } from '../../../state/observer.ts';
 import { isKnownAdult } from '../../../utils/characterAge';
+import { isCreatureReference } from '../../../utils/characterSheet';
+import { isPartShown } from '../../castParts.ts';
 import { composeCharacterImage } from '../../newCharacter.ts';
 import { CHARACTER_PERSPECTIVE_OPTIONS } from '../../prompts/presets.ts';
 import { resolveBaseReferenceMode } from '../../prompts/references.ts';
@@ -21,8 +23,15 @@ export const CharacterPortraitTab = observer(function CharacterPortraitTab({ cha
     const [lock, setLock] = useState('');
     const update = (change: ReferenceChange) => patchReference(character.id, change);
     const wardrobe = character.baseReferenceMode || 'auto';
+    const framing = character.characterPerspective || 'auto';
     const isAdult = isKnownAdult(character);
     const locks = character.consistencyLocks || [];
+    // Auto that picks the neutral base (underwear or swimwear) is said, and can be changed.
+    const usesWardrobe = wardrobe !== 'auto' || resolveBaseReferenceMode(character) === 'neutral';
+    const usesFraming = framing !== 'auto' && framing !== 'full_body'; // the one every new character has, the same as Auto
+    const usesType = isCreatureReference(character) || (character.isCreature === false && isCreatureReference({ ...character, isCreature: undefined }));
+    /** What was in use when it opened stays until it closes, also when it is emptied here. */
+    const [used] = useState({ wardrobe: usesWardrobe, framing: usesFraming, creature: usesType, locks: locks.length > 0, notes: Boolean(character.consistencyNotes) });
     const addLock = () => {
         const text = lock.trim();
         if (!text) return;
@@ -37,7 +46,7 @@ export const CharacterPortraitTab = observer(function CharacterPortraitTab({ cha
             </label>
             <PromptField reference={character} compose={composeCharacterImage} />
             <div className="char-form__row">
-                <div className="pk-field" role="group" aria-label="Base wardrobe" title="What the main image wears: a neutral base layer, or the first outfit. Auto picks Outfit for creatures, uniforms, armour, children, and when no age is set.">
+                {isPartShown(used.wardrobe || usesWardrobe) && <div className="pk-field" role="group" aria-label="Base wardrobe" title="What the main image wears: a neutral base layer, or the first outfit. Auto picks Outfit for creatures, uniforms, armour, children, and when no age is set.">
                     <span>Base wardrobe{wardrobe === 'auto' ? ` · auto: ${resolveBaseReferenceMode(character)}` : ''}</span>
                     <div className="pk-seg" style={{ gridTemplateColumns: 'repeat(3, 1fr)' }}>
                         {WARDROBES.map(([mode, label]) => {
@@ -45,18 +54,18 @@ export const CharacterPortraitTab = observer(function CharacterPortraitTab({ cha
                             return <button key={mode} type="button" disabled={isRefused} title={isRefused ? 'Only for adults: set the age, 18 or more' : undefined} aria-pressed={wardrobe === mode} onClick={() => update({ baseReferenceMode: mode })}>{label}</button>;
                         })}
                     </div>
-                </div>
-                <label className="pk-field">
+                </div>}
+                {isPartShown(used.framing || usesFraming) && <label className="pk-field">
                     <span>Framing</span>
-                    <select value={character.characterPerspective || 'auto'} onChange={(event) => update({ characterPerspective: event.target.value as ReferenceItem['characterPerspective'] })} className="app-select">
+                    <select value={framing} onChange={(event) => update({ characterPerspective: event.target.value as ReferenceItem['characterPerspective'] })} className="app-select">
                         {CHARACTER_PERSPECTIVE_OPTIONS.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
                     </select>
-                </label>
-                <CharacterTypeSwitch character={character} onPick={(isCreature) => update({ isCreature })} />
+                </label>}
+                {isPartShown(used.creature || usesType) && <CharacterTypeSwitch character={character} onPick={(isCreature) => update({ isCreature })} />}
                 <BaseAgeField age={character.baseAge} onPick={(baseAge) => update({ baseAge })} hint="The age the main image shows. The other ages are made from it." />
             </div>
             {getIsMultiAngleModel() && <CameraAngleControl yaw={character.cameraYaw} pitch={character.cameraPitch} onChange={(next) => update(next)} />}
-            <div className="pk-field">
+            {isPartShown(used.locks || locks.length) && <div className="pk-field">
                 <label className="char-form__label" htmlFor={id}>Consistency locks <small>what stays the same in every shot</small></label>
                 <form className="char-form__add" onSubmit={(event) => { event.preventDefault(); addLock(); }}>
                     <input id={id} value={lock} onChange={(event) => setLock(event.target.value)} placeholder="e.g. dark wavy hair" className="app-input" />
@@ -69,11 +78,11 @@ export const CharacterPortraitTab = observer(function CharacterPortraitTab({ cha
                         ))}
                     </div>
                 )}
-            </div>
-            <label className="pk-field">
+            </div>}
+            {isPartShown(used.notes || character.consistencyNotes) && <label className="pk-field">
                 <span>Consistency notes</span>
                 <DraftTextarea value={character.consistencyNotes} onCommit={(text) => update({ consistencyNotes: text })} placeholder="Notes that must stay true in every version" rows={2} className="app-textarea" />
-            </label>
+            </label>}
         </div>
     );
 });

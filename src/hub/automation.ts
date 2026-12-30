@@ -32,6 +32,7 @@ import {
     outfitPromptFor,
     resolveOutfitModel,
     setOutfitImageModel,
+    setOutfitImage,
 } from './outfits.ts';
 import { updateCharacterOutfit } from './references.ts';
 import { regenerateReferenceImage } from './referenceRender.ts';
@@ -215,7 +216,7 @@ export const renderOutfitTool: ProjectHubStudioAutomationBindings['renderOutfit'
         try {
             const outfitPrompt = outfitPromptFor(character, outfit, collectOutfitReferenceUrls(character, outfit));
             const imageMedia = await generateOutfitImage(character, outfit, outfitPrompt);
-            asStarted(() => updateCharacterOutfit(characterId, outfitId, { imageUrl: imageMedia.url, isGenerating: false, multiAngleUrls: undefined, multiAngleMeta: undefined }));
+            asStarted(() => setOutfitImage(characterId, outfitId, imageMedia.url, outfitPrompt));
         } catch (error) {
             asStarted(() => updateCharacterOutfit(characterId, outfitId, { isGenerating: false }));
             throw error;

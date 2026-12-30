@@ -275,7 +275,7 @@ export const generateAnglesForReference = async (reference: ReferenceItem, plann
  * total. Returns the approved views (the text as approved), or null when cancelled.
  */
 /** `refuse`: why the text of a view is not sent, or ''. */
-export const reviewAngles = async <T extends { name: string; baseUrl: string; jobs: AngleJob[] }>(items: T[], refuse?: (text: string) => string): Promise<T[] | null> => {
+export const reviewAngles = async <T extends { name: string; baseUrl: string; jobs: AngleJob[]; /** Of this one, when they are of several characters. */ refuse?: (text: string) => string }>(items: T[], refuse?: (text: string) => string): Promise<T[] | null> => {
     const { angleImageModel, referenceAspectRatio } = hub.get();
     const asStarted = rememberStart();
     const sameProject = conceptSessionGuard();
@@ -283,7 +283,7 @@ export const reviewAngles = async <T extends { name: string; baseUrl: string; jo
     assertImageModelCanRun(model, angleModelLabel(model));
     const jobs = items.flatMap((item) => item.jobs.map((job) => ({ item, job })));
     if (jobs.length === 0) return null;
-    const refused = jobs.map(({ job }) => refuse?.(job.prompt)).find(Boolean);
+    const refused = jobs.map(({ item, job }) => (item.refuse ?? refuse)?.(job.prompt)).find(Boolean);
     if (refused) throw new Error(refused);
     if (jobs.length === 1) {
         const { item, job } = jobs[0];
@@ -294,7 +294,7 @@ export const reviewAngles = async <T extends { name: string; baseUrl: string; jo
             images: [{ url: item.baseUrl, label: 'Image to turn', purpose: 'The angle is made from it', kind: 'composition' }],
             prompt: () => job.prompt,
             ownText: 'The reference\'s own prompt',
-            refuse,
+            refuse: item.refuse ?? refuse,
         }));
         return approved ? items.map((entry) => (entry === item ? { ...entry, jobs: [{ ...job, prompt: approved.text }] } : entry)) : null;
     }
@@ -405,5 +405,8 @@ export const resolveAngleModel = (): Exclude<AngleImageModel, 'same'> =>
     const { angleImageModel, referenceImageModel } = hub.get();
     return angleImageModel === 'same' ? angleModelForImageModel(referenceImageModel) : angleImageModel;
 };
+
+/** Of one view: it sends one image. */
+export const getAnglePrice = () => projectImagePrice(resolveAngleModel(), hub.get().referenceAspectRatio, 1);
 
 export const getAngleSameLabel = derived(() => `Same as image model (${angleModelLabel(angleModelForImageModel(hub.get().referenceImageModel))})`);

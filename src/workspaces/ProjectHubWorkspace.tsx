@@ -36,7 +36,7 @@ import {
     getPhases,
     getStepsInOrder,
 } from '../hub/phase.ts';
-import { patchReference } from '../hub/references.ts';
+import { makeMainImage } from '../hub/characterAngles.ts';
 import { deliverShotImageEdit, handleRelightApply, markRetouching } from '../hub/relight.ts';
 import { closeLibraryPicker, getFilteredLibraryAssets, handleLibrarySelect } from '../hub/libraryPicker.ts';
 import { getScriptWriter } from '../hub/scriptWriter.ts';
@@ -56,9 +56,8 @@ import { app } from '../app/appState.ts';
 import { getSessionWriters } from '../project/lifecycle/sessionWriters.ts';
 import { getCurrentPhaseIndex, getNextPhase } from '../hub/progress.ts';
 import { getActiveInpaintShot } from '../hub/shotEdit.ts';
-import { getCompareShot, getCompareVersions, getMainImageChange } from '../hub/versions.ts';
+import { getCompareShot, getCompareVersions } from '../hub/versions.ts';
 import { ReferenceHistory } from '../hub/components/ReferenceHistory.tsx';
-import { pushUiStatus } from '../hub/status.ts';
 import { getDirectorLiveSystemInstruction } from '../hub/script.ts';
 
 const ProjectHubWorkspace = observer(function ProjectHubWorkspace() {
@@ -263,8 +262,7 @@ const ProjectHubWorkspace = observer(function ProjectHubWorkspace() {
                     title={fullResView.title}
                     onClose={() => setFullResView(null)}
                     onSetMain={fullResReference && fullResReference.imageUrl !== fullResView.url ? () => {
-                        patchReference(fullResReference.id, (now) => getMainImageChange(now, fullResView.url));
-                        pushUiStatus(`${fullResView.title || 'The picture'} is now the main image. The one before is in the history.`);
+                        makeMainImage(fullResReference.id, fullResView.url, fullResView.title);
                         setFullResView(null);
                     } : undefined}
                 />

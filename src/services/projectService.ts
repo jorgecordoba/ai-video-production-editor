@@ -2282,6 +2282,7 @@ export const loadProjectFromFolder = async (folderPath: string, { ask = false }:
     const outfits = (ref.outfits || []).map((outfit) => {
       const garmentPieces = (outfit.garmentPieces || []).map((piece) => ({
         ...piece,
+        isGenerating: false,
         imageUrl: resolveAssetUrl(piece.imagePath || null) || undefined,
         referenceUrls: (piece.referencePaths || [])
           .map((path) => resolveAssetUrl(path) || null)
@@ -2289,6 +2290,9 @@ export const loadProjectFromFolder = async (folderPath: string, { ask = false }:
       }));
       return {
         ...outfit,
+        // Nothing is being made in a project that was just opened.
+        isGenerating: false,
+        isGeneratingAngles: false,
         imageUrl: resolveAssetUrl(outfit.imagePath || null) || undefined,
         clothingReferenceUrls: (outfit.clothingReferencePaths || [])
           .map((path) => resolveAssetUrl(path) || null)
@@ -2302,6 +2306,9 @@ export const loadProjectFromFolder = async (folderPath: string, { ask = false }:
     });
     return {
       ...mapReferenceImages(ref, openImage),
+      isGeneratingAngles: false,
+      isGeneratingOutfits: false,
+      isGeneratingSwimsuitBase: false,
       imageUrl,
       imageVersions: imageVersions.length > 0 ? imageVersions : undefined,
       multiAngleMeta: openAngles(ref.multiAngleMeta, ref.multiAnglePaths),

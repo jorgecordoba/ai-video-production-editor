@@ -2,22 +2,22 @@ import type { CharacterOutfit, ReferenceItem } from '../types';
 import { getBase64FromUrl } from '../utils/helpers';
 import { cleanReviewText } from '../utils/directImageReview';
 import { redactSecrets } from '../utils/rejectionBar';
-import { swimwearProblem } from '../utils/characterAge';
+import { outfitPictureProblem, showsAdultOutfit, swimwearProblem } from '../utils/characterAge';
 import { rememberStart } from '../state/store.ts';
-import { runPaidImages } from './paidImages.ts';
+import { projectSwitched, runPaidImages } from './paidImages.ts';
 import { pushUiStatus, setError } from './status.ts';
-import { updateCharacterOutfit } from './references.ts';
+import { changeOutfit, updateCharacterOutfit } from './references.ts';
 import { reviewAngles } from './angles.ts';
 import { buildOutfitAnglePrompt, generateAnglesForCharacter, planCharacterAngles } from './characterSheets.ts';
 import { editAngleImages } from './editModels.ts';
 import { applyCinemascopeCropToImages } from './referenceRender.ts';
-import { buildAngleMetaFromUrls, CHARACTER_ANGLE_PRESETS, DEFAULT_CHARACTER_ANGLE_IDS } from './prompts/presets.ts';
+import { buildAngleMetaFromUrls } from './prompts/presets.ts';
 import { projectStore } from '../project/session.ts';
 import { hub, setIsLoading } from './state.ts';
 import { confirmPlannedOutfits, planCharacterOutfits, renderPlannedOutfits, resolveOutfitModel } from './outfits.ts';
 import { buildSceneWall } from './appLinks.ts';
 import { assertImageModelCanRun, outfitModelLabel } from './models.ts';
-import { applyReferenceVersion } from './versions.ts';
+import { missingAngles, withNewAngles } from './characterAngles.ts';
 import { getSessionWriters } from '../project/lifecycle/sessionWriters.ts';
 import { getReferenceModelLabel } from './referenceModels.ts';
 
@@ -33,10 +33,12 @@ export const handleGenerateOutfitAngles = async (characterId: string, outfitId: 
             setError('Generate an outfit image before creating angles.');
             return;
         }
+        const problem = outfitPictureProblem(character, outfit);
+        if (problem) throw new Error(problem);
         asStarted(() => updateCharacterOutfit(characterId, outfitId, { isGeneratingAngles: true }));
         try {
             const approved = await asStarted(() => reviewAngles([{
-                name: `${character.name} · ${outfit.name}`,
+                name: `${character.name} · ${outfit.name || 'New outfit'}`,
                 baseUrl: outfit.imageUrl,
                 jobs: [{ label: 'Turntable view', prompt: buildOutfitAnglePrompt(character, outfit) }],
             }], (text) => swimwearProblem(character, text)));
@@ -44,13 +46,13 @@ export const handleGenerateOutfitAngles = async (characterId: string, outfitId: 
             const refused = swimwearProblem(character, approved[0].jobs[0].prompt);
             if (refused) throw new Error(refused);
             const baseImage = await getBase64FromUrl(outfit.imageUrl);
+            if (!sameProject()) throw projectSwitched();
             const images = await asStarted(() => editAngleImages(approved[0].jobs[0].prompt, baseImage, { numOutputs: 1 }));
             const cropped = await applyCinemascopeCropToImages(images, referenceAspectRatio);
-            asStarted(() => updateCharacterOutfit(characterId, outfitId, {
-                imageUrl: cropped[0].url,
-                multiAngleUrls: cropped.map(img => img.url),
-                multiAngleMeta: buildAngleMetaFromUrls(cropped.map(img => img.url)),
-                isGeneratingAngles: false
+            asStarted(() => changeOutfit(characterId, outfitId, (now) => {
+                // The image of the outfit stays: a view takes its place only when it is chosen.
+                const urls = [...new Set([...(now.multiAngleUrls || []), ...cropped.map((image) => image.url)])];
+                return { multiAngleUrls: urls, multiAngleMeta: buildAngleMetaFromUrls(urls), isGeneratingAngles: false, ...(showsAdultOutfit(now, approved[0].jobs[0].prompt) ? { hasSwimwearPicture: true } : {}) };
             }));
         } catch (error) {
             asStarted(() => updateCharacterOutfit(characterId, outfitId, { isGeneratingAngles: false }));
@@ -111,28 +113,32 @@ export const handleGenerateAllCharacterAngles = async () => {
             setError('No characters available to generate angles.');
             return;
         }
-        const requiredAngles = CHARACTER_ANGLE_PRESETS.filter((preset) => DEFAULT_CHARACTER_ANGLE_IDS.has(preset.id));
-        const items = characters.filter((character) => character.imageUrl)
-            .map((character) => ({ name: character.name, baseUrl: character.imageUrl!, jobs: planCharacterAngles(character, requiredAngles), character }));
-        if (items.length === 0) throw new Error('Add a base image to a character before generating angles.');
+        const withImage = characters.filter((character) => character.imageUrl);
+        if (withImage.length === 0) throw new Error('Add a base image to a character before generating angles.');
+        const planned = withImage.filter((character) => missingAngles(character).length > 0)
+            .map((character) => ({ name: character.name, baseUrl: character.imageUrl!, jobs: planCharacterAngles(character, missingAngles(character)), character, refuse: (text: string) => swimwearProblem(character, text) }));
+        if (planned.length === 0) { pushUiStatus('No angle is missing.'); return; }
+        // One that cannot be made does not stop the others, and is not in the list or its price.
+        const problemOf = ({ jobs, refuse }: (typeof planned)[number]) => jobs.map(({ prompt }) => refuse(prompt)).find(Boolean) || '';
+        const problems = planned.map(problemOf).filter(Boolean).map(cleanReviewText);
+        const items = planned.filter((item) => !problemOf(item));
+        if (items.length === 0) throw new Error(problems.join(' '));
         const approved = await asStarted(() => reviewAngles(items));
         if (!approved) return;
-        setIsLoading('Generating required character angles (left/right/back/face close-up)...');
+        const failed: string[] = [];
         for (const { character, jobs } of approved) {
             if (!sameProject()) break;
             try {
                 setReferences(prev => prev.map(ref => ref.id === character.id ? { ...ref, isGeneratingAngles: true } : ref));
-                const { finalImage, angleMeta } = await asStarted(() => generateAnglesForCharacter(character, jobs));
-                setReferences(prev => prev.map(ref => ref.id === character.id ? {
-                    ...ref,
-                    ...applyReferenceVersion(ref, ref.imageUrl || finalImage.imageUrl, finalImage.multiAngleUrls, ref.imageUrl ? undefined : referenceModelLabel, angleMeta),
-                    isGeneratingAngles: false
-                } : ref));
+                const { angleMeta } = await asStarted(() => generateAnglesForCharacter(character, jobs));
+                setReferences(prev => prev.map(ref => ref.id === character.id ? { ...ref, ...withNewAngles(ref, angleMeta, referenceModelLabel, character.imageUrl), isGeneratingAngles: false } : ref));
             } catch (error) {
                 setReferences(prev => prev.map(ref => ref.id === character.id ? { ...ref, isGeneratingAngles: false } : ref));
                 console.error(`Angle generation failed for ${character.name}`, error);
+                failed.push(cleanReviewText(character.name) || 'a character');
             }
         }
-        if (sameProject()) setIsLoading(false);
+        if (failed.length > 0) problems.push(`The angles of ${failed.join(', ')} were not made.`);
+        if (problems.length > 0 && sameProject()) setError(problems.join(' '));
     });
 };

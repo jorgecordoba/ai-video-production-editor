@@ -1,5 +1,7 @@
 // Reading a project.json that may be damaged: a list with a hole, a text where a group of fields goes (#80).
 
+import { showsAdultGarment } from './characterAge.ts';
+
 export const isRecord = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 export const recordOr = <T,>(value: T | null | undefined, fallback: T): T => (isRecord(value) ? value : fallback);
 /** The entries of a saved list that can be used. */
@@ -29,6 +31,8 @@ export const withLists = <T extends object>(record: T, depth = 0): T => {
 /** Texts of a reference that are drawn or searched without looking. */
 const REFERENCE_TEXTS = ['name', 'description', 'prompt', 'generatedBy', 'consistencyNotes', 'scaleReferenceNote', 'personalityNotes', 'voiceNotes', 'speechStyle', 'gestureNotes', 'doDontRules', 'backstory', 'characterGoals', 'characterArc', 'designNotes'];
 const LABELLED_LISTS = ['multiAngleMeta', 'customAnglePresets', 'expressionSet', 'materialSwatches', 'outfits', 'ageVariants'];
+const saysSwimwear = ({ name, description, prompt }: Record<string, unknown>) => showsAdultGarment([name, description, prompt] as string[]);
+const PART_TEXTS = ['label', 'name', 'description', 'prompt'];
 const textsFixed = (record: Record<string, unknown>, names: string[]): Record<string, unknown> => Object.fromEntries(names.filter((name) => record[name] != null && typeof record[name] !== 'string').map((name) => [name, typeof record[name] === 'number' ? String(record[name]) : '']));
 
 /** The references of a saved project: their lists, and the texts that every page writes and searches without looking. */
@@ -44,7 +48,19 @@ export const referencesOf = <T extends object>(saved: T[] | null | undefined): T
   if (variants?.some(({ age }) => typeof age !== 'number')) fixed.ageVariants = variants.map((variant) => (typeof variant.age === 'number' ? variant : { ...variant, age: typeof variant.age === 'string' && Number(variant.age) > 0 && Number.isFinite(Number(variant.age)) ? Number(variant.age) : 0 }));
   for (const name of LABELLED_LISTS) {
     const list = (fixed[name] ?? item[name]) as Record<string, unknown>[] | undefined;
-    const next = list?.map((part) => { const texts = textsFixed(part, ['label', 'name', 'description', 'prompt']); return Object.keys(texts).length ? { ...part, ...texts } : part; });
+    const next = list?.map((part) => {
+      const texts = textsFixed(part, PART_TEXTS);
+      const pieces = part.garmentPieces as Record<string, unknown>[] | undefined;
+      // Pictures of before the mark: what the text says now is all that is known of them.
+      const nextPieces = pieces?.map((piece) => {
+        const own = textsFixed(piece, PART_TEXTS);
+        if (!piece.hasSwimwearPicture && (piece.referencePaths as unknown[] | undefined)?.length && saysSwimwear({ ...piece, ...own })) own.hasSwimwearPicture = true;
+        return Object.keys(own).length ? { ...piece, ...own } : piece;
+      });
+      if (name === 'outfits' && !part.hasSwimwearPicture && part.imagePath && saysSwimwear({ ...part, ...texts })) texts.hasSwimwearPicture = true;
+      if (nextPieces?.some((piece, index) => piece !== pieces![index])) texts.garmentPieces = nextPieces;
+      return Object.keys(texts).length ? { ...part, ...texts } : part;
+    });
     if (next?.some((part, index) => part !== list![index])) fixed[name] = next;
   }
   return (Object.keys(fixed).length ? { ...item, ...fixed } : item) as T;

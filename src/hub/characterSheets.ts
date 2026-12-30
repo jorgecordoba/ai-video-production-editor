@@ -1,4 +1,4 @@
-import type { AngleMetadata, CharacterOutfit, MediaItem, ReferenceItem } from '../types';
+import type { CharacterOutfit, MediaItem, ReferenceItem } from '../types';
 import type { CreatureStep } from '../components/CharacterSheetTabs';
 import type { FilmingReviewRequest } from '../utils/filmingReview';
 import type { AnglePreset } from './prompts/presets.ts';
@@ -21,7 +21,7 @@ import { hasHiggsfieldApiKey } from '../services/higgsfieldService';
 import { cleanReviewText } from '../utils/directImageReview';
 import { editImageWithFalSeedreamV5Pro } from '../services/falAiService';
 import { formatCameraAngleHintFromAngles, resolveBaseReferenceMode } from './prompts/references.ts';
-import { buildAngleMetaFromPresets, CHARACTER_ANGLE_PRESETS, DEFAULT_CHARACTER_ANGLE_IDS, getReferenceAngleMeta } from './prompts/presets.ts';
+import { buildAngleMetaFromPresets, CHARACTER_ANGLE_PRESETS, DEFAULT_CHARACTER_ANGLE_IDS } from './prompts/presets.ts';
 import { rememberStart } from '../state/store.ts';
 import { applyCinemascopeCropToImages, conceptSessionGuard, editImageReview, finalizeReferenceImage, planReferenceRender } from './referenceRender.ts';
 import { imageLoader, projectSwitched, reviewDirectImage, runPaidImages, runPaidImagesForAgent } from './paidImages.ts';
@@ -33,7 +33,7 @@ import { projectStore } from '../project/session.ts';
 import { assertImageModelCanRun } from './models.ts';
 import { pushUiStatus } from './status.ts';
 import { reviewAngles } from './angles.ts';
-import { applyReferenceVersion } from './versions.ts';
+import { withNewAngles } from './characterAngles.ts';
 import { getSessionWriters } from '../project/lifecycle/sessionWriters.ts';
 import { getReferenceModelLabel } from './referenceModels.ts';
 
@@ -299,7 +299,7 @@ export const handleCreatureStep = async (characterId: string, step: CreatureStep
 
 export const handleGenerateCharacterAngles = async (
     characterId: string,
-    options?: { angles?: AnglePreset[]; replaceAngleIds?: string[] }
+    options?: { angles?: AnglePreset[] }
 ) => {
     const { references } = projectStore.get();
     const setReferences = getSessionWriters().setReferences;
@@ -310,74 +310,17 @@ export const handleGenerateCharacterAngles = async (
         if (!character) return;
         setReferences(prev => prev.map(ref => ref.id === characterId ? { ...ref, isGeneratingAngles: true } : ref));
         try {
-            const replaceIds = options?.replaceAngleIds?.filter(Boolean) || [];
-            const existingMeta = getReferenceAngleMeta(character);
-            const fallbackAngles = existingMeta
-                .filter((meta) => replaceIds.includes(meta.id))
-                .map((meta) => ({
-                    id: meta.angleId || meta.id,
-                    label: meta.label || 'Angle',
-                    yaw: typeof meta.yaw === 'number' ? meta.yaw : 0,
-                    pitch: typeof meta.pitch === 'number' ? meta.pitch : 0,
-                }));
             const approved = await asStarted(() => reviewAngles([{
                 name: character.name,
                 baseUrl: character.imageUrl || '',
-                jobs: planCharacterAngles(character, options?.angles || (fallbackAngles.length > 0 ? fallbackAngles : undefined)),
+                jobs: planCharacterAngles(character, options?.angles),
             }], (text) => swimwearProblem(character, text)));
             if (!approved) {
                 setReferences(prev => prev.map(ref => ref.id === characterId ? { ...ref, isGeneratingAngles: false } : ref));
                 return;
             }
-            const jobs = approved[0].jobs;
-            if (replaceIds.length > 0) {
-                if (existingMeta.length === 0) {
-                    const { finalImage, angleMeta } = await asStarted(() => generateAnglesForCharacter(character, jobs));
-                    setReferences(prev => prev.map(ref => ref.id === characterId ? {
-                        ...ref,
-                        ...applyReferenceVersion(ref, ref.imageUrl || finalImage.imageUrl, finalImage.multiAngleUrls, ref.imageUrl ? undefined : referenceModelLabel, angleMeta),
-                        isGeneratingAngles: false
-                    } : ref));
-                    return;
-                }
-                const { angleMeta } = await asStarted(() => generateAnglesForCharacter(character, jobs));
-                const existingById = new Map(existingMeta.map((meta) => [meta.id, meta]));
-                const replacementMap = new Map<string, AngleMetadata>();
-                angleMeta.forEach((replacement) => {
-                    const id = replacement.id;
-                    if (!replaceIds.includes(id)) return;
-                    const existing = existingById.get(id);
-                    replacementMap.set(id, {
-                        ...replacement,
-                        id,
-                        label: existing?.label ?? replacement.label,
-                    });
-                });
-                const mergedMeta = existingMeta.map((meta) => replacementMap.get(meta.id) || meta);
-                const mergedUrls = mergedMeta.map((meta) => meta.url);
-                let nextImageUrl = character.imageUrl || null;
-                if (character.imageUrl) {
-                    const replacedId = replaceIds.find((id) => existingById.get(id)?.url === character.imageUrl);
-                    const replacement = replacedId ? replacementMap.get(replacedId) : undefined;
-                    if (replacement?.url) {
-                        nextImageUrl = replacement.url;
-                    }
-                }
-                setReferences(prev => prev.map(ref => ref.id === characterId ? {
-                    ...ref,
-                    ...applyReferenceVersion(ref, nextImageUrl, mergedUrls, referenceModelLabel, mergedMeta),
-                    // Some views were redone: the others are as current (or stale) as before (#66).
-                    multiAngleStale: ref.multiAngleStale,
-                    isGeneratingAngles: false
-                } : ref));
-                return;
-            }
-            const { finalImage, angleMeta } = await asStarted(() => generateAnglesForCharacter(character, jobs));
-            setReferences(prev => prev.map(ref => ref.id === characterId ? {
-                ...ref,
-                ...applyReferenceVersion(ref, ref.imageUrl || finalImage.imageUrl, finalImage.multiAngleUrls, ref.imageUrl ? undefined : referenceModelLabel, angleMeta),
-                isGeneratingAngles: false
-            } : ref));
+            const { angleMeta } = await asStarted(() => generateAnglesForCharacter(character, approved[0].jobs));
+            setReferences(prev => prev.map(ref => ref.id === characterId ? { ...ref, ...withNewAngles(ref, angleMeta, referenceModelLabel, character.imageUrl), isGeneratingAngles: false } : ref));
         } catch (error) {
             setReferences(prev => prev.map(ref => ref.id === characterId ? { ...ref, isGeneratingAngles: false } : ref));
             throw error;

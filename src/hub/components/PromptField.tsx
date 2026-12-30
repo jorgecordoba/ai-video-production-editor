@@ -3,6 +3,7 @@ import type { ReferenceItem } from '../../types.ts';
 import PromptPreview from '../../components/PromptPreview';
 import { observer } from '../../state/observer.ts';
 import { getSessionWriters } from '../../project/lifecycle/sessionWriters.ts';
+import { isPartShown } from '../castParts.ts';
 import { hub } from '../state.ts';
 import { getIsMultiAngleModel, isReferenceModelBaseImageOnly } from '../referenceModels.ts';
 import { cancelPromptWriting, dismissPromptWriting, promptWritingOf, undoPromptWriting, writeReferencePromptWithAi } from '../promptWriting.ts';
@@ -62,7 +63,7 @@ export const PromptField = observer(function PromptField({ reference, compose, r
                     : 'Write it yourself, or leave it empty and AI writes it from the description.'}
             </p>
             <PromptWritingStatus reference={reference} />
-            {hasPrompt && <PromptPreview modelId={referenceImageModel} prompt={compose(reference)} kind="image" aspectRatio={referenceAspectRatio} hasReferences={Boolean(reference.imageUrl && isReferenceModelBaseImageOnly(referenceImageModel))} asWritten={getIsMultiAngleModel()} />}
+            {hasPrompt && isPartShown(false) && <PromptPreview modelId={referenceImageModel} prompt={compose(reference)} kind="image" aspectRatio={referenceAspectRatio} hasReferences={Boolean(reference.imageUrl && isReferenceModelBaseImageOnly(referenceImageModel))} asWritten={getIsMultiAngleModel()} />}
         </div>
     );
 });

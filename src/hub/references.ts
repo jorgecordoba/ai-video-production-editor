@@ -50,6 +50,10 @@ export const updateCharacterOutfit = (characterId: string, outfitId: string, upd
     }));
 };
 
+/** The same when what changes depends on what is there now. */
+export const changeOutfit = (characterId: string, outfitId: string, change: (outfit: CharacterOutfit) => Partial<CharacterOutfit>) =>
+    getSessionWriters().setReferences((all) => all.map((ref) => (ref.id === characterId ? { ...ref, outfits: (ref.outfits || []).map((outfit) => (outfit.id === outfitId ? { ...outfit, ...change(outfit) } : outfit)) } : ref)));
+
 export const updateCharacterReference = (characterId: string, updates: Partial<ReferenceItem>) => {
     const setReferences = getSessionWriters().setReferences;
     setReferences(prev => prev.map(ref => (

@@ -6,6 +6,7 @@ import { observer } from '../../state/observer.ts';
 import type { ReferenceItem } from '../../types';
 import { isCreatureReference } from '../../utils/characterSheet';
 import { imageDownload } from '../../utils/imageLink.ts';
+import { isPartShown } from '../castParts.ts';
 import { handleReferenceUpload, openLibraryPicker } from '../libraryPicker.ts';
 import { generateCharacterImage } from '../newCharacter.ts';
 import { getReferenceAngleMeta } from '../prompts/presets.ts';
@@ -73,7 +74,7 @@ export const CharacterCard = observer(function CharacterCard({ character }: { ch
                             <button type="button" className="app-menu-item" onClick={pick(() => file.current?.click())}>Upload an image…</button>
                             <button type="button" className="app-menu-item" onClick={pick(() => openLibraryPicker({ kind: 'reference', id }))}>Pick from library…</button>
                             {imageDownload(imageUrl) && <a className="app-menu-item" {...imageDownload(imageUrl)} onClick={pick(() => {})}>Download</a>}
-                            {imageUrl && <button type="button" className="app-menu-item" onClick={pick(() => openRelightForReference(id))}>Relight…</button>}
+                            {imageUrl && isPartShown(false) && <button type="button" className="app-menu-item" onClick={pick(() => openRelightForReference(id))}>Relight…</button>}
                         </div>
                         <div className="app-menu__section app-menu__section--list">
                             <button type="button" className="app-menu-item app-menu-item--danger" onClick={pick(remove)}>Remove character</button>

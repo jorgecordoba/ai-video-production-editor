@@ -3851,3 +3851,15 @@ The user said yes to the redesign of Personal - UX Designer, with four decisions
 - **From Personal - UX Designer (applied):** the name in a box wider than the card, "⋯" that did not close, Undo of the profile, "out of date" said in the tab too, Escape in New character asks first. Not applied: four cards in a row at 1400 px (the buttons would not fit in a line). The notice at the bottom already leaves by itself.
 - **From Personal - QA:** passed its seven points (before the last changes of the age rule, which have unit tests). A name saved as a number was emptied: it is a text now. Left as they were: the focus goes to the page after Cancel in the review, and an old error stays in the sheet until it is closed. Not tried: Creature Workshop, real images.
 - **Limit:** a photo of swimwear given as a clothing reference is not seen by a check of words. Shots of the Storyboard do not have the rule.
+
+## 2026-12-30: Angles in rows, one Outfits panel and what Simple shows (#234, parts 4 and 5)
+
+- **Angles:** a row per character with its main image, its views and the usual ones it lacks, with the model and the price per angle in sight. "Generate missing angles" asks only for what is missing. The sheet has the same tiles, and "Add views" for more.
+- **Pictures that were lost before and are not now:** making some angles deleted the others; making one again could change the main image without a word; the angles of an outfit took the place of its picture; generating an outfit again threw away the one before (it stays in "Other pictures").
+- **Outfits:** one panel for the page and the sheet. "+ Add outfit" by hand, Remove with a question, pieces of clothing folded, the body base in one line (not offered for under 18 or creatures). "Plan & generate" still replaces the outfits; the review says so.
+- **Simple:** the basics of a character, plus what it already has. The switch of the review shows when it is off.
+- **From the reviews (fixed):** "Add an angle", "Use" and the pieces of clothing got round the rule of swimwear; a refused character stopped or priced the angles of the others; an image could be sent after another project was opened; one view saved twice was paid twice; an outfit could be removed while something of it was being made; the 3-View Sheet tab was hidden in Simple with look references in it; damaged texts of a garment closed the page.
+- **From Personal - UX Designer (fixed):** in a window under 900 px the portrait covered the tabs of the sheet; the top of Concept did not fit in 400 px; dim disabled buttons.
+- **Cards of 205 px in a window of 1100 px (fixed):** the smallest card was in `rem`, and the letter is smaller there. The check of `ui.mjs` passed when it measured while the side menu was moving; it now waits until the width stays the same. A check of a colour waits too.
+- **From Personal - QA (fixed):** at 400 px the tools of the step stayed over the tabs when the page was moved; they move with the page now under 640 px. Nothing serious found.
+- **Limits:** see handover, Next steps.

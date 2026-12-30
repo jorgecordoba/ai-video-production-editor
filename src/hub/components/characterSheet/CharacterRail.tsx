@@ -3,6 +3,7 @@ import { MagicWandIcon, UserCircleIcon, ZoomInIcon } from '../../../components/i
 import type { ReferenceItem } from '../../../types';
 import { observer } from '../../../state/observer.ts';
 import { imagePriceTitle } from '../../../utils/imagePrices';
+import { isPartShown } from '../../castParts.ts';
 import { handleReferenceUpload, openLibraryPicker } from '../../libraryPicker.ts';
 import { generateCharacterImage } from '../../newCharacter.ts';
 import { projectImagePrice } from '../../referenceModels.ts';
@@ -41,7 +42,7 @@ export const CharacterRail = observer(function CharacterRail({ character }: { ch
                 <button type="button" className="app-button app-secondary" onClick={() => file.current?.click()}>Upload</button>
                 <button type="button" className="app-button app-secondary" onClick={() => openLibraryPicker({ kind: 'reference', id })}>Library</button>
             </div>
-            {imageUrl && <button type="button" className="app-button app-secondary w-full" onClick={() => openRelightForReference(id)}>Relight…</button>}
+            {imageUrl && isPartShown(false) && <button type="button" className="app-button app-secondary w-full" onClick={() => openRelightForReference(id)}>Relight…</button>}
             <label className="pk-field">
                 <span>Name</span>
                 <DraftInput value={name} onCommit={(text) => patchReference(id, { name: text })} className="app-input" />

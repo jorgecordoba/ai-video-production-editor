@@ -7,7 +7,7 @@ export const AspectRatioPicker: React.FC<{
     value: AspectRatioOption;
     onChange: (value: AspectRatioOption) => void;
 }> = ({ value, onChange }) => (
-    <div className="flex items-center gap-1 bg-gray-800 p-1 rounded-lg border border-gray-700">
+    <div className="flex flex-wrap items-center gap-1 bg-gray-800 p-1 rounded-lg border border-gray-700">
         {ASPECT_RATIO_OPTIONS.map(option => {
             const isActive = value === option.value;
             return (

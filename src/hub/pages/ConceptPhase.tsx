@@ -1,3 +1,4 @@
+import { isPartShown } from '../castParts.ts';
 import { WaitingResults } from '../components/WaitingResults.tsx';
 import { ConceptProps } from './concept/ConceptProps.tsx';
 import { ConceptEnvironments } from './concept/ConceptEnvironments.tsx';
@@ -62,7 +63,7 @@ export const ConceptPhase = observer(function ConceptPhase() {
                                 <span className="prompt-writing__text" role="status">Writing prompt {promptBatch.index} of {promptBatch.total} ({promptBatch.name || 'Untitled'})…</span>
                                 <button type="button" className="edit-text-btn edit-text-btn--outline" onClick={cancelPromptBatch}>Cancel</button>
                             </div>
-                        ) : (
+                        ) : isPartShown(false) && (
                             <button
                                 onClick={() => void writeMissingPrompts()}
                                 disabled={promptsMissing === 0}
@@ -85,7 +86,7 @@ export const ConceptPhase = observer(function ConceptPhase() {
                 </div>
                 <div className="phase-bar__tools">
                     <AspectRatioPicker value={referenceAspectRatio} onChange={setReferenceAspectRatio} />
-                    <label className="inline-flex items-center gap-2 rounded-md border border-gray-700 bg-gray-900 px-3 py-1 text-xs font-semibold text-gray-200" title="Before Generate and Generate again on a card: the model, the final text and the images it sends (untick any); Generate missing images asks once. Outfits, ages, sheets, angles, Creature Workshop and Marketing ask the same way; several images from one click always ask once. The same setting as in Storyboard.">
+                    {isPartShown(skipImageReview) && <label className="inline-flex items-center gap-2 rounded-md border border-gray-700 bg-gray-900 px-3 py-1 text-xs font-semibold text-gray-200" title="Before Generate and Generate again on a card: the model, the final text and the images it sends (untick any); Generate missing images asks once. Outfits, ages, sheets, angles, Creature Workshop and Marketing ask the same way; several images from one click always ask once. The same setting as in Storyboard.">
                         <input
                             type="checkbox"
                             checked={!skipImageReview}
@@ -94,8 +95,8 @@ export const ConceptPhase = observer(function ConceptPhase() {
                             className="h-3.5 w-3.5 rounded border-gray-600 bg-gray-900"
                         />
                         Review before generating
-                    </label>
-                    <div className="flex items-center gap-2 bg-gray-800 p-1 rounded-lg border border-gray-700">
+                    </label>}
+                    <div className="flex flex-wrap max-w-full items-center gap-2 bg-gray-800 p-1 rounded-lg border border-gray-700">
                         <span className="text-xs font-bold text-gray-400 px-2">Model:</span>
                         <ModelPicker
                             options={REFERENCE_MODEL_OPTIONS}

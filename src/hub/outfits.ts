@@ -5,13 +5,13 @@ import { imageDataUrls } from './imageFiles.ts';
 import { getBase64FromUrl } from '../utils/helpers';
 import { redactSecrets } from '../utils/rejectionBar';
 import { generateCharacterOutfitPlan } from '../services/geminiService';
-import { bodyBaseProblem, isKnownAdult, outfitProblem } from '../utils/characterAge';
+import { bodyBaseProblem, isKnownAdult, outfitPictureProblem, outfitProblem, showsAdultGarment, showsAdultOutfit } from '../utils/characterAge';
 import { cleanReviewText, directImageBatchSummary, directImageRequest } from '../utils/directImageReview';
 import { editImageWithFalNanoBanana2 } from '../services/falAiService';
 import { rememberStart } from '../state/store.ts';
-import { updateCharacterOutfit, updateCharacterReference } from './references.ts';
+import { changeOutfit, updateCharacterOutfit, updateCharacterReference } from './references.ts';
 import { getSessionWriters } from '../project/lifecycle/sessionWriters.ts';
-import { getGarmentCategoryLabel } from './prompts/presets.ts';
+import { buildAngleMetaFromUrls, getGarmentCategoryLabel } from './prompts/presets.ts';
 import { getStylePrompt } from './personas.ts';
 import { hub, setOutfitImageModelState } from './state.ts';
 import {
@@ -23,7 +23,7 @@ import {
     resolveModelAspectRatio,
 } from './models.ts';
 import { editModelInputs, projectSwitched, reviewDirectImage, runPaidImages, runPaidImagesForAgent } from './paidImages.ts';
-import { editImageReview, planReferenceRender } from './referenceRender.ts';
+import { conceptSessionGuard, editImageReview, planReferenceRender } from './referenceRender.ts';
 import { renderWithEditModel } from './editModels.ts';
 import { projectStore } from '../project/session.ts';
 import { applyCinemascopeCrop } from './images.ts';
@@ -172,6 +172,7 @@ export const collectOutfitReferenceUrls = (character: ReferenceItem, outfit: Cha
 /** `strict`: images approved in the review must all load; otherwise a broken one is skipped. */
 export const resolveImageReferencePayloads = async (urls: string[], strict = false) => {
     const payloads: Array<{ base64: string; mimeType: string }> = [];
+    const sameProject = conceptSessionGuard();
     for (const url of urls) {
         try {
             payloads.push(await getBase64FromUrl(url));
@@ -180,6 +181,7 @@ export const resolveImageReferencePayloads = async (urls: string[], strict = fal
             console.warn('Skipping an outfit reference image that could not be loaded:', redactSecrets(error instanceof Error ? error.message : String(error)));
         }
     }
+    if (!sameProject()) throw projectSwitched();
     return payloads;
 };
 
@@ -255,6 +257,51 @@ export const resolveOutfitModel = (): Exclude<OutfitImageModel, 'same'> =>
     return outfitImageModel === 'same' ? outfitModelForImageModel(referenceImageModel) : outfitImageModel;
 };
 
+/** Another picture of the outfit takes its place: the one before stays with its other pictures. `text` is what a new one was made from. */
+export const setOutfitImage = (characterId: string, outfitId: string, imageUrl: string, text?: string) => changeOutfit(characterId, outfitId, (outfit) => {
+    const urls = [...new Set([...(outfit.multiAngleUrls || []), outfit.imageUrl || ''])].filter((url) => url && url !== imageUrl);
+    return { imageUrl, isGenerating: false, multiAngleUrls: urls, multiAngleMeta: buildAngleMetaFromUrls(urls), ...(text !== undefined && showsAdultOutfit(outfit, text) ? { hasSwimwearPicture: true } : {}) };
+});
+
+/** An earlier picture is chosen by the user. */
+export const pickOutfitImage = (character: ReferenceItem, outfit: CharacterOutfit, imageUrl: string) => {
+    const refused = outfitPictureProblem(character, outfit);
+    if (refused) setError(refused);
+    else setOutfitImage(character.id, outfit.id, imageUrl);
+};
+
+/** Whether something of it is being made: until then it is not taken away, or what is paid would have no place. */
+export const isOutfitBusy = (outfit: CharacterOutfit) => Boolean(outfit.isGenerating || outfit.isGeneratingAngles || outfit.garmentPieces?.some((piece) => piece.isGenerating));
+
+/** Before anything is paid: a plan takes the place of the outfits that are there. */
+const assertNotBusy = (characterId: string) => {
+    const character = projectStore.now().references.find(({ id }) => id === characterId);
+    if (character?.outfits?.some(isOutfitBusy)) throw new Error(`Something of ${cleanReviewText(character.name)}'s outfits is being made. Plan them again when it finishes.`);
+};
+
+/** Of one piece of clothing: with pictures it is made with the outfit model, without them with the image model. */
+export const getGarmentPrice = (piece?: OutfitGarmentPiece) => {
+    const { referenceAspectRatio, referenceImageModel } = hub.get();
+    const count = new Set((piece?.referenceUrls || []).filter(Boolean)).size;
+    const model = resolveOutfitModel();
+    return count > 0 ? projectImagePrice(model, referenceAspectRatio, editModelInputs(model, [...new Set(piece!.referenceUrls!.filter(Boolean))].slice(0, 4)).length) : projectImagePrice(referenceImageModel, referenceAspectRatio, 0);
+};
+
+/** Of one outfit, with the images that it sends. Without one, of an outfit that sends only the character. */
+export const getOutfitPrice = (character?: ReferenceItem, outfit?: CharacterOutfit) => {
+    const model = resolveOutfitModel();
+    return projectImagePrice(model, hub.get().referenceAspectRatio, character && outfit ? editModelInputs(model, collectOutfitReferenceUrls(character, outfit)).length : 1);
+};
+
+/** An outfit of the user, still without an image. It has no name yet: a shot does not pick one with nothing in it. */
+export const addOutfit = (characterId: string) => {
+    const outfit: CharacterOutfit = { id: `outfit-${Date.now()}-${Math.random().toString(16).slice(2, 8)}`, name: '', description: '', prompt: '', clothingReferenceUrls: [] };
+    getSessionWriters().setReferences((all) => all.map((ref) => (ref.id === characterId ? { ...ref, outfits: [...(ref.outfits || []), outfit] } : ref)));
+};
+
+export const removeOutfit = (characterId: string, outfitId: string) =>
+    getSessionWriters().setReferences((all) => all.map((ref) => (ref.id === characterId ? { ...ref, outfits: (ref.outfits || []).filter(({ id }) => id !== outfitId) } : ref)));
+
 export const handleGenerateOutfitGarmentPiece = async (
     characterId: string,
     outfitId: string,
@@ -285,7 +332,12 @@ export const handleGenerateOutfitGarmentPiece = async (
             const pieceUrls = [...new Set((piece?.referenceUrls || []).filter(Boolean))].slice(0, 4);
             const subject = `${character.name} · ${outfit.name} · ${categoryLabel}`;
             const ownText = 'The garment\'s own prompt';
+            // Its picture is sent with the outfit, where no word says what it shows.
+            const refuse = (text: string) => outfitProblem(character, outfit, text);
+            const refused = refuse(imagePrompt);
+            if (refused) throw new Error(refused);
             let finalPieceImage: MediaItem;
+            let sentText = '';
             if (pieceUrls.length > 0) {
                 const model = asStarted(() => resolveOutfitModel());
                 const approved = await asStarted(() => reviewDirectImage(editImageReview({
@@ -295,14 +347,17 @@ export const handleGenerateOutfitGarmentPiece = async (
                     images: pieceUrls.map((url, index) => ({ url, label: `${categoryLabel} ${index + 1}`, purpose: 'Garment', kind: 'reference' })),
                     prompt: () => imagePrompt,
                     ownText,
+                    refuse,
                 })));
                 if (!approved) { asStarted(() => upsertOutfitGarmentPiece(characterId, outfitId, category, { isGenerating: false })); return; }
+                sentText = approved.text;
                 const refs = await resolveImageReferencePayloads(editModelInputs(model, pieceUrls.filter((url) => !approved.excluded.includes(url))), true);
                 finalPieceImage = await applyCinemascopeCrop(await asStarted(() => renderWithEditModel(model, approved.text, refs, resolveModelAspectRatio(referenceAspectRatio))), referenceAspectRatio);
             } else {
-                const plan = asStarted(() => planReferenceRender({ subject, prompt: () => imagePrompt, aspectRatio: referenceAspectRatio, ownText }));
+                const plan = asStarted(() => planReferenceRender({ subject, prompt: () => imagePrompt, aspectRatio: referenceAspectRatio, ownText, refuse }));
                 const approved = await asStarted(() => reviewDirectImage(plan.request));
                 if (!approved) { asStarted(() => upsertOutfitGarmentPiece(characterId, outfitId, category, { isGenerating: false })); return; }
+                sentText = approved.text;
                 finalPieceImage = await plan.render(approved);
             }
             const pieceNow = projectStore.now().references.find((ref) => ref.id === characterId)?.outfits?.find((item) => item.id === outfitId)?.garmentPieces?.find((item) => item.category === category);
@@ -311,6 +366,7 @@ export const handleGenerateOutfitGarmentPiece = async (
                 imageUrl: finalPieceImage.url,
                 referenceUrls: nextUrls,
                 selectedReferenceIndex: Math.max(0, nextUrls.length - 1),
+                ...(showsAdultGarment([sentText]) ? { hasSwimwearPicture: true } : {}),
                 isGenerating: false,
             }));
         } catch (error) {
@@ -422,6 +478,7 @@ export const handleGenerateCharacterSwimsuitBase = async (characterId: string) =
             if (!approved) { asStarted(() => updateCharacterReference(characterId, { isGeneratingSwimsuitBase: false })); return; }
 
             const baseImage = await getBase64FromUrl(character.imageUrl);
+            if (!sameProject()) throw projectSwitched();
             const edited = await editImageWithFalNanoBanana2(finalPrompt, baseImage, {
                 aspectRatio: modelAspectRatio,
                 resolution: imageSize,
@@ -490,6 +547,7 @@ export const confirmPlannedOutfits = async (plans: Array<{ character: ReferenceI
     const asStarted = rememberStart();
     const model = resolveOutfitModel();
     assertImageModelCanRun(model, outfitModelLabel(model));
+    plans.forEach(({ character }) => assertNotBusy(character.id));
     const planned = plans.flatMap(({ character, outfits }) => outfits.map((outfit) => {
         const urls = editModelInputs(model, collectOutfitReferenceUrls(character, outfit));
         return { character, outfit, urls, prompt: outfitPromptFor(character, outfit, urls) };
@@ -527,7 +585,7 @@ export const confirmPlannedOutfits = async (plans: Array<{ character: ReferenceI
             price: asStarted(() => projectImagePrice(model, referenceAspectRatio, urls.length)),
             text: prompt,
         })),
-        note: 'Each outfit sends the character\'s base image and its text, planned by the AI from the script. Use Regenerate on a single outfit to review and change what it sends.',
+        note: 'Each outfit sends the character\'s base image and its text, planned by the AI from the script. Use Generate again on a single outfit to review and change what it sends.',
         warnings,
     }), 'image');
     return approved ? new Map(items.map(({ outfit, urls, prompt }) => [outfit.id, { urls, model, prompt }])) : null;
@@ -537,6 +595,7 @@ export const confirmPlannedOutfits = async (plans: Array<{ character: ReferenceI
 export const renderPlannedOutfits = async (character: ReferenceItem, outfits: CharacterOutfit[], stillCurrent: () => boolean, approved?: Map<string, ApprovedOutfit>) => {
     const setReferences = getSessionWriters().setReferences;
     const asStarted = rememberStart();
+    assertNotBusy(character.id);
     setReferences(prev => prev.map(ref => ref.id === character.id ? { ...ref, outfits } : ref));
     const failed: string[] = [];
     // The keys of each one's own Regenerate: one that waits its turn here is not paid for there too (#113).
@@ -550,7 +609,7 @@ export const renderPlannedOutfits = async (character: ReferenceItem, outfits: Ch
                 const plan = approved?.get(outfit.id);
                 outfitPrompt = plan?.prompt ?? asStarted(() => outfitPromptFor(character, outfit, collectOutfitReferenceUrls(character, outfit)));
                 const imageMedia = await asStarted(() => generateOutfitImage(character, outfit, outfitPrompt, plan));
-                asStarted(() => updateCharacterOutfit(character.id, outfit.id, { imageUrl: imageMedia.url, isGenerating: false, multiAngleUrls: undefined, multiAngleMeta: undefined }));
+                asStarted(() => setOutfitImage(character.id, outfit.id, imageMedia.url, outfitPrompt));
             } catch (error) {
                 asStarted(() => updateCharacterOutfit(character.id, outfit.id, { isGenerating: false }));
                 console.error('Outfit generation failed:', error);
@@ -610,7 +669,7 @@ export const handleRegenerateOutfitImage = async (characterId: string, outfitId:
             const images = outfitReviewImages(character, outfit);
             const kept = (excluded: readonly string[]) => images.map((image) => image.url).filter((url) => !excluded.includes(url));
             const approved = await asStarted(() => reviewDirectImage(editImageReview({
-                subject: `${character.name} · ${outfit.name}`,
+                subject: `${character.name} · ${outfit.name || 'New outfit'}`,
                 requestedModel: outfitImageModel,
                 model,
                 images,
@@ -621,7 +680,7 @@ export const handleRegenerateOutfitImage = async (characterId: string, outfitId:
             })));
             if (!approved) { asStarted(() => updateCharacterOutfit(characterId, outfitId, { isGenerating: false })); return; }
             const imageMedia = await asStarted(() => generateOutfitImage(character, outfit, approved.text, { urls: editModelInputs(model, kept(approved.excluded)), model }));
-            asStarted(() => updateCharacterOutfit(characterId, outfitId, { imageUrl: imageMedia.url, isGenerating: false, multiAngleUrls: undefined, multiAngleMeta: undefined }));
+            asStarted(() => setOutfitImage(characterId, outfitId, imageMedia.url, approved.text));
         } catch (error) {
             asStarted(() => updateCharacterOutfit(characterId, outfitId, { isGenerating: false }));
             throw error;

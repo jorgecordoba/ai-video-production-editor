@@ -1,3 +1,4 @@
+import { isOutfitBusy } from '../hub/outfits.ts';
 import React, { useEffect, useMemo, useState } from 'react';
 import { CharacterOutfit, ReferenceItem } from '../types';
 import { imageDataUrl, imageDataUrls } from '../hub/imageFiles.ts';
@@ -275,6 +276,7 @@ const OutfitWorkspace: React.FC<OutfitWorkspaceProps> = ({
                       <button
                         type="button"
                         className="text-[10px] px-2 py-1 rounded text-red-300 border border-red-400/30 hover:bg-red-500/10"
+                        disabled={isOutfitBusy(outfit)}
                         onClick={() => removeOutfit(selectedCharacter.id, outfit.id)}
                       >
                         Remove
