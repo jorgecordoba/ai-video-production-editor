@@ -1,17 +1,21 @@
 import { useEffect, useState } from 'react';
 
-/** AI is writing: who, what, since when, and the way to stop it. */
-export const WritingRow = ({ by, what, startedAt, onCancel, stopLabel = 'Cancel' }: { by: string; what: string; startedAt: number; onCancel: () => void; /** Another word where the window has a Cancel. */ stopLabel?: string }) => {
+/** How long it has been, "12 s". */
+export const Seconds = ({ since }: { since: number }) => {
     const [, tick] = useState(0);
     useEffect(() => {
         const timer = setInterval(() => tick((count) => count + 1), 1000);
         return () => clearInterval(timer);
     }, []);
-    const seconds = Math.max(0, Math.floor((Date.now() - startedAt) / 1000));
+    return <>{`${Math.max(0, Math.floor((Date.now() - since) / 1000))}\u00a0s`}</>;
+};
+
+/** AI is writing: who, what, since when, and the way to stop it. */
+export const WritingRow = ({ by, what, startedAt, onCancel, stopLabel = 'Cancel' }: { by: string; what: string; startedAt: number; onCancel: () => void; /** Another word where the window has a Cancel. */ stopLabel?: string }) => {
     return (
         <div className="prompt-writing" data-testid="prompt-writing">
             <span className="pk-spinner" aria-hidden="true" />
-            <span className="prompt-writing__text"><span role="status">{by} is writing {what}…</span> {`${seconds}\u00a0s`}</span>
+            <span className="prompt-writing__text"><span role="status">{by} is writing {what}…</span> <Seconds since={startedAt} /></span>
             <button type="button" className="edit-text-btn edit-text-btn--outline" onClick={onCancel}>{stopLabel}</button>
         </div>
     );

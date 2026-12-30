@@ -37,3 +37,8 @@ test('redactSecrets hides key headers, Basic auth, underscore keys and URL crede
   }
   assert.ok(text.includes('https://[hidden]@example.com/a'));
 });
+
+test('both halves of a fal key are hidden, with and without the word before it (#237)', () => {
+  const key = '0a1b2c3d-1111-2222-3333-444455556666:0123456789abcdef0123456789abcdef';
+  for (const text of [`Key ${key}`, `the key is ${key}.`]) assert.doesNotMatch(redactSecrets(text), /0a1b2c3d|0123456789abcdef/);
+});

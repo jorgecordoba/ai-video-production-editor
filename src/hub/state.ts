@@ -5,6 +5,7 @@ import type { GeminiOmniAspect, GeminiOmniResolution } from '../services/geminiO
 import type { OpenReview } from './reviewGate.ts';
 import type { ScriptLineSpeakRequest } from '../components/filming/ScriptLineSpeakDialog';
 import type {
+    ConceptBatch,
     CharacterSheetTab,
     ProfileWriting,
     PromptWriting,
@@ -66,8 +67,9 @@ export const hub = createStore({
     isLoading: false as string | boolean,
     promptWriting: {} as Record<string, PromptWriting>,
     profileWriting: {} as Record<string, ProfileWriting>,
-    /** "Write missing prompts" is at this one. */
+    /** The prompts asked for together are at this one. */
     promptBatch: null as { id: string; index: number; total: number; name: string } | null,
+    conceptBatch: { isOpen: false, step: 'prompts', choice: {}, angles: [], writeEmpty: false, asked: [], making: null, result: null } as ConceptBatch,
     error: null as string | null,
     /** Something that happened, not an error; it goes by itself. */
     notice: null as string | null,

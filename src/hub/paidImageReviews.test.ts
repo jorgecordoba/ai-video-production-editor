@@ -56,7 +56,6 @@ const BUTTONS: Array<[string, () => Promise<unknown>, { references?: ReferenceIt
   ['a creature step', () => sheets.handleCreatureStep('c1', 'clay')],
   ['the angles of an outfit', () => outfitAngles.handleGenerateOutfitAngles('c1', 'o1')],
   ['the outfits of everyone', () => outfitAngles.handleGenerateSceneWallOutfits(), { planned: true }],
-  ['the angles of everyone', () => outfitAngles.handleGenerateAllCharacterAngles(), { references: [person('c1'), person('c2')] }],
   ['a new angle of a shot', () => shotAngle.handleRegenerateShotAngle(1)],
   ['a marketing image', () => marketing.handleGenerateMarketingAsset('poster')],
 ];
@@ -307,22 +306,4 @@ test('an agent hears about its own reference image and its own outfits, not abou
   await assert.rejects(agent.generateReferenceImage({ referenceId: 'c1' }), /no network/);
   open([person('c1', { imageUrl: null })]);
   await assert.rejects(agent.planOutfits({ characterId: 'c1' }), /Generate a base character image/);
-});
-
-test('Concept, "Generate all": one batch at a time, and a card made while its review was open is not paid again (#113 review)', async () => {
-  open([person('c1', { imageUrl: null, outfits: [] }), person('c2', { imageUrl: null, outfits: [] })]);
-  app.requests.length = 0;
-  app.answers.fetch = (url: string) => (url.startsWith('https://cdn.example.com/') ? new Response(Buffer.from(PIXEL.split(',')[1], 'base64'), { headers: { 'content-type': 'image/png' } }) : { images: [{ url: 'https://cdn.example.com/made.png' }] });
-  const all = app.concepts.handleGenerateAllConcepts();
-  const asked = await review();
-  await app.concepts.handleGenerateAllConcepts();
-  await app.automation.projectAutomation.generateReferenceImage({ referenceId: 'c1' });
-  const paid = () => app.requests.filter(({ url }) => !url.startsWith('https://cdn.example.com/')).length;
-  assert.equal(paid(), 1);
-  asked.answer(true);
-  await all;
-  await turn();
-  assert.equal(paid(), 2, 'only the other one');
-  assert.equal(hub.now().openReview, null, 'the second click asked nothing');
-  await assert.rejects(app.automation.projectAutomation.generateReferenceImage({ referenceId: 'nobody' }), /Unknown reference/);
 });

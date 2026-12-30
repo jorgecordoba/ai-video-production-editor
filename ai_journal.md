@@ -3871,3 +3871,18 @@ The user said yes to the redesign of Personal - UX Designer, with four decisions
 - **Now:** at most four tabs keep a stream (`takeStreamOf`, Web Locks). The others ask with `X-Studio-Once` every second, and every five in the background; the server keeps those for 150 s, because a browser may let their clocks run once a minute. A tab that closes says so.
 - **From the reviews (fixed):** a late question without a stream could cut an open one and end a living page; the place of a stream was kept while a tab came back; events that the page has are no longer kept or sent again; a question, the end of a call and a call of an agent are never dropped to make room.
 - **Limit:** a background tab without a stream that the browser kills counts as open for up to 150 s.
+
+## 2026-12-30: Batch in Concept, a bar of one row and an Overview of the cast (#237)
+
+- **Asked by the user:** the bar took too much space and wrote prompts without saying which; before many images are paid, each prompt should be read one by one; the tabs Angles, Outfits and Ages were only worth it to look. Designed with Personal - UX Designer and approved by the user.
+- **The bar** is one row: ratio, model, size, price, *Review each* (the single images) and *Batch generate* with how many are missing. While something goes on it says where ("Batch: image 3/16…").
+- **Batch** (`src/hub/conceptBatch.ts`, `src/hub/components/conceptBatch/`), two steps. First the prompts: a tree by kind with a state for each, and at its side the description and the prompt. Then what is paid, with its total. Its state is in `hub`, so closing the window stops nothing.
+- **An empty prompt is never paid for** unless a box says to write and generate without reading; it goes off by itself every time. The focus is on Cancel.
+- **Duplicates** (`src/utils/sameReference.ts`): the same words in any order, without INT., CONTINUOUS and the like. Another time of the day is only mentioned. Nothing is deleted.
+- **Overview** takes the place of the tabs Angles, Outfits and Ages: a table to look at; a click opens the sheet. The missing angles of everyone are made from Batch, each one kept as soon as it is made.
+- **"Generate all" with its own review** is gone from the page; agents keep `runGenerateProjectConcepts`.
+- **From the reviews (fixed):** Stop just when a prompt was written still paid its image; a new main image with its angles lost the angles; one taken out during the batch was paid; views made by hand meanwhile were paid again; an image that the provider still makes was offered again; a reference saved with the kind "Character" escaped the age rule, and so did angles of an image whose own text shows swimwear; both halves of a fal key are hidden now; a name of megabytes froze the page.
+- **From Personal - UX Designer (fixed):** the bar broke in rows at 1280 px and with Runway or a LoRA; "Add missing angles" opened somewhere else; angles stayed ticked for the next time.
+- **Limit:** the main image of a character made from an earlier text with swimwear is not known (as in #234).
+- **Personal - QA:** passed, nothing above LOW. Left as they are: possible duplicates start ticked (with a warning and *Leave out*); "Add missing angles to Batch" adds them to what is already ticked; the box of a group ticks also what was left out; at 400 px the detail is small.
+- **Checks:** 1876 unit tests pass (2 only for Windows), the ten browser suites, types and the public release check. A browser check measured the bar and the tabs at two moments while the page still moved: it asks for both in one go now.

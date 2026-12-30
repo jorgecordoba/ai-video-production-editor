@@ -5,6 +5,7 @@ import { rewritingShots } from './shotEdit.ts';
 import { paidVoiceSamplesRef } from './filmingAudio.ts';
 import { mergeAnchorRef } from './scenes.ts';
 import { stopPromptWriting } from './promptWriting.ts';
+import { stopConceptBatch } from './conceptBatch.ts';
 import { stopProfileWriting } from './profileWriting.ts';
 import { hub } from './state.ts';
 
@@ -19,7 +20,7 @@ export const closeHubWindows = () => {
         sceneRepairOpen: false, scriptLinkOpen: false, syncSceneKey: null, syncShowKept: false,
         personaImportOpen: false, showPresets: false, showEditPopup: false, revisionsOpen: false, isDirectorVoiceOpen: false,
         activeInpaintShotId: null, activeKlingPanelShotId: null, activeAngleShotId: null, activeRelight: null,
-        activeCharacterSheetId: null, newCharacterOpen: false, voicePickerTarget: null, fullResView: null, activeHistoryId: null, compareState: null,
+        activeCharacterSheetId: null, newCharacterOpen: false, conceptBatch: { ...hub.now().conceptBatch, isOpen: false }, voicePickerTarget: null, fullResView: null, activeHistoryId: null, compareState: null,
         libraryPicker: { isOpen: false, target: null },
     });
 };
@@ -29,7 +30,7 @@ export const closeHubWindows = () => {
  * follow the story (HubRuntime.tsx), and the models are the user's.
  */
 const OF_ONE_PROJECT = [
-    'moreStepsOpen',
+    'moreStepsOpen', 'conceptBatch',
     'error', 'notice', 'isLoading', 'scriptGenerationPrompt', 'reviewFeedback', 'selectedScriptText', 'editInstruction', 'plotSuggestions', 'styleSuggestions',
     'scriptReport', 'scriptDoctorPreview', 'scriptDoctorStatus', 'isApplyingScriptDoctor',
     'moodboardLinkSummary', 'moodboardLinkProgress', 'moodboardLinkReport', 'libraryAssets', 'libraryStatus', 'libraryError', 'librarySearch',
@@ -50,6 +51,7 @@ whenProjectChanges(({ sameFolder }) => {
     reviewGate.cancelAll();
     stopPromptWriting();
     stopProfileWriting();
+    stopConceptBatch();
     hub.now().scriptLineDialog?.resolve(null);
     // New ones: a run still going in the old project neither blocks nor unlocks anything here.
     conceptBusyIds.current = new Set();

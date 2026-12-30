@@ -74,23 +74,6 @@ test('an outfit just added is not worn in a shot until something is written in i
   assert.deepEqual(app.session.projectStore.now().references[0].outfits, []);
 });
 
-test('the angles of everyone: only the missing ones are asked for', async () => {
-  const all = ['left', 'right', 'back', 'face-closeup'].map((id) => view(id, PIXEL));
-  app.session.resetReferences([person({ imageUrl: PIXEL, multiAngleMeta: all }), person({ id: 'c2', name: 'Iris', imageUrl: PIXEL, multiAngleMeta: all.slice(0, 3) })]);
-  app.requests.length = 0;
-  const run = app.outfitAngles.handleGenerateAllCharacterAngles();
-  for (let tries = 0; tries < 200 && !app.state.hub.now().openReview; tries += 1) await new Promise((resolve) => setTimeout(resolve, 5));
-  const { openReview } = app.state.hub.now();
-  assert.ok(openReview, 'no review opened');
-  const text = JSON.stringify(openReview);
-  assert.match(text, /Iris/);
-  assert.doesNotMatch(text, /Marta/);
-  assert.doesNotMatch(text, /Left Side/);
-  if (openReview.kind === 'one') openReview.resolve({ approved: false, excludedUrls: [], prompt: '' } as never); else openReview.resolve(false);
-  await run;
-  assert.deepEqual(app.requests, []);
-});
-
 test('Simple shows the basics of a character, what it has and what is open; Pro shows all', () => {
   const tabs = (character: ReferenceItem, open = 'portrait') => app.parts.sheetParts(character, open as never).map(({ tab }: { tab: string }) => tab);
   app.mode.setUiMode('beginner');
@@ -138,21 +121,6 @@ test('a picture saved before the mark gets it from its text when the project ope
   const [saved] = app.lists.referencesOf([{ id: 'c1', outfits: [{ id: 'o1', prompt: 'a red bikini', imagePath: 'a.png' }, { id: 'o2', prompt: 'a coat', imagePath: 'b.png', garmentPieces: [{ category: 'top', prompt: 'ｂｉｋｉｎｉ top', referencePaths: ['c.png'] }] }] }]) as unknown as ReferenceItem[];
   assert.deepEqual(saved.outfits!.map(({ hasSwimwearPicture }) => hasSwimwearPicture), [true, undefined]);
   assert.equal(saved.outfits![1].garmentPieces![0].hasSwimwearPicture, true);
-});
-
-test('one character whose angles are refused is not in the list of the others, and it is said', async () => {
-  const child = person({ id: 'c2', name: 'Leo', baseAge: 9, imageUrl: PIXEL, consistencyLocks: ['red swimsuit'] });
-  app.status.setError(null);
-  app.session.resetReferences([person({ imageUrl: PIXEL }), child]);
-  const run = app.outfitAngles.handleGenerateAllCharacterAngles();
-  while (!app.state.hub.now().openReview) await new Promise((resolve) => setTimeout(resolve, 5));
-  const review = app.state.hub.now().openReview!;
-  assert.doesNotMatch(JSON.stringify(review), /Leo/);
-  (review.resolve as (answer: unknown) => void)(false);
-  await run;
-  app.session.resetReferences([child]);
-  await app.outfitAngles.handleGenerateAllCharacterAngles();
-  assert.match(String(app.state.hub.now().error), /Leo.*swimwear/);
 });
 
 test('damaged lists: a view is paid once, and a text that is a number can be drawn', () => {

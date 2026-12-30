@@ -84,7 +84,8 @@ export const writeReferencePromptWithAi = async (id: string): Promise<PromptOutc
     const isSameProject = () => isCurrent?.() ?? true;
     const stop = new AbortController();
     running.set(id, stop);
-    say(id, { state: 'writing', by: getWriter().by, startedAt: Date.now() });
+    const { by } = getWriter();
+    say(id, { state: 'writing', by, startedAt: Date.now() });
     try {
         const { prompt, tags } = await writeReferenceDetails(reference, stop.signal);
         if (!isSameProject()) return 'gone';
@@ -95,7 +96,7 @@ export const writeReferencePromptWithAi = async (id: string): Promise<PromptOutc
             return 'failed';
         }
         setReferences((all) => all.map((item) => (item.id === id ? { ...item, prompt, tags: tags?.length ? tags : item.tags } : item)));
-        say(id, { state: 'written', prompt, before: { prompt: reference.prompt, tags: reference.tags } });
+        say(id, { state: 'written', by, prompt, before: { prompt: reference.prompt, tags: reference.tags } });
         return 'written';
     } catch (error) {
         if (!isSameProject()) return 'gone';
@@ -125,10 +126,13 @@ export const cancelPromptBatch = () => {
     if (now) cancelPromptWriting(now.id);
 };
 
-/** One after another: they may all go to one program of this computer. */
-export const writeMissingPrompts = async () => {
+/** The empty ones of these, one after another: they may all go to one program of this computer. */
+export const writePrompts = async (ids: readonly string[]) => {
     if (batch) return;
-    const missing = projectStore.now().references.filter(needsPrompt);
+    const missing = projectStore.now().references.filter((item) => ids.includes(item.id) && needsPrompt(item));
+    if (missing.length === 0) return;
+    // With those asked for before: one Undo for all of them.
+    hub.patch({ conceptBatch: { ...hub.now().conceptBatch, asked: [...new Set([...hub.now().conceptBatch.asked, ...missing.map(({ id }) => id)])] } });
     const isSameProject = getSessionWriters().isCurrent ?? (() => true);
     const own = new AbortController();
     batch = own;
@@ -147,7 +151,8 @@ export const writeMissingPrompts = async () => {
             // The program may still be at it: the next ones would wait behind it and be late too.
             if (outcome === 'late') break;
         }
-        if (isSameProject()) pushUiStatus(`${written} of ${missing.length} prompts written.${failed.length ? ` Not written: ${failed.join(', ')}.` : ''}`);
+        // The window of the batch tells it itself.
+        if (isSameProject() && !hub.now().conceptBatch.isOpen) pushUiStatus(`${written} of ${missing.length} prompts written.${failed.length ? ` Not written: ${failed.join(', ')}.` : ''}`);
     } finally {
         // Unless another project already has its own.
         if (batch === own) { batch = null; setPromptBatch(null); }

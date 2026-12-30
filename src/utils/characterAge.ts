@@ -84,7 +84,7 @@ export const baseOutfitForMinor = (outfits: ReferenceItem['outfits']) =>
     (outfits || []).find((outfit) => !showsSwimwear([outfit.name, outfit.description, outfit.prompt]));
 
 /** Why a text that shows swimwear or underwear is not sent for this character, or ''. `isMinor`: the image shows them under 18, whatever their own age. */
-export const swimwearProblem = (character: ReferenceItem, text: string, isMinor = false): string => (character.type === 'character' && (isMinor || !isKnownAdult(character)) && showsSwimwear([text])
+export const swimwearProblem = (character: ReferenceItem, text: string, isMinor = false): string => (!['environment', 'prop', 'product'].includes(character.type) && (isMinor || !isKnownAdult(character)) && showsSwimwear([text])
     ? `The image of ${character.name || 'this character'} was not made: its text mentions swimwear or underwear, ${isMinor ? 'and it shows them under 18. Take it out of the prompt' : 'which needs an age of 18 or more (Portrait & Prompt). Set it, or take it out of the prompt'}.`
     : '');
 

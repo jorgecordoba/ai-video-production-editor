@@ -67,7 +67,7 @@ export type ProductionPhase = 'library' | 'script' | 'worldbuilding' | 'director
 
 export type ConceptEntityTab = 'characters' | 'environments' | 'props' | 'branding';
 
-export type ConceptCharacterSubtab = 'base_ref' | 'angles' | 'outfits' | 'ages';
+export type ConceptCharacterSubtab = 'base_ref' | 'overview';
 
 export type ConceptEnvironmentSubtab = 'base_ref' | 'angles' | 'time_of_day';
 
@@ -145,7 +145,39 @@ export type ProfileWriting =
 | { state: 'written'; count: number; /** What was filled, for Undo. */ texts: Record<string, string> }
 | { state: 'failed'; message: string };
 
+/** Many images at once (#237). It goes on with its window closed. */
+export type ConceptBatch = {
+    isOpen: boolean;
+    step: 'prompts' | 'confirm';
+    /** Reference → made or not, where the user said so. Without it: made when it has no image. */
+    choice: Record<string, boolean>;
+    /** Characters whose missing angles are made too. */
+    angles: string[];
+    /** Empty prompts are written and paid for without being read. Never on by itself, nor remembered. */
+    writeEmpty: boolean;
+    /** The references whose prompts were asked for together, to tell how it went and to undo it. */
+    asked: string[];
+    making: { index: number; total: number; name: string; isStopping: boolean } | null;
+    result: { made: number; total: number; isStopped: boolean; failed: BatchFailure[] } | null;
+};
+export type BatchFailure = { id: string; name: string; message: string };
+
+/** How the work of a batch tells its window where it is. */
+export type BatchRun = {
+    writeEmpty: boolean;
+    isStopped: () => boolean;
+    /** Still ticked: what is taken out before its turn is not paid. */
+    isWanted: (id: string) => boolean;
+    /** Its turn came and there was nothing to do. */
+    skipped: (wasStarted?: boolean) => void;
+    /** It starts with this one. */
+    next: (id: string, name: string) => void;
+    made: (id: string) => void;
+    /** `isPaid`: the provider is still at it, so it is not asked for again by itself. */
+    failed: (id: string, name: string, message: string, isPaid?: boolean) => void;
+};
+
 export type PromptWriting =
 | { state: 'writing'; by: string; startedAt: number }
-| { state: 'written'; prompt: string; before: { prompt: string; tags?: string[] } }
+| { state: 'written'; by: string; prompt: string; before: { prompt: string; tags?: string[] } }
 | { state: 'failed'; message: string };

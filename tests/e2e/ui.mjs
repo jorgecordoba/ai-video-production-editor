@@ -74,40 +74,41 @@ const characters = async (theme) => {
     assert.notEqual(await main(), before);
     await media.getByRole('button', { name: 'v1 of 3' }).waitFor(); // none was lost
 
-    // Angles have their own tab, and Ages has no cards over it.
+    // Angles, outfits and ages of everyone are a table to look at: a click opens the sheet where it is changed (#237).
+    const inside = page.locator('.char-sheet');
     const views = page.getByRole('group', { name: 'Views of the characters' });
-    const tab = (name) => views.getByRole('button', { name: new RegExp(`^${name}`) });
-    assert.match(await tab('Angles').textContent(), /2$/, 'the number of angles');
-    await tab('Angles').click();
-    const row = page.locator('.angle-row').first();
+    assert.deepEqual(await views.getByRole('button').allTextContents(), ['Cards', 'Overview']);
+    await views.getByRole('button', { name: 'Overview' }).click();
+    assert.equal(await card.isVisible(), false, 'the cards are over the table');
+    const table = page.locator('.cast-table');
+    await see('overview');
+    assert.equal(await table.locator('tbody tr').count(), await table.locator('tbody th button').count());
+    await table.getByRole('button', { name: /^Angles of .*: 2 angles$/ }).click();
+    await inside.waitFor();
+    const row = inside.locator('.char-sheet__main');
     const tile = (name) => row.getByRole('article', { name, exact: true });
     assert.equal(await row.locator('.angle-tile img').count(), 2);
-    assert.equal(await row.getByRole('button', { name: /^Generate (Left Side|Right Side|Face Close-Up)$/ }).count(), 3, 'the usual views it does not have');
-    await page.getByRole('button', { name: /^Generate \d+ missing angles$/ }).waitFor();
-    assert.match(await page.locator('.char-price').textContent(), /per angle$/, 'the price is not in sight');
-    await see('angles');
+    assert.match(await row.locator('.char-price').first().textContent(), /per angle$/, 'the price is not in sight');
     // Looking at an angle changes nothing; it is made the main image on purpose, and it is said without looking like an error.
     await tile('Front').getByRole('button', { name: 'Full view of Front' }).click();
     const angle = page.getByRole('dialog', { name: /Front$/ });
-    await angle.getByRole('button', { name: 'Set as main image' }).waitFor();
     await angle.getByRole('button', { name: 'Set as main image' }).click();
     await page.locator('.hub-notice').getByText(/is now the main image/).waitFor();
     assert.equal(await page.locator('.project-hub__inner > .pk-alert--danger').count(), 0, 'a notice looks like an error');
     await isInside(page.locator('.hub-notice'), 'the notice');
-    const price = await boxOf(page.getByTestId('concept-image-price'));
-    assert.ok(price.bottom - price.top < 24, 'the price is broken in lines');
     await see('notice');
     assert.equal(await tile('Front').getByRole('button', { name: 'Is main' }).isDisabled(), true);
     await tile('Back').getByRole('button', { name: 'Set as main' }).click();
     await tile('Back').getByRole('button', { name: 'Is main' }).waitFor();
     assert.equal(await row.locator('.angle-tile img').count(), 2, 'an angle was lost');
+    await page.keyboard.press('Escape');
+    await inside.waitFor({ state: 'detached' });
 
-    // Outfits: the same panel in the page and in the sheet. One is added by hand, and nothing is asked for until it has a text.
-    await tab('Outfits').click();
-    const person = page.locator('.outfit-person').first();
-    const outfits = person.locator('.outfit-card');
+    // One outfit is added by hand, and nothing is asked for until it has a text.
+    await table.getByRole('button', { name: /^Outfits of / }).first().click();
+    const outfits = inside.locator('.outfit-card');
     const had = await outfits.count();
-    await person.getByRole('button', { name: '+ Add outfit' }).click();
+    await inside.getByRole('button', { name: '+ Add outfit' }).click();
     const outfit = outfits.nth(had);
     const makeOutfit = outfit.getByRole('button', { name: /^Generate( \(|$)/ });
     assert.equal(await makeOutfit.isDisabled(), true, 'an empty outfit can be paid for');
@@ -121,14 +122,27 @@ const characters = async (theme) => {
     page.once('dialog', (dialog) => dialog.accept());
     await outfit.getByRole('button', { name: 'Remove', exact: true }).click();
     await outfit.waitFor({ state: 'detached' });
-    await tab('Ages').click();
-    assert.equal(await card.isVisible(), false, 'the cards are over Ages');
-    await tab('Base Ref').click();
+    await page.keyboard.press('Escape');
+    await inside.waitFor({ state: 'detached' });
+    // The missing angles are made from Batch, where they have their price: nothing is asked for here.
+    await page.getByRole('button', { name: /^Add \d+ missing angles to Batch/ }).click();
+    const batch = page.getByRole('dialog', { name: 'Batch generate' });
+    await batch.getByRole('treeitem', { name: /^Character angles, [1-9]\d* of/ }).waitFor();
+    await batch.locator('.batch-detail__type').getByText('Character angles').waitFor(); // what was asked for is what is seen
+    await batch.getByRole('button', { name: /^Selected [1-9]/ }).click();
+    await batch.getByRole('treeitem', { name: /^Character angles/ }).waitFor();
+    await see('batch-angles');
+    await page.keyboard.press('Escape');
+    await batch.waitFor({ state: 'detached' });
+    await views.getByRole('button', { name: 'Cards' }).click();
+
+    // The bar is one row, with the price whole.
+    const [bar, price] = [await boxOf(page.locator('.concept-bar')), await boxOf(page.getByTestId('concept-image-price'))];
+    assert.ok(bar.bottom - bar.top < 64, `the bar is ${bar.bottom - bar.top} px high`);
+    assert.ok(price.bottom - price.top < 24, 'the price is broken in lines');
 
     // The prompt: AI writes it while the page goes on, Cancel stops it, Undo takes it back.
-    await page.getByRole('button', { name: 'Write 1 missing prompt' }).waitFor();
     const second = page.locator('.ref-card').nth(1);
-    const inside = page.locator('.char-sheet');
     await second.getByRole('button', { name: 'Open', exact: true }).click();
     await inside.waitFor();
     await isInside(inside, 'the sheet');
@@ -262,9 +276,154 @@ const characters = async (theme) => {
     // In a small window the tools of the step, in many rows there, do not stay over the tabs.
     await page.setViewportSize({ width: 400, height: 900 });
     await card.evaluate((element) => element.scrollIntoView({ block: 'end' }));
-    const [tools, tabs] = [await boxOf(page.locator('.phase-bar').first()), await boxOf(page.getByRole('button', { name: /^Characters/ }).first())];
-    assert.ok(tools.bottom <= tabs.top, `the tools (to ${tools.bottom}) are over the tabs (from ${tabs.top})`);
+    // Both in one go: the page is still folding, and moves between two questions.
+    const tabs = await page.getByRole('button', { name: /^Characters/ }).first().elementHandle();
+    const [toolsEnd, tabsStart] = await page.locator('.phase-bar').first().evaluate((bar, tab) => [bar.getBoundingClientRect().bottom, tab.getBoundingClientRect().top], tabs);
+    assert.ok(toolsEnd <= tabsStart, `the tools (to ${toolsEnd}) are over the tabs (from ${tabsStart})`);
     await see('cast-400');
+  } finally { await studio.close(); }
+};
+
+/** Four places without an image: two are the same one, and one is it at another time. One character has all it needs. */
+const withPlaces = (folder) => {
+  const project = JSON.parse(readFileSync(projectFile(folder), 'utf8'));
+  const place = (id, name, prompt = '') => ({ id, type: 'environment', name, description: `The place of ${name}`, prompt, tags: [] });
+  project.references = [project.references[0], place('hold', 'Bodega de carga de la Estela Dorada'), place('hold2', 'LA ESTELA DORADA - BODEGA DE CARGA - CONTINUO'), place('hold3', 'La Estela Dorada, bodega de carga - Amanecer'), place('bridge', 'Bridge', 'A narrow bridge')];
+  writeFileSync(projectFile(folder), JSON.stringify(project));
+  return folder;
+};
+
+/** Batch: what is chosen, its prompts read before anything is paid, and the images, also with the window closed (#237). */
+const batch = async (theme) => {
+  const studio = await startApp({ env: { PROVIDER_MODE: 'mock' }, localStorage: { ui_theme_v1: theme, gemini_api_key: 'AIza-not-a-real-key', replicate_api_key: 'r8_fake', replicate_api_token: 'r8_fake', runway_api_key: 'key_fake' }, size: { width: 1440, height: 900 } });
+  const { page } = studio;
+  const see = async (name) => { if (shots) { await page.waitForTimeout(250); await page.screenshot({ path: join(shots, `${theme}-batch-${name}.png`) }); } };
+  /** Requests to the AI that wait to be let go: texts and images. */
+  const waiting = { text: [], image: [] };
+  await page.route('**/providers/request', (route) => {
+    const { url } = JSON.parse(Buffer.from(route.request().headers()['x-studio-relay'] ?? '', 'base64url').toString() || '{}');
+    if (!/generateContent|predict/i.test(url ?? '')) return route.fallback();
+    waiting[/image|imagen/i.test(url) ? 'image' : 'text'].push(route);
+  });
+  const next = async (kind) => { for (let tries = 0; tries < 200 && !waiting[kind].length; tries += 1) await page.waitForTimeout(50); assert.ok(waiting[kind].length, `no ${kind} was asked for`); return waiting[kind].shift(); };
+  try {
+    await openProject(studio, withPlaces(makeProject('legacy', join(work, `batch-${theme}`))));
+    await goToWorkspace(page, 'project');
+    await goToPhase(page, 'concept');
+    const open = page.getByTestId('concept.batch');
+    assert.equal(await open.textContent(), 'Batch generate4');
+    await see('bar');
+    // One row with every model: with sizes that have a price, and with a LoRA.
+    const bar = page.locator('.concept-bar');
+    const picker = page.getByTestId('concept-model-picker');
+    for (const [model, widths] of [[null, [1280, 1440]], ['Gen-4 Image (Runway)', [1440, 1900]], ['Z-Image', [1440, 1900]]]) {
+      if (model) { await picker.getByRole('button').first().click(); await picker.getByText(model, { exact: true }).first().click(); }
+      for (const width of widths) {
+        await page.setViewportSize({ width, height: 900 });
+        await page.waitForFunction(() => document.querySelector('.concept-bar').getBoundingClientRect().height < 64, null, { timeout: 5000 }).catch(() => {});
+        await see(`bar-${model ?? 'first'}-${width}`);
+        const { top, bottom } = await boxOf(bar);
+        assert.ok(bottom - top < 64, `the bar is ${bottom - top} px high with ${model ?? 'the first model'} at ${width}`);
+      }
+    }
+    await picker.getByRole('button').first().click();
+    await picker.getByText('Nano Banana 2', { exact: true }).first().click();
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await open.click();
+    const win = page.getByRole('dialog', { name: 'Batch generate' });
+    const item = (name) => win.getByRole('treeitem', { name });
+    await isInside(win, 'Batch');
+    const veil = await win.evaluate((element) => { const { top, left, width, height } = element.parentElement.getBoundingClientRect(); return [top, left, width >= innerWidth - 1, height >= innerHeight - 1]; });
+    assert.deepEqual(veil, [0, 0, true, true], 'the page is not covered whole');
+    assert.equal(await item(/^Characters, 0 of 1/).getAttribute('aria-expanded'), 'false', 'a group with nothing to make is open');
+    await item(/^Environments, 4 of 4/).waitFor();
+    await see('open');
+    // The repeated one is left out with a click; the one of another time of the day is only told.
+    await win.getByText('1 possible duplicate').waitFor();
+    await win.getByText(/another time of the day/).first().waitFor();
+    await win.getByTestId('batch-duplicates').getByRole('button', { name: 'Leave out' }).click();
+    await item(/^Environments, 3 of 4/).waitFor();
+    await item(/CONTINUO, Left out · duplicate$/).waitFor();
+
+    // With the keys: arrows, Space, and Left to fold.
+    await item(/^Environments/).focus();
+    await page.keyboard.press('ArrowDown');
+    await win.getByRole('heading', { name: 'Bodega de carga de la Estela Dorada' }).waitFor();
+    await page.keyboard.press('Space');
+    await item(/^Environments, 2 of 4/).waitFor();
+    await page.keyboard.press('Space');
+    await page.keyboard.press('ArrowLeft');
+    await page.keyboard.press('ArrowLeft');
+    assert.equal(await item(/^Environments/).getAttribute('aria-expanded'), 'false');
+    await page.keyboard.press('ArrowRight');
+    await item(/^Bridge/).click();
+    await win.getByLabel('Image prompt').press('Alt+ArrowUp');
+    await win.getByRole('heading', { name: /Amanecer$/ }).waitFor();
+
+    // Without prompts nothing can be paid for, unless it is asked for.
+    await win.getByRole('button', { name: /^Next: confirm 3/ }).click();
+    const pay = win.getByRole('button', { name: /^Generate 3 images/ });
+    assert.equal(await pay.isDisabled(), true, 'images are paid with prompts nobody read');
+    assert.equal(await win.getByRole('button', { name: 'Cancel' }).evaluate((element) => element === document.activeElement), true, 'the focus is not on Cancel');
+    const blind = win.getByLabel(/Write the empty prompts/);
+    assert.equal(await blind.isChecked(), false);
+    await blind.check();
+    assert.equal(await pay.isEnabled(), true);
+    await see('confirm-empty');
+    await win.getByRole('button', { name: 'Back to prompts' }).click();
+    await win.getByRole('button', { name: /^Next: confirm/ }).click();
+    assert.equal(await blind.isChecked(), false, 'it was remembered');
+    await win.getByRole('button', { name: 'Back to prompts' }).click();
+
+    // They are written one after another; the first is read meanwhile, and the bar tells it with the window closed.
+    await win.getByRole('button', { name: 'Write 2 missing prompts' }).click();
+    await (await next('text')).continue();
+    const second = await next('text');
+    await win.getByText(/^Writing prompt 2 of 2/).waitFor();
+    await item(/^Bodega de carga de la Estela Dorada, Written/).click();
+    assert.notEqual(await win.getByLabel('Image prompt').inputValue(), '');
+    await see('writing');
+    await page.keyboard.press('Escape');
+    await win.waitFor({ state: 'detached' });
+    assert.match(await open.textContent(), /^Batch: writing 2\/2/);
+    await open.click();
+    await second.continue();
+    await win.getByText('2 prompts written by Gemini').waitFor();
+    await win.getByRole('button', { name: 'Read them' }).click();
+    await item(/^Environments/).waitFor();
+    assert.equal(await win.getByRole('treeitem', { name: /, Written$/ }).count(), 2);
+    assert.equal(await item(/^Bridge/).count(), 0);
+    await see('written');
+    await win.getByRole('button', { name: 'Undo all' }).click();
+    await win.getByRole('button', { name: 'Write 2 missing prompts' }).click();
+    await (await next('text')).continue();
+    await (await next('text')).continue();
+    await win.getByText('2 prompts written by Gemini').waitFor();
+
+    // The images: one after another, and Stop keeps the one that is paid already.
+    assert.equal(waiting.image.length, 0, 'an image was asked for');
+    await win.getByRole('button', { name: /^Next: confirm 3/ }).click();
+    await see('confirm');
+    await pay.click();
+    const first = await next('image');
+    await win.getByText(/^Making image 1 of 3/).waitFor();
+    assert.equal(await win.getByRole('button', { name: /^Generate/ }).isDisabled(), true, 'it can be paid twice');
+    await see('making');
+    await page.keyboard.press('Escape');
+    assert.match(await open.textContent(), /^Batch: image 1\/3/);
+    await open.click();
+    await win.getByRole('button', { name: 'Stop' }).click();
+    await win.getByText('It stops after this one, which is already paid.').waitFor();
+    await first.continue();
+    await win.getByText('1 of 3 images made · stopped').waitFor();
+    await page.waitForTimeout(300);
+    assert.equal(waiting.image.length, 0, 'Stop did not stop it');
+    await see('made');
+    await item(/^Environments, 2 of 4/).waitFor();
+    for (const width of [900, 400]) { await page.setViewportSize({ width, height: 800 }); await isInside(win, `Batch at ${width}`); await see(`${width}`); }
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.keyboard.press('Escape');
+    assert.equal(await open.textContent(), 'Batch generate3');
   } finally { await studio.close(); }
 };
 
@@ -514,7 +673,7 @@ const checks = async (theme) => {
 
     // The formats have clean names, once each (#223); the steps are a strip on a tablet (#224).
     await goToPhase(page, 'concept');
-    for (const [name, count] of [['2.35:1', 1], ['2.39:1', 1], ['239:100', 0], ['235:100', 0]]) assert.equal(await page.getByRole('button', { name, exact: true }).count(), count, name);
+    for (const [name, count] of [['2.35:1', 1], ['2.39:1', 1], ['239:100', 0], ['235:100', 0]]) assert.equal(await page.getByLabel('Aspect ratio').getByRole('option', { name, exact: true }).count(), count, name);
     // The windows of a card are solid, whole and close with Escape, the front one first (#226, #227).
     const refCard = page.locator('.ref-card').first();
     const windowOf = async (item, name, note) => {
@@ -636,7 +795,7 @@ const simple = async (theme) => {
     // The cast: the basics, and what a character already has (#234).
     await goToPhase(page, 'concept');
     await page.locator('.ref-card').first().waitFor();
-    for (const name of [/^Write .* missing prompt/, /^Project voice/]) assert.equal(await page.getByRole('button', { name }).count(), 0, `${name} is in Simple`);
+    for (const name of [/^Project voice/, /^Overview/]) assert.equal(await page.getByRole('button', { name }).count(), 0, `${name} is in Simple`);
     await see('cast');
     await page.locator('.ref-card').first().getByRole('button', { name: 'Open', exact: true }).click();
     const sheet = page.locator('.char-sheet');
@@ -705,4 +864,4 @@ const simple = async (theme) => {
   } finally { await studio.close({ looksFor: ['main 127.0.0.1:7860', 'main 127.0.0.1:11434', 'main 127.0.0.1:1234', 'main 127.0.0.1:8188'] }); } // Local AI looks for them
 };
 // Each theme has its own app: both at the same time.
-try { await Promise.all(['dark', 'light'].map(async (theme) => { await Promise.all([phone(theme).then(() => checks(theme)), simple(theme).then(() => characters(theme))]); })); } finally { clean(work); }
+try { await Promise.all(['dark', 'light'].map(async (theme) => { await Promise.all([phone(theme).then(() => checks(theme)), simple(theme).then(() => batch(theme)).then(() => characters(theme))]); })); } finally { clean(work); }

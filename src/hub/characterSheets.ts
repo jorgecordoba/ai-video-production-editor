@@ -85,6 +85,7 @@ export const generateAnglesForCharacter = async (character: ReferenceItem, jobs:
                 successfulAngles.push(job.preset as AnglePreset);
             }
         } catch (error) {
+            if (jobs.length === 1) throw error; // the reason is worth more than "none was made"
             console.error(`Angle generation failed for ${character.name} (${job.label})`, error);
         }
     }

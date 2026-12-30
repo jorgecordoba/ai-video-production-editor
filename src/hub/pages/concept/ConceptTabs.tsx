@@ -21,13 +21,8 @@ export const ConceptTabs = observer(function ConceptTabs() {
     const { references } = projectStore.get();
     const of = (...types: Array<ReferenceItem['type']>) => references.filter(({ type }) => types.includes(type));
     const cast = of('character');
-    const sum = (count: (character: ReferenceItem) => number | undefined) => cast.reduce((all, character) => all + (count(character) ?? 0), 0);
-    const views = ([
-        { id: 'base_ref', label: 'Base Ref' },
-        { id: 'angles', label: 'Angles', count: sum((character) => getReferenceAngleMeta(character).length) },
-        { id: 'outfits', label: 'Outfits', count: sum(({ outfits }) => outfits?.length) },
-        { id: 'ages', label: 'Ages', count: sum(({ ageVariants }) => ageVariants?.length) },
-    ] as const).filter((view) => view.id === 'base_ref' || isPartShown(view.count || (view.id === 'outfits' && cast.some(({ swimsuitBaseUrl }) => swimsuitBaseUrl)), view.id === conceptCharacterSubtab));
+    const hasParts = cast.some((character) => getReferenceAngleMeta(character).length || character.outfits?.length || character.ageVariants?.length || character.swimsuitBaseUrl || character.characterSheetUrl);
+    const views = [{ id: 'base_ref' as const, label: 'Cards' }, ...(isPartShown(hasParts, conceptCharacterSubtab === 'overview') ? [{ id: 'overview' as const, label: 'Overview' }] : [])];
     const areas = ([
         { id: 'characters', label: 'Characters', count: cast.length },
         { id: 'environments', label: 'Environments', count: of('environment').length },

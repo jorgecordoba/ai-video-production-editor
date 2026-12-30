@@ -1052,6 +1052,7 @@ test('an older name of 2.39:1 is read as 2.39:1, and agents see each format once
 });
 
 /** Two references and Google, which answers when the test says so. */
+const everyId = () => projectStore.now().references.map((item: { id: string }) => item.id);
 const withPrompts = async (work: (help: { reply: (prompt: string) => object; mara: () => any; state: () => any; set: (references: object[]) => void }) => Promise<void>) => {
   await agent.project_new({});
   localStorage.setItem('gemini_api_key', 'AIza-not-a-real-key');
@@ -1171,13 +1172,13 @@ test('a new character is added without paying, and what the user says it is goes
 test('missing prompts are written one by one, only where there is none, and Cancel ends the list (#228)', () => withPrompts(async ({ reply, mara, set }) => {
   set((all) => [...all, { ...all[0], id: 'mine', name: 'Mine', prompt: 'My own text' }]);
   app.answers.fetch = async () => reply('Written');
-  await app.prompts.writeMissingPrompts();
+  await app.prompts.writePrompts(everyId());
   assert.deepEqual(projectStore.now().references.map((item) => item.prompt), ['Written', 'Written', 'My own text']);
   assert.equal(app.hub.hub.now().promptBatch, null);
 
   set((all) => all.map((item) => ({ ...item, prompt: '' })));
   app.answers.fetch = () => new Promise(() => {});
-  const all = app.prompts.writeMissingPrompts();
+  const all = app.prompts.writePrompts(everyId());
   await until(() => app.hub.hub.now().promptBatch?.index === 1, 'the list did not start');
   await wait(20);
   app.prompts.cancelPromptBatch();
@@ -1220,7 +1221,7 @@ test('an earlier image is made the main one without losing the one it replaces (
 test('a prompt typed while the others are written, or taken from the description, is kept (#228)', () => withPrompts(async ({ reply, set }) => {
   let answer: null | (() => void) = null;
   app.answers.fetch = () => new Promise((resolve) => { answer = () => resolve(reply('Of AI')); });
-  const all = app.prompts.writeMissingPrompts();
+  const all = app.prompts.writePrompts(everyId());
   await until(() => answer, 'nothing was asked');
   set((now) => now.map((item) => (item.id === 'ship' ? { ...item, prompt: item.description } : item)));
   answer!();
@@ -1230,11 +1231,11 @@ test('a prompt typed while the others are written, or taken from the description
 
 test('another project can write its prompts while the list of the one before ends (#228)', () => withPrompts(async () => {
   app.answers.fetch = () => new Promise(() => {});
-  const before = app.prompts.writeMissingPrompts();
+  const before = app.prompts.writePrompts(everyId());
   await wait(20);
   await agent.project_new({});
   app.session.setReferences([{ id: 'new', type: 'prop', name: 'Lamp', description: 'A lamp', prompt: '', imageUrl: null }]);
-  const next = app.prompts.writeMissingPrompts();
+  const next = app.prompts.writePrompts(everyId());
   await before;
   assert.equal(app.hub.hub.now().promptBatch?.id, 'new');
   app.prompts.cancelPromptBatch();
@@ -1247,21 +1248,4 @@ test('Undo keeps what was typed after AI wrote (#228)', () => withPrompts(async 
   set((all) => all.map((item) => ({ ...item, prompt: 'Of AI, and mine' })));
   app.prompts.undoPromptWriting('mara');
   assert.equal(mara().prompt, 'Of AI, and mine');
-}));
-
-test('no image is paid for when its prompt could not be written (#228)', () => withPrompts(async () => {
-  app.answers.fetch = async () => ({ candidates: [{ content: { role: 'model', parts: [{ text: 'Sorry' }] }, finishReason: 'STOP' }] });
-  await agent.project_set_models({ imageModel: 'nano-banana-2-fal' });
-  localStorage.setItem('fal_api_key', 'not-a-real-key');
-  const sent = app.requests.length;
-  try {
-    const work = app.concepts.handleGenerateAllConcepts();
-    await until(() => app.hub.hub.now().openReview, 'it was not asked');
-    app.hub.hub.now().openReview.resolve(true);
-    await work;
-    const urls = app.requests.slice(sent).map((request) => request.url);
-    assert.ok(urls.some((url) => url.includes('generateContent')), 'the AI was not asked');
-    assert.equal(urls.filter((url) => url.includes('fal.run')).length, 0);
-    assert.match(app.state.app.now().error ?? app.hub.hub.now().error ?? '', /its card says why/);
-  } finally { localStorage.removeItem('fal_api_key'); }
 }));

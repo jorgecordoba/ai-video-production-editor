@@ -1,5 +1,7 @@
 import type { ReferenceItem } from '../types';
-import { conceptBatchSummary } from '../utils/conceptImageInputs';
+import { redactSecrets } from '../utils/rejectionBar';
+import type { BatchRun } from './types.ts';
+import type { ReferenceImageModel } from './models.ts';
 import { isWritingPrompt, needsPrompt, writeReferencePromptWithAi } from './promptWriting.ts';
 import { TaskStillRunningError } from '../services/providerTasks';
 import { isGeminiImageOutcomeError } from '../utils/geminiImageResponse';
@@ -12,18 +14,14 @@ import {
     getAgentConceptFallbackModel,
     getReferenceModelLabel,
     isReferenceModelBaseImageOnly,
-    conceptInputs,
     isReferenceModelMultiAngleMode,
-    projectImagePrice,
 } from './referenceModels.ts';
 import { claimPaidImages } from './paidWork.ts';
-import { reviewGate } from './reviewGate.ts';
 import { handleError, setError } from './status.ts';
 import { applyReferenceVersion } from './versions.ts';
-import { assertImageModelCanRun, REFERENCE_MODEL_LABELS } from './models.ts';
+import { REFERENCE_MODEL_LABELS } from './models.ts';
 import { composeCharacterBaseReferencePrompt } from './prompts/references.ts';
 import { projectStore } from '../project/session.ts';
-import { getMoodboardItems } from './moodboard.ts';
 import { getSessionWriters } from '../project/lifecycle/sessionWriters.ts';
 import { runScriptBreakdown } from './scriptBreakdown.ts';
 import { app } from '../app/appState.ts';
@@ -52,20 +50,33 @@ export const generateAllConceptsInternal = async (sourceReferences?: ReferenceIt
     }
 };
 
-type ConceptBatchOptions = { allowModelFallback?: boolean; review?: boolean };
+type ConceptBatchOptions = {
+    allowModelFallback?: boolean;
+    /** From the Batch window (#237): these references, also those that have an image, as they were approved. */
+    run?: BatchRun;
+};
+
+/** The picture an image starts from: only where the model edits one. For the others it is a new take, as from its card. */
+export const conceptBase = (reference: ReferenceItem, model: ReferenceImageModel) => (isReferenceModelBaseImageOnly(model) ? reference.imageUrl || undefined : undefined);
+
+/** The text an image of Concept is made from. */
+export const composeConceptPrompt = (reference: ReferenceItem, model: ReferenceImageModel) => {
+    const includeCamera = isReferenceModelMultiAngleMode(model);
+    return reference.type === 'character' ? composeCharacterBaseReferencePrompt(reference, { includeCamera }) : composeReferenceImagePrompt(reference, { includeCamera });
+};
 
 const generateConceptBatch = async (sourceReferences?: ReferenceItem[], options?: ConceptBatchOptions): Promise<ConceptBatchResult> => {
     const { references } = projectStore.get();
     const { referenceImageModel, referenceAspectRatio } = hub.get();
     const referenceModelLabel = getReferenceModelLabel();
-    const moodboardItems = getMoodboardItems();
     const setReferences = getSessionWriters().setReferences;
     const asStarted = rememberStart();
     const referencesToProcess = sourceReferences || references;
     if (referencesToProcess.length === 0) {
         return { generatedCount: 0, error: 'No concept references available.' };
     }
-    const pendingReferences = referencesToProcess.filter((ref) => !ref.imageUrl);
+    const run = options?.run;
+    const pendingReferences = run ? referencesToProcess : referencesToProcess.filter((ref) => !ref.imageUrl);
     if (pendingReferences.length === 0) {
         return {
             generatedCount: 0,
@@ -75,43 +86,33 @@ const generateConceptBatch = async (sourceReferences?: ReferenceItem[], options?
     }
     // The project this batch belongs to: it stops if another one is opened (#54 review).
     const sameProject = conceptSessionGuard();
-    if (options?.review) {
-        // A model that cannot run, or needs a base image these cards lack, stops before the confirmation.
-        assertImageModelCanRun(referenceImageModel, REFERENCE_MODEL_LABELS[referenceImageModel]);
-        if (isReferenceModelBaseImageOnly(referenceImageModel) && !options?.allowModelFallback) {
-            throw new Error(`${referenceModelLabel} edits an existing image, and these references have none. Upload images or pick another model.`);
-        }
-        // Asked once, also after "Don't ask again" (that skips only the single review), like Storyboard.
-        const approved = await reviewGate.askBatch(conceptBatchSummary(
-            pendingReferences.map((ref) => ({ type: ref.type, name: ref.name, needsPrompt: needsPrompt(ref) })),
-            referenceModelLabel,
-            // These cards have no image yet: only the moodboard goes along.
-            projectImagePrice(referenceImageModel, referenceAspectRatio, conceptInputs(referenceImageModel, undefined, moodboardItems.map((item) => item.url)).length),
-        ), 'image');
-        if (!approved || !sameProject()) return { generatedCount: 0, error: 'Cancelled.' };
-    }
-    setIsLoading("Generating Concept Art...");
+    if (!run) setIsLoading("Generating Concept Art...");
     let generatedCount = 0;
     let fallbackCount = 0;
     let blockedError: string | null = null;
     let lateAfterSwitch = false;
-    for (const { id } of pendingReferences) {
-        if (!sameProject()) break;
-        // As it is now: it may have been removed, or made on its own while the review was open.
+    for (const { id, imageUrl: before } of pendingReferences) {
+        if (!sameProject() || run?.isStopped()) break;
+        // As it is now: it may have been removed, or made on its own meanwhile.
         const ref = projectStore.now().references.find((entry) => entry.id === id);
-        if (!ref || ref.imageUrl) continue;
+        if (!ref || (ref.imageUrl || '') !== (before || '') || run?.isWanted(id) === false) { run?.skipped(); continue; }
         // A card already rendering on its own is left to that render.
         const busyIds = conceptBusyIds.current;
-        if (busyIds.has(ref.id)) continue;
+        run?.next(ref.id, ref.name);
+        if (busyIds.has(ref.id)) {
+            run?.failed(ref.id, ref.name, 'Its image was already being made.');
+            continue;
+        }
         busyIds.add(ref.id);
         try {
             let currentRef = ref;
             if (isWritingPrompt(ref.id)) throw new Error(`The prompt of ${ref.name || 'a reference'} is still being written. Generate its image afterwards.`);
             if (needsPrompt(currentRef)) {
+                if (run && !run.writeEmpty) throw new Error('It has no prompt.');
                 const outcome = await writeReferencePromptWithAi(ref.id);
-                if (!sameProject()) break;
+                if (!sameProject() || run?.isStopped()) break;
                 const written = projectStore.now().references.find((entry) => entry.id === ref.id);
-                if (!written || outcome === 'cancelled') continue;
+                if (!written || outcome === 'cancelled') { run?.skipped(true); continue; }
                 // Never paid for with a text nobody saw.
                 if (!written.prompt?.trim()) throw new Error(`The prompt of ${ref.name || 'a reference'} was not written${outcome === 'failed' || outcome === 'late' ? '; its card says why' : ''}.`);
                 currentRef = written;
@@ -123,21 +124,19 @@ const generateConceptBatch = async (sourceReferences?: ReferenceItem[], options?
             const usedFallbackModel = effectiveModel !== referenceImageModel;
             if (needsBaseImage && !options?.allowModelFallback) {
                 blockedError = `${referenceModelLabel} needs a base image for concept generation. Upload a reference image or switch to ${REFERENCE_MODEL_LABELS[getAgentConceptFallbackModel()]}.`;
-                setError(blockedError);
+                if (run) run.failed(ref.id, ref.name, blockedError);
+                else setError(blockedError);
                 continue;
             }
             setReferences(prev => prev.map(r => r.id === ref.id ? { ...r, isGenerating: true } : r));
-            const useCameraPrompt = isReferenceModelMultiAngleMode(effectiveModel);
-            const imagePrompt = currentRef.type === 'character'
-                ? composeCharacterBaseReferencePrompt(currentRef, { includeCamera: useCameraPrompt })
-                : composeReferenceImagePrompt(currentRef, { includeCamera: useCameraPrompt });
+            const imagePrompt = composeConceptPrompt(currentRef, effectiveModel);
             const refused = swimwearProblem(currentRef, imagePrompt);
-            if (refused) { setError(refused); throw new Error(refused); }
+            if (refused) { if (!run) setError(refused); throw new Error(refused); }
             const { image, angleUrls } = await asStarted(() => generateReferenceImageWithAngles(
                 currentRef,
                 imagePrompt,
                 referenceAspectRatio,
-                currentRef.imageUrl || undefined,
+                conceptBase(currentRef, effectiveModel),
                 effectiveModel,
             ));
             if (!sameProject()) { lateAfterSwitch = true; break; }
@@ -149,12 +148,14 @@ const generateConceptBatch = async (sourceReferences?: ReferenceItem[], options?
                 fallbackCount += 1;
             }
             generatedCount += 1;
+            run?.made(ref.id);
         } catch (e) {
             console.error(e);
             if (!sameProject()) break;
             setReferences(prev => prev.map(r => r.id === ref.id ? { ...r, isGenerating: false } : r));
             const msg = e instanceof Error ? e.message : String(e);
             blockedError = blockedError || msg;
+            run?.failed(ref.id, ref.name, redactSecrets(msg).slice(0, 300), e instanceof TaskStillRunningError);
             // A paid task still running (Runway: collect it in Images) must be said even when other concepts worked (#35 review).
             if (e instanceof TaskStillRunningError) setError(msg);
             if (!isGeminiImageOutcomeError(e) && (msg.includes('403') || msg.includes('PERMISSION_DENIED'))) {
@@ -170,17 +171,8 @@ const generateConceptBatch = async (sourceReferences?: ReferenceItem[], options?
         console.warn(`Concept "Generate All" stopped: another project was opened.${lateAfterSwitch ? ' An image that finished after the switch was not added.' : ''}`);
         return { generatedCount, fallbackCount, error: 'Another project was opened.' };
     }
-    setIsLoading(false);
+    if (!run) setIsLoading(false);
     return { generatedCount, fallbackCount, error: generatedCount === 0 ? blockedError || 'No concept images were generated.' : undefined };
-};
-
-export const handleGenerateAllConcepts = async () => {
-    try {
-        const result = await generateAllConceptsInternal(undefined, { review: true });
-        if (result.error && !['Cancelled.', 'Another project was opened.'].includes(result.error) && result.generatedCount === 0) setError(result.error);
-    } catch (error) {
-        handleError(error);
-    }
 };
 
 export const runGenerateProjectConcepts = async (payload?: { limit?: number }) => {

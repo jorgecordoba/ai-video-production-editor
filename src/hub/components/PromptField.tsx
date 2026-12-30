@@ -5,7 +5,7 @@ import { observer } from '../../state/observer.ts';
 import { getSessionWriters } from '../../project/lifecycle/sessionWriters.ts';
 import { isPartShown } from '../castParts.ts';
 import { hub } from '../state.ts';
-import { getIsMultiAngleModel, isReferenceModelBaseImageOnly } from '../referenceModels.ts';
+import { getIsMultiAngleModel, getReferenceModelLabel, isReferenceModelBaseImageOnly } from '../referenceModels.ts';
 import { cancelPromptWriting, dismissPromptWriting, promptWritingOf, undoPromptWriting, writeReferencePromptWithAi } from '../promptWriting.ts';
 import { DraftTextarea } from './DraftField.tsx';
 import { NotWrittenRow, WritingRow } from './WritingRow.tsx';
@@ -34,13 +34,15 @@ export const PromptWritingStatus = observer(function PromptWritingStatus({ refer
 });
 
 /** The text the image is made from, to read and to change, with what the model gets under it (#233). */
-export const PromptField = observer(function PromptField({ reference, compose, rows = 5, hideLabel }: {
+export const PromptField = observer(function PromptField({ reference, compose, rows = 5, hideLabel, emptyHint }: {
     reference: ReferenceItem;
     /** The whole text, as Generate sends it. */
     compose: (reference: ReferenceItem) => string;
     rows?: number;
     /** Where the title over it already says it. */
     hideLabel?: boolean;
+    /** What an empty one means here. */
+    emptyHint?: string;
 }) {
     const id = useId();
     const { promptWriting, referenceImageModel, referenceAspectRatio } = hub.get();
@@ -54,16 +56,16 @@ export const PromptField = observer(function PromptField({ reference, compose, r
                 {!hasPrompt && reference.description?.trim() && (
                     <button type="button" className="edit-text-btn edit-text-btn--outline" disabled={isWriting} onClick={() => setPrompt(reference.description)}>Use the description</button>
                 )}
-                <button type="button" className="edit-text-btn edit-text-btn--outline" disabled={isWriting} onClick={() => void writeReferencePromptWithAi(reference.id)}>Write with AI</button>
+                <button type="button" className="edit-text-btn edit-text-btn--outline" disabled={isWriting} onClick={() => void writeReferencePromptWithAi(reference.id)}>{emptyHint && hasPrompt ? 'Write again' : 'Write with AI'}</button>
             </div>
-            <DraftTextarea id={id} rows={rows} value={reference.prompt} onCommit={setPrompt} placeholder="Empty: AI writes it from the description when you generate" aria-describedby={`${id}-hint`} />
+            <DraftTextarea id={id} rows={rows} value={reference.prompt} onCommit={setPrompt} placeholder={emptyHint ? 'No prompt yet' : 'Empty: AI writes it from the description when you generate'} aria-describedby={`${id}-hint`} />
             <p id={`${id}-hint`} className="pk-hint">
                 {hasPrompt
                     ? 'The image is made from this text. The description is not read.'
-                    : 'Write it yourself, or leave it empty and AI writes it from the description.'}
+                    : emptyHint || 'Write it yourself, or leave it empty and AI writes it from the description.'}
             </p>
             <PromptWritingStatus reference={reference} />
-            {hasPrompt && isPartShown(false) && <PromptPreview modelId={referenceImageModel} prompt={compose(reference)} kind="image" aspectRatio={referenceAspectRatio} hasReferences={Boolean(reference.imageUrl && isReferenceModelBaseImageOnly(referenceImageModel))} asWritten={getIsMultiAngleModel()} />}
+            {hasPrompt && isPartShown(false) && <PromptPreview modelId={referenceImageModel} modelLabel={getReferenceModelLabel()} prompt={compose(reference)} kind="image" aspectRatio={referenceAspectRatio} hasReferences={Boolean(reference.imageUrl && isReferenceModelBaseImageOnly(referenceImageModel))} asWritten={getIsMultiAngleModel()} />}
         </div>
     );
 });

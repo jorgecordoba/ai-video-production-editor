@@ -56,7 +56,7 @@ export const isConceptEntityTab = (value: string): value is ConceptEntityTab =>
 value === 'characters' || value === 'environments' || value === 'props' || value === 'branding';
 
 export const isConceptCharacterSubtab = (value: string): value is ConceptCharacterSubtab =>
-value === 'base_ref' || value === 'angles' || value === 'outfits' || value === 'ages';
+value === 'base_ref' || value === 'overview';
 
 export const isConceptEnvironmentSubtab = (value: string): value is ConceptEnvironmentSubtab =>
 value === 'base_ref' || value === 'angles' || value === 'time_of_day';
@@ -97,6 +97,8 @@ export const readProjectHubUiPrefs = (scope: string): ProjectHubUiPrefs => {
         if (typeof scoped.conceptCharacterSubtab === 'string' && isConceptCharacterSubtab(scoped.conceptCharacterSubtab)) {
             safe.conceptCharacterSubtab = scoped.conceptCharacterSubtab;
         }
+        // Saved when these were tabs (#237): the table shows the three.
+        if (['angles', 'outfits', 'ages'].includes(scoped.conceptCharacterSubtab as string)) safe.conceptCharacterSubtab = 'overview';
         if (typeof scoped.conceptEnvironmentSubtab === 'string' && isConceptEnvironmentSubtab(scoped.conceptEnvironmentSubtab)) {
             safe.conceptEnvironmentSubtab = scoped.conceptEnvironmentSubtab;
         }

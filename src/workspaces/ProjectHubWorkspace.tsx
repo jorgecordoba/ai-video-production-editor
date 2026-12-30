@@ -46,6 +46,8 @@ import { ShotInpaintModal } from '../hub/components/ShotInpaintModal.tsx';
 import { RelightModal } from '../hub/components/RelightModal.tsx';
 import { CharacterSheetModal } from '../hub/components/CharacterSheetModal.tsx';
 import { WindowBoundary } from '../hub/components/WindowBoundary.tsx';
+import { ConceptBatchWindow } from '../hub/components/conceptBatch/ConceptBatchWindow.tsx';
+import { closeConceptBatch } from '../hub/conceptBatch.ts';
 import { NewCharacterWindow } from '../hub/components/NewCharacterWindow.tsx';
 import { FullResModal } from '../hub/components/FullResModal.tsx';
 import { LibraryPickerModal } from '../hub/components/LibraryPickerModal.tsx';
@@ -82,6 +84,7 @@ const ProjectHubWorkspace = observer(function ProjectHubWorkspace() {
         relightIsRunning,
         compareState,
         newCharacterOpen,
+        conceptBatch,
         activeCharacterSheetId,
         fullResView,
         libraryPicker,
@@ -208,6 +211,11 @@ const ProjectHubWorkspace = observer(function ProjectHubWorkspace() {
                 onApply={(url, shotId) => deliverShotImageEdit(shotId, url, 'inpaint', (s) => ({ ...s, imageUrl: url }))}
                 onRunning={markRetouching}
             />
+            {conceptBatch.isOpen && (
+                <WindowBoundary onFail={() => { closeConceptBatch(); setError('Batch could not be shown. Your project is still open.'); }}>
+                    <ConceptBatchWindow />
+                </WindowBoundary>
+            )}
             {/* Before Relight, History, Library and Full view: those open over it. */}
             <WindowBoundary key={`${activeCharacterSheetId}-${newCharacterOpen}`} onFail={() => { hub.patch({ activeCharacterSheetId: null, newCharacterOpen: false }); setError('The character could not be shown. Your project is still open.'); }}>
                 <CharacterSheetModal />

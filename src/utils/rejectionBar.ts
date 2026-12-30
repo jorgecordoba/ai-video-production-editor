@@ -5,7 +5,8 @@
  */
 /** Keys and tokens are hidden from what is shown on screen (#54 review). */
 export const redactSecrets = (text: string) => text
-  .replace(/\b(Bearer|Token|Basic|Key)\s+[A-Za-z0-9._~+\/=-]{8,}/gi, '$1 [hidden]')
+  .replace(/\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}:[0-9a-f]{16,}/gi, '[hidden key]')
+  .replace(/\b(Bearer|Token|Basic|Key)\s+[A-Za-z0-9._~+\/=:-]{8,}/gi, '$1 [hidden]')
   .replace(/\b(x-goog-api-key|x-api-key|authorization)(["']?\s*[:=]\s*["']?)[^\s"',}]+/gi, '$1$2[hidden]')
   .replace(/(\b[a-z][a-z0-9+.-]*:\/\/)[^\s\/@:]+:[^\s\/@]+@/gi, '$1[hidden]@')
   .replace(/([?&](?:key|api_key|apikey|token|access_token|X-Amz-Signature|signature)=)[^&\s"']+/gi, '$1[hidden]')

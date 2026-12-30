@@ -3,7 +3,6 @@
  * reference (the "base") and the moodboard. The review
  * shows this list and the render sends it (hub/referenceRender.ts), so the two cannot differ.
  */
-import { imagesTotal, imagePriceTitle, type ImagePrice } from './imagePrices.ts';
 
 export type ConceptInputModel = string;
 
@@ -64,25 +63,4 @@ export const conceptInputProblem = (model: ConceptInputModel, sent: readonly str
   if (NEEDS_AN_IMAGE.has(model) && sent.length === 0) return 'This model needs at least one image: tick one, or pick another model.';
   if (GEMINI_MODELS.has(model) && sent.length > GEMINI_MAX) return `This model takes up to ${GEMINI_MAX} images: untick ${sent.length - GEMINI_MAX}.`;
   return null;
-};
-
-/** Concept "Generate All": one confirmation listing what will be generated (#54). */
-export const conceptBatchSummary = (
-  items: Array<{ type: string; name: string; needsPrompt: boolean }>,
-  modelLabel: string,
-  /** What one image costs with the images it sends; null when the app does not know it (#39). */
-  price: ImagePrice | null = null,
-) => {
-  const total = imagesTotal(items.map(() => price));
-  const priceText = !price
-    ? 'The app has no price for this model here; the provider bills each image.'
-    : total && items.length > 1 ? `Cost per image: ${price.label}; ${total} in all.` : `Cost per image: ${price.label}.`;
-  const writing = items.filter((item) => item.needsPrompt).length;
-  return {
-    headline: `${items.length} concept image${items.length === 1 ? '' : 's'} will be generated with ${modelLabel}, one paid image each.`,
-    costTitle: imagePriceTitle(price),
-    cost: `${priceText}${writing ? ` ${writing} reference${writing === 1 ? ' has' : 's have'} no prompt yet: the AI text step writes it first.` : ''}`,
-    lines: items.map((item) => `${item.type} · ${item.name || 'Untitled'}${item.needsPrompt ? ' · prompt written with AI' : ''}`),
-    note: 'Each reference uses its own prompt (character base references on a plain backdrop). Use Generate on a single card to review and change what it sends.',
-  };
 };

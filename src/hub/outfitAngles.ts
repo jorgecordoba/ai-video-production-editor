@@ -1,6 +1,11 @@
 import type { CharacterOutfit, ReferenceItem } from '../types';
+import type { AngleJob } from './angles.ts';
+import { anglesRow } from './conceptBatchRows.ts';
+import type { BatchRun } from './types.ts';
+import { claimPaidImages } from './paidWork.ts';
 import { getBase64FromUrl } from '../utils/helpers';
 import { cleanReviewText } from '../utils/directImageReview';
+import { TaskStillRunningError } from '../services/providerTasks';
 import { redactSecrets } from '../utils/rejectionBar';
 import { outfitPictureProblem, showsAdultOutfit, swimwearProblem } from '../utils/characterAge';
 import { rememberStart } from '../state/store.ts';
@@ -10,7 +15,7 @@ import { changeOutfit, updateCharacterOutfit } from './references.ts';
 import { reviewAngles } from './angles.ts';
 import { buildOutfitAnglePrompt, generateAnglesForCharacter, planCharacterAngles } from './characterSheets.ts';
 import { editAngleImages } from './editModels.ts';
-import { applyCinemascopeCropToImages } from './referenceRender.ts';
+import { applyCinemascopeCropToImages, conceptSessionGuard } from './referenceRender.ts';
 import { buildAngleMetaFromUrls } from './prompts/presets.ts';
 import { projectStore } from '../project/session.ts';
 import { hub, setIsLoading } from './state.ts';
@@ -102,43 +107,57 @@ export const handleGenerateSceneWallOutfits = async () => {
     });
 };
 
-export const handleGenerateAllCharacterAngles = async () => {
-    const { references } = projectStore.get();
+/** The usual views a character does not have, each with its text, and why they cannot be made. */
+export const planMissingAngles = (character: ReferenceItem) => {
+    const missing = character.imageUrl ? missingAngles(character) : [];
+    const jobs = missing.length ? planCharacterAngles(character, missing) : [];
+    // Its image shows what its own text says: turned, it would show it again.
+    return { jobs, problem: jobs.length ? swimwearProblem(character, [character.prompt, character.description, ...jobs.map(({ prompt }) => prompt)].filter(Boolean).join(' . ')) : '' };
+};
+
+/** From the Batch window (#237), which has shown them with their price. Each is kept as soon as it is made. */
+export const generateMissingAngles = async (character: ReferenceItem, jobs: AngleJob[], run: BatchRun) => {
+    const { id, name } = character;
+    const release = claimPaidImages(`angles:${id}`);
+    if (!release) {
+        run.next(id, name);
+        run.failed(id, name, 'Its angles were already being made.');
+        return;
+    }
     const setReferences = getSessionWriters().setReferences;
     const referenceModelLabel = getReferenceModelLabel();
     const asStarted = rememberStart();
-    await runPaidImages(references.filter((ref) => ref.type === 'character').map((ref) => `angles:${ref.id}`), async (sameProject) => {
-        const characters = references.filter(ref => ref.type === 'character');
-        if (characters.length === 0) {
-            setError('No characters available to generate angles.');
-            return;
-        }
-        const withImage = characters.filter((character) => character.imageUrl);
-        if (withImage.length === 0) throw new Error('Add a base image to a character before generating angles.');
-        const planned = withImage.filter((character) => missingAngles(character).length > 0)
-            .map((character) => ({ name: character.name, baseUrl: character.imageUrl!, jobs: planCharacterAngles(character, missingAngles(character)), character, refuse: (text: string) => swimwearProblem(character, text) }));
-        if (planned.length === 0) { pushUiStatus('No angle is missing.'); return; }
-        // One that cannot be made does not stop the others, and is not in the list or its price.
-        const problemOf = ({ jobs, refuse }: (typeof planned)[number]) => jobs.map(({ prompt }) => refuse(prompt)).find(Boolean) || '';
-        const problems = planned.map(problemOf).filter(Boolean).map(cleanReviewText);
-        const items = planned.filter((item) => !problemOf(item));
-        if (items.length === 0) throw new Error(problems.join(' '));
-        const approved = await asStarted(() => reviewAngles(items));
-        if (!approved) return;
-        const failed: string[] = [];
-        for (const { character, jobs } of approved) {
-            if (!sameProject()) break;
+    const sameProject = conceptSessionGuard();
+    const change = (to: (ref: ReferenceItem) => Partial<ReferenceItem>) => setReferences((all) => all.map((ref) => (ref.id === id ? { ...ref, ...to(ref) } : ref)));
+    change(() => ({ isGeneratingAngles: true }));
+    try {
+        for (const job of jobs) {
+            const now = projectStore.now().references.find((ref) => ref.id === id);
+            if (!sameProject() || run.isStopped()) break;
+            if (!now || !run.isWanted(anglesRow(id))) { run.skipped(); continue; }
+            if (now.imageUrl !== character.imageUrl) {
+                run.failed(id, name, 'Its main image was changed meanwhile: these angles would show the old one.');
+                break;
+            }
+            // Made on its own meanwhile, or refused by an age set meanwhile.
+            const { jobs: missing, problem } = planMissingAngles(now);
+            if (!missing.some(({ preset }) => preset?.id === job.preset?.id)) { run.skipped(); continue; }
+            if (problem) { run.failed(id, name, problem); break; }
+            const title = `${name || 'Untitled'} · ${job.label}`;
+            run.next(id, title);
             try {
-                setReferences(prev => prev.map(ref => ref.id === character.id ? { ...ref, isGeneratingAngles: true } : ref));
-                const { angleMeta } = await asStarted(() => generateAnglesForCharacter(character, jobs));
-                setReferences(prev => prev.map(ref => ref.id === character.id ? { ...ref, ...withNewAngles(ref, angleMeta, referenceModelLabel, character.imageUrl), isGeneratingAngles: false } : ref));
+                const { angleMeta } = await asStarted(() => generateAnglesForCharacter(now, [job]));
+                if (!sameProject()) break;
+                change((ref) => withNewAngles(ref, angleMeta, referenceModelLabel, character.imageUrl));
+                run.made(id);
             } catch (error) {
-                setReferences(prev => prev.map(ref => ref.id === character.id ? { ...ref, isGeneratingAngles: false } : ref));
-                console.error(`Angle generation failed for ${character.name}`, error);
-                failed.push(cleanReviewText(character.name) || 'a character');
+                console.error(`Angle generation failed for ${title}`, error);
+                run.failed(id, title, redactSecrets(error instanceof Error ? error.message : String(error)).slice(0, 300), error instanceof TaskStillRunningError);
+                if (error instanceof TaskStillRunningError) break;
             }
         }
-        if (failed.length > 0) problems.push(`The angles of ${failed.join(', ')} were not made.`);
-        if (problems.length > 0 && sameProject()) setError(problems.join(' '));
-    });
+    } finally {
+        if (sameProject()) change(() => ({ isGeneratingAngles: false }));
+        release();
+    }
 };

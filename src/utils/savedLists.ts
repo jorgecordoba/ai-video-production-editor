@@ -39,6 +39,9 @@ const textsFixed = (record: Record<string, unknown>, names: string[]): Record<st
 export const referencesOf = <T extends object>(saved: T[] | null | undefined): T[] => listOf(saved).map((entry) => {
   const item = withLists(entry) as Record<string, unknown>;
   const fixed = textsFixed(item, REFERENCE_TEXTS);
+  // "Character" is a character: read as of no kind, it would be in no list and out of the rule of its age.
+  const kind = typeof item.type === 'string' ? item.type.trim().toLowerCase() : '';
+  if (kind !== item.type && ['character', 'environment', 'prop', 'product'].includes(kind)) fixed.type = kind;
   // An age saved as a text is one: without it a child would be read as of no age.
   if (item.baseAge != null && typeof item.baseAge !== 'number') {
     const age = typeof item.baseAge === 'string' ? Number(item.baseAge) : NaN;
