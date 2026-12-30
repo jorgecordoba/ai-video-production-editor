@@ -3980,3 +3980,10 @@ The user said yes to the redesign of Personal - UX Designer, with four decisions
 - **Nothing is lost:** what was written before stays, first. A list written by hand under a name ("Never seen:" and lines below) stays whole: taken apart, it would say the opposite. Closing with something typed asks, and so does saving over a text that an agent changed meanwhile.
 - **Reviews:** Neon (2 HIGH, 2 MINOR), Security (Claude) (1 LOW), Security (Alt) (nothing), UX (1 HIGH, 4 MEDIUM, 3 LOW): fixed, but for the size of the × on a phone, which is in every window (#250).
 - **Checks:** 1945 unit tests, types, ten browser suites. A second look of Neon and UX: nothing left. QA PASS in its seven points. The question about a text changed meanwhile is covered by `tests/e2e/ui.mjs`.
+
+## 2026-12-30: The security review uses the claude-security plugin
+
+- **Found by the user:** no review had used the `claude-security` plugin; it was not installed. What earlier entries call Security (Claude) was the built-in `/security-review`, or the same method by hand.
+- **Now:** two checks. The coder runs `/security-review` before the commit; after it, and before any push, Personal - Security (Claude) scans the committed range with the plugin. Both are in the Paseo profiles.
+- **First scan** (0.13.1, `823bc03..599b137`, the three commits of Setting, high effort): no findings, 13 of 13 researchers, 281 seconds. It reads the change only, not the whole repository.
+- **The alert was tried:** asked for uncommitted changes, the agent answered "SECURITY ALERT" and audited nothing.

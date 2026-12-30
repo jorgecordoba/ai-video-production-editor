@@ -24,7 +24,8 @@ When a task or an upstream feature runs against this goal, point it out to the u
 
 ## Rules from the user (always apply)
 
-- **Paseo profiles:** pass each Personal profile's `systemPrompt` (not only model/mode); Personal - Security (Claude) runs the `security-review` skill on the uncommitted diff, before the local commit (2026-12-23).
+- **Security checks (user, 2026-12-30), two different ones:** 1) `/security-review`, built into Claude Code, which the coder runs on the uncommitted changes before the commit; 2) the `claude-security` plugin (`claude-security@claude-plugins-official`), which Personal - Security (Claude) runs on the committed range after the local commit and before any push. It starts with "CLAUDE-SECURITY PLUGIN SCAN: DONE" and leaves a report in `CLAUDE-SECURITY-<timestamp>/` (ignored by git), or it starts with "SECURITY ALERT": then the scan is missing, tell the user and do not push. Never call one the other. Until this day no review had used the plugin.
+- **Paseo profiles:** the steps above are in the profiles themselves (`daemon.agentProfiles` in `~/.paseo/config.json`, then `paseo reload`), for any workspace. Pass every field of a profile, `systemPrompt` included, and start a new Security (Claude) agent for each scan.
 
 - **Visual changes (2026-12-29):** Personal - UX Designer reviews every change of the interface before the commit, with the other reviews. Clear bugs that it finds become issues and go to the user one by one, for a yes before the fix; design doubts go in a list apart. Its profile has the prompt of a coder: say in the brief that it is the designer, writes no code and starts no other agent.
 
