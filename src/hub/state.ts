@@ -23,6 +23,7 @@ import type {
     ReferenceSuggestion,
     RelightTarget,
 } from './types.ts';
+import type { SettingUse } from './setting.ts';
 import type { AngleImageModel, FilmingVideoModel, MarketingImageModel, OutfitImageModel, ReferenceImageModel, RelightModel } from './models.ts';
 import { getPreferredImageModel } from '../services/localSetupService';
 import { removedReason } from '../utils/removedModels';
@@ -65,6 +66,8 @@ export const hub = createStore({
     conceptPropSubtab: 'base_ref' as ConceptPropSubtab,
     conceptBrandingSubtab: 'base_ref' as ConceptBrandingSubtab,
     isLoading: false as string | boolean,
+    /** The next time these are used, Setting is not sent (#245, setting.ts). */
+    settingLeftOut: [] as SettingUse[],
     promptWriting: {} as Record<string, PromptWriting>,
     profileWriting: {} as Record<string, ProfileWriting>,
     /** The prompts asked for together are at this one. */

@@ -12,6 +12,7 @@ import { generateOpenPose } from '../services/replicateService';
 import { isGeminiEmbedding2Configured } from '../services/geminiEmbeddingService';
 import { countGenerated, storyboardBatchSummary } from '../utils/storyboardImageReview';
 import { rememberStart } from '../state/store.ts';
+import { openSetting } from './setting.ts';
 import { handleError, pushUiStatus, setError } from './status.ts';
 import { archiveMediaOfShotsGone, confirmReplacingShots } from './shotEdit.ts';
 import { hub, setIsLoading, setStoryboardSceneView } from './state.ts';
@@ -94,6 +95,7 @@ export const handleGenerateStoryboard = async () => {
         ? `Generating Context-Aware Shot List for ${scope.summary}...`
         : 'Generating Context-Aware Shot List...');
     const scenesAtStart = storyBible.scriptScenes || [];
+    const setting = openSetting('shots');
     try {
         const generated = await generateShotList(
             scenesToWrite,
@@ -102,8 +104,10 @@ export const handleGenerateStoryboard = async () => {
             referenceAspectRatio,
             setIsLoading,
             () => isProjectSessionCurrent?.() !== false,
+            setting.block,
         );
         if (isProjectSessionCurrent?.() === false) { setIsLoading(false); return; }
+        setting.done();
         // Already numbered 1..n, each shot with its scene.
         const normalized = generated.shots;
         let aiMatches: Map<number, { characterIds: string[]; environmentId: string | null; productIds: string[]; propIds: string[] }> | null = null;

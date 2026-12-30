@@ -51,15 +51,14 @@ Use it to answer: "What is the next useful action?" If the hub says keys, refere
 Recommended phase order:
 
 1. Library: open or create the project.
-2. Script: write or import the story base.
-3. World: define setting, rules, locations, and recurring constraints.
-4. Director: choose creative direction and convert story intent into shots.
-5. Concept: lock characters, environments, props, and style references.
-6. Scene Wall: arrange larger scripts into scene-level blocks.
-7. Storyboard: create shot frames and prompt context.
-8. Filming: generate motion clips from ready prompts and frames.
-9. Review: check continuity, quality, pacing, and requested fixes.
-10. Marketing: derive posters, thumbnails, trailers, or social cuts.
+2. Script: write or import the story base. Setting, in its Story Bible, says when and where it happens and what is always true on screen.
+3. Director: choose creative direction and convert story intent into shots.
+4. Concept: lock characters, environments, props, and style references.
+5. Scene Wall: arrange larger scripts into scene-level blocks.
+6. Storyboard: create shot frames and prompt context.
+7. Filming: generate motion clips from ready prompts and frames.
+8. Review: check continuity, quality, pacing, and requested fixes.
+9. Marketing: derive posters, thumbnails, trailers, or social cuts.
 
 ### Image Generation Workspace
 

@@ -311,6 +311,10 @@ const captureImage = async (page, args, label) => {
   return drawnByPage(page, args, rect, label, note);
 };
 
+/** An agent keeps the list of tools it read when it connected: for one that is gone, what to use (WORLD_IS_GONE in src/utils/worldNotes.ts). */
+const RETIRED = { project_update_world: 'World was replaced by Setting, in Script: write it with project_update_story (settingWhenWhere, settingAlways). What the project had in World is kept, and project_get_story gives it.' };
+const unknownTool = (name) => (Object.hasOwn(RETIRED, name) ? RETIRED[name] : `Unknown tool: ${name}`);
+
 const runBuiltinTool = async (name, args = {}) => {
   const page = activePage();
   if (!page) throw new Error(NO_PAGE);
@@ -339,7 +343,7 @@ const runBuiltinTool = async (name, args = {}) => {
     const result = await callIn(page, 'studio_screenshot', { list: { filter: String(args.filter || ''), limit: Math.max(1, Math.min(1000, Number(args.limit) || 150)) } });
     return { __mcpContent: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
   }
-  throw new Error(`Unknown tool: ${name}`);
+  throw new Error(unknownTool(name));
 };
 
 /**
@@ -406,7 +410,7 @@ const handleRpc = async (message, context = {}) => {
       }
       if (!toolsNow().length) return rpcResult(id, { content: [{ type: 'text', text: NO_PAGE }], isError: true });
       const known = toolsNow().find((tool) => tool.name === name);
-      if (!known) return rpcError(id, -32602, `Unknown tool: ${name}`);
+      if (!known) return rpcError(id, -32602, unknownTool(name));
       try {
         const result = await callTool(name, params.arguments, 'mcp', client, null, context.chat, session?.caller);
         // Tools may return MCP content blocks directly (e.g. project_view_image returns an image).
@@ -450,7 +454,7 @@ const handleRest = async (req, res, url) => {
     await waitForTools();
     const name = match[1];
     if (!toolsNow().length) return sendJson(res, 503, { ok: false, error: NO_PAGE });
-    if (!toolsNow().find((tool) => tool.name === name)) return sendJson(res, 404, { ok: false, error: `Unknown tool: ${name}` });
+    if (!toolsNow().find((tool) => tool.name === name)) return sendJson(res, 404, { ok: false, error: unknownTool(name) });
     const raw = await readBody(req);
     const args = raw ? JSON.parse(raw) : {};
     try {

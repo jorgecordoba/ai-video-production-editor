@@ -27,11 +27,10 @@ export const getCanUseSceneBoard = derived(() => {
     return canUseSceneWall && allowedPhaseIds.includes('scene_wall');
 });
 
-// The breakdown just created cast, sets and props, so land on Concept; World stays one click away and optional.
+// The breakdown just created cast, sets and props, so land on Concept.
 export const getPostScriptPhase = derived<ProductionPhase>(() => {
     const allowedPhaseIds = getAllowedPhaseIds();
     if (allowedPhaseIds.includes('concept')) return 'concept';
-    if (allowedPhaseIds.includes('worldbuilding')) return 'worldbuilding';
     if (allowedPhaseIds.includes('storyboard')) return 'storyboard';
     return allowedPhaseIds[0] || 'script';
 });

@@ -24,6 +24,7 @@ import {
     setIsLoading,
 } from './state.ts';
 import { getDirectorPersonas, getStylePrompt } from './personas.ts';
+import { openSetting } from './setting.ts';
 import { handleError, pushUiStatus, setError } from './status.ts';
 import { updateBible } from './storyBible.ts';
 import { formatSceneNumberRanges } from './sceneNumbers.ts';
@@ -140,7 +141,7 @@ export const handleDeleteDirectorSnapshot = (snapshotId: string) => {
     }
 };
 
-export const handleRunDirector = async (runOptions?: { background?: boolean; onProgress?: (message: string) => void }) => {
+export const handleRunDirector = async (runOptions?: { background?: boolean; useSetting?: boolean; onProgress?: (message: string) => void }) => {
     const { storyBible, references } = projectStore.get();
     const { visualStyle, referenceAspectRatio } = hub.get();
     const directorSceneSelectionEnabled = getDirectorSceneSelectionEnabled();
@@ -177,6 +178,8 @@ export const handleRunDirector = async (runOptions?: { background?: boolean; onP
         ? `Director Agent is analyzing ${directorSceneScope.summary}... (This may take a moment)`
         : "Director Agent is analyzing script... (This may take a moment)");
     setIsDirecting(true);
+    // A click gives its event here, not options.
+    const setting = openSetting('director', typeof runOptions?.useSetting === 'boolean' ? runOptions.useSetting : undefined);
     try {
         const style = stylePrompt.trim() || (visualStyle || storyBible.selectedStyle || '').trim();
         const moodboardRefs = Array.from(new Set(conceptImagesOf(boardOf(storyBible)).map(({ label }) => (typeof label === 'string' ? label.trim().slice(0, 120) : '')).filter(Boolean))).slice(0, 12);
@@ -197,6 +200,7 @@ export const handleRunDirector = async (runOptions?: { background?: boolean; onP
             references: moodboardRefs.length ? moodboardRefs : undefined,
             aspectRatio: referenceAspectRatio,
             productionFormat: storyBible.productionFormat,
+            setting: setting.block || undefined,
         };
         const scenesAtStart = storyBible.scriptScenes || [];
         const treatment = await generateViMaxStoryboardSceneByScene(
@@ -206,6 +210,7 @@ export const handleRunDirector = async (runOptions?: { background?: boolean; onP
         );
         // Another project was opened meanwhile: this treatment is not for it (#43 review).
         if (isProjectSessionCurrent?.() === false) return null;
+        setting.done();
         const remappedTreatment = scopedForFeature
             ? {
                 ...treatment,

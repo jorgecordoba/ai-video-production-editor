@@ -5,6 +5,8 @@ import { fileToBase64 } from '../../utils/helpers';
 import { imageUploadProblem } from '../../utils/libraryImages.ts';
 import { imagePriceTitle } from '../../utils/imagePrices';
 import { addCharacter, generateCharacterImage } from '../newCharacter.ts';
+import { UsesSetting } from './UsesSetting.tsx';
+import { isSettingLeftOut, leaveSettingOut, openSetting } from '../setting.ts';
 import { getWriter, reasonOf, writeReferenceDetails } from '../promptWriting.ts';
 import { projectImagePrice } from '../referenceModels.ts';
 import { hub, setNewCharacterOpen } from '../state.ts';
@@ -31,7 +33,8 @@ export const NewCharacterWindow = observer(function NewCharacterWindow() {
     const [writing, setWriting] = useState<{ by: string; startedAt: number }>();
     const [writingProblem, setWritingProblem] = useState('');
     const stop = useRef<AbortController>();
-    useEffect(() => () => stop.current?.abort(), []);
+    // "Leave it out" was for this character.
+    useEffect(() => () => { stop.current?.abort(); leaveSettingOut('new-character', false); }, []);
 
     const texts = { name, description, prompt };
     const hasText = Boolean(name.trim() || description.trim() || prompt.trim());
@@ -54,9 +57,11 @@ export const NewCharacterWindow = observer(function NewCharacterWindow() {
         const own = new AbortController();
         stop.current = own;
         setWritingProblem('');
+        const setting = openSetting('new-character');
         setWriting({ by: getWriter().by, startedAt: Date.now() });
         try {
-            const written = await writeReferenceDetails({ type: 'character', name, description }, own.signal);
+            const written = await writeReferenceDetails({ type: 'character', name, description }, own.signal, undefined, setting.block);
+            setting.done();
             // What was typed meanwhile stays.
             if (!own.signal.aborted) setPrompt((now) => (now === prompt ? written.prompt : now));
         } catch (error) {
@@ -69,6 +74,13 @@ export const NewCharacterWindow = observer(function NewCharacterWindow() {
         const added = addCharacter({ ...texts, isCreature, baseAge, ...(fromPhoto ? { photo, prompt: '' } : {}) });
         close();
         return added;
+    };
+    const saveAndGenerate = () => {
+        const isOut = isSettingLeftOut('new-character');
+        const id = save();
+        // AI writes its prompt first, when it has none.
+        if (isOut && !prompt.trim()) leaveSettingOut(`prompt:${id}`, true);
+        void generateCharacterImage(id, name.trim() || 'New character');
     };
     return (
         <HubWindow label="New character" className="max-w-xl" onEscape={() => { if (!isTouched || window.confirm('Discard this new character?')) close(); }}>
@@ -110,6 +122,7 @@ export const NewCharacterWindow = observer(function NewCharacterWindow() {
                         <div className="prompt-field__head">
                             <label htmlFor={id}>Image prompt (optional)</label>
                             <button type="button" className="edit-text-btn edit-text-btn--outline" disabled={Boolean(writing) || !(name.trim() || description.trim())} onClick={() => void write()}>Write with AI</button>
+                            <UsesSetting use="new-character" />
                         </div>
                         <textarea id={id} rows={4} value={prompt} onChange={(event) => setPrompt(event.target.value)} placeholder="Empty: AI writes it from the description when you generate" />
                         {writing && <WritingRow what="the prompt" by={writing.by} startedAt={writing.startedAt} onCancel={stopWriting} stopLabel="Stop" />}
@@ -124,7 +137,7 @@ export const NewCharacterWindow = observer(function NewCharacterWindow() {
                 ) : (
                     <>
                         <button type="button" className="app-button app-secondary" disabled={!canSave} onClick={save}>Save without an image</button>
-                        <button type="button" className="app-button app-primary" disabled={!canSave} title={imagePriceTitle(price)} onClick={() => void generateCharacterImage(save(), name.trim() || 'New character')}>
+                        <button type="button" className="app-button app-primary" disabled={!canSave} title={imagePriceTitle(price)} onClick={saveAndGenerate}>
                             <MagicWandIcon className="w-4 h-4" /> Create and generate{price?.usd ? ` (${price.label})` : ''}
                         </button>
                     </>

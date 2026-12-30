@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createProjectAgentExecutor, describeMediaUrl, mergeWorld, upsertOutfits, upsertReference, upsertShots, withImageVersion, type ProjectAgentState } from './projectAgentTools.ts';
+import { createProjectAgentExecutor, describeMediaUrl, upsertOutfits, upsertReference, upsertShots, withImageVersion, type ProjectAgentState } from './projectAgentTools.ts';
 import type { MediaItem, ShotPrompt } from '../types';
 import { runwayTasksInFlight } from '../utils/runwayPendingTasks.ts';
 
@@ -155,23 +155,6 @@ test('executor writes through the setters and reads its own writes before React 
   assert.deepEqual(opened, ['storyboard']);
   await assert.rejects(() => executor.project_open_phase({ phase: 'timeline' }), /phase must be one of/);
   await assert.rejects(() => executor.project_update_story({}), /at least one/);
-});
-
-test('mergeWorld fills fields and merges factions, places and glossary by name', () => {
-  let n = 0;
-  const id = (prefix: string) => `${prefix}-${++n}`;
-  const first = mergeWorld(undefined, { universeName: 'OWNED', factions: [{ name: 'House Ashcroft', leader: 'Victor' }], glossary: [{ term: 'The Trust', meaning: '51%' }] }, id);
-  assert.equal(first.universeName, 'OWNED');
-  assert.equal(first.factions[0].leader, 'Victor');
-  const second = mergeWorld(first, { tone: 'Glossy revenge', factions: [{ name: 'house ashcroft', agenda: 'Keep the shares' }, { name: 'The Vales' }], environments: [{ name: 'Ashcroft Tower', containerType: 'city' }], glossary: [{ term: 'the trust', meaning: '51% of Ashcroft Global' }] }, id);
-  assert.equal(second.universeName, 'OWNED');
-  assert.equal(second.tone, 'Glossy revenge');
-  assert.equal(second.factions.length, 2);
-  assert.equal(second.factions[0].leader, 'Victor');
-  assert.equal(second.factions[0].agenda, 'Keep the shares');
-  assert.equal(second.environments[0].containerType, 'city');
-  assert.equal(second.glossary.length, 1);
-  assert.equal(second.glossary[0].meaning, '51% of Ashcroft Global');
 });
 
 test('upsertOutfits adds by name, updates in place and can replace the wardrobe', () => {

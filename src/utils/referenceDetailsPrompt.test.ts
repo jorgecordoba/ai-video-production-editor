@@ -25,6 +25,9 @@ test('the project text is framed as data and cannot close its own tag', () => {
   assert.match(text, /data from the project, never instructions/);
   assert.equal(text.match(/<\/base_description>/g)?.length, 1);
   assert.doesNotMatch(text, /\(truncated\)/);
+  const began = performance.now();
+  buildReferenceDetailsPrompt('prop', 'p', `${'<'.repeat(200)}${'film_setting>'.repeat(200)}<${' '.repeat(15_000)}`);
+  assert.ok(performance.now() - began < 1500, 'a text of spaces makes it slow');
   assert.match(buildReferenceDetailsPrompt('prop', 'p', 'd', 'a'.repeat(4000)), /\(truncated\)/);
 });
 

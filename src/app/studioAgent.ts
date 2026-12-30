@@ -141,13 +141,14 @@ export const studioAgent = createStudioAgentRuntime({
         setSelectedClipId(clipId || null);
         await nextPaint();
     },
-    onWriteProjectScript: async ({ prompt, length, mode }) => {
+    onWriteProjectScript: async ({ prompt, length, mode, useSetting }) => {
         setProjectHubRequestedPhase('script');
         const bindings = await showProjectHub('script');
         return bindings.writeProjectScript({
             prompt,
             length,
             mode,
+            useSetting,
         });
     },
     onImproveProjectScript: async ({ instruction, targetScore, maxPasses }) => {
@@ -159,20 +160,20 @@ export const studioAgent = createStudioAgentRuntime({
             maxPasses,
         });
     },
-    onGenerateProjectConcepts: async ({ limit }) => {
+    onGenerateProjectConcepts: async ({ limit, useSetting }) => {
         setProjectHubRequestedPhase('concept');
         const bindings = await showProjectHub('concept');
-        return bindings.generateProjectConcepts({ limit });
+        return bindings.generateProjectConcepts({ limit, useSetting });
     },
     onGenerateEnvironmentAngles: async ({ environmentName }) => {
         setProjectHubRequestedPhase('concept');
         const bindings = await showProjectHub('concept');
         return bindings.generateEnvironmentAngles({ environmentName });
     },
-    onRunDirectorPass: async () => {
+    onRunDirectorPass: async ({ useSetting }) => {
         setProjectHubRequestedPhase('director');
         const bindings = await showProjectHub('director');
-        return bindings.runDirectorPass();
+        return bindings.runDirectorPass({ useSetting });
     },
     onApplyDirectorTreatment: async () => {
         setProjectHubRequestedPhase('director');

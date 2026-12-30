@@ -32,7 +32,7 @@ const setProvider = (next: ScriptProvider) => {
     setLocalLlmConfig({ textProvider: next });
 };
 
-const write = async (idea: string, length: ScriptLength, mode: ScriptWritingMode): Promise<string> => {
+const write = async (idea: string, length: ScriptLength, mode: ScriptWritingMode, setting = ''): Promise<string> => {
     const { provider } = writer.now();
     const agent = isAgentTextProvider(provider) ? provider : null;
     const fail = (err: unknown): never => {
@@ -46,7 +46,7 @@ const write = async (idea: string, length: ScriptLength, mode: ScriptWritingMode
     const requestId = `script-${Date.now()}-${Math.random().toString(16).slice(2, 8)}`;
     writer.patch({ error: null, activeRequestId: agent ? requestId : null });
     try {
-        return await writeScriptWithProvider(provider, { idea, length, mode }, {
+        return await writeScriptWithProvider(provider, { idea, length, mode, setting }, {
             gemini: generateScriptWithMode,
             agent: (agentId, prompt) => writeTextWithLocalAgent(agentId, prompt, requestId, 'AI Writer script'),
         });

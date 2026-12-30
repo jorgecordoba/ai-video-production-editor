@@ -25,7 +25,6 @@ export type ProjectSyncStatus = {
 export type ProjectHubPhase =
 | 'library'
 | 'script'
-| 'worldbuilding'
 | 'director'
 | 'concept'
 | 'scene_wall'
@@ -37,7 +36,6 @@ export type ProjectHubPhase =
 export const PROJECT_HUB_PHASES: ProjectHubPhase[] = [
     'library',
     'script',
-    'worldbuilding',
     'director',
     'concept',
     'scene_wall',

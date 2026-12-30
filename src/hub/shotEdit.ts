@@ -33,6 +33,7 @@ import {
     setStoryboardFocusShot,
 } from './state.ts';
 import { projectStore, setMediaItems } from '../project/session.ts';
+import { openSetting } from './setting.ts';
 import { pushUiStatus, setError } from './status.ts';
 import { formatShotLabel, mergeAnchorRef } from './scenes.ts';
 import { conceptSessionGuard } from './referenceRender.ts';
@@ -88,6 +89,7 @@ export const rewriteShotFromScript = async (shotNumber: number, passages: Script
     const startCast = JSON.stringify(shot.characters || []);
     const startPlace = shot.environment;
     pushUiStatus(`Shot ${label}: rewriting the action description and prompt from its script lines…`);
+    const setting = openSetting('rewrite');
     try {
         const result = await generateExtraShotPrompt({
             script: storyBible.script,
@@ -106,8 +108,10 @@ export const rewriteShotFromScript = async (shotNumber: number, passages: Script
             afterShot: afterShot ? { shot: afterShot.shot, description: afterShot.description, prompt: afterShot.prompt } : undefined,
             beforeShot: beforeShot ? { shot: beforeShot.shot, description: beforeShot.description, prompt: beforeShot.prompt } : undefined,
             once: true,
+            setting: setting.block,
         });
         if (!sameProject()) return;
+        setting.done();
         // Text only, without control characters, and of a sane length.
         const clean = (value: unknown, max: number) => (typeof value === 'string' ? value.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F\u202A-\u202E\u2066-\u2069]/g, '').trim().slice(0, max) : '');
         const description = clean(result.shot?.description, 2000);

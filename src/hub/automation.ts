@@ -36,6 +36,8 @@ import {
 } from './outfits.ts';
 import { updateCharacterOutfit } from './references.ts';
 import { regenerateReferenceImage } from './referenceRender.ts';
+import { app } from '../app/appState.ts';
+import { settingNote } from './setting.ts';
 import { runImproveProjectScript, runWriteProjectScript } from './script.ts';
 import { runGenerateProjectConcepts } from './concepts.ts';
 import { generateAndStoreReferenceAngles, resolveAngleModel } from './angles.ts';
@@ -231,16 +233,20 @@ export const planOutfitsTool: ProjectHubStudioAutomationBindings['planOutfits'] 
     return { detail: 'Outfits planned from the script and rendered.' };
 };
 
-export const generateReferenceImageTool: ProjectHubStudioAutomationBindings['generateReferenceImage'] = async ({ referenceId, instruction }) => {
+export const generateReferenceImageTool: ProjectHubStudioAutomationBindings['generateReferenceImage'] = async ({ referenceId, instruction, useSetting = true }) => {
     const { referenceImageModel } = hub.get();
     const asStarted = rememberStart();
-    await asStarted(() => regenerateReferenceImage(referenceId, { ...(instruction ? { promptSuffix: instruction } : {}), review: false }));
-    return { detail: `Reference image rendered with ${REFERENCE_MODEL_LABELS[referenceImageModel] || referenceImageModel}.` };
+    // Only where AI writes its prompt first.
+    const isWritten = app.now().apiKeyReady && !projectStore.now().references.find(({ id }) => id === referenceId)?.prompt?.trim();
+    const note = settingNote(useSetting);
+    await asStarted(() => regenerateReferenceImage(referenceId, { ...(instruction ? { promptSuffix: instruction } : {}), review: false, useSetting }));
+    return { detail: `Reference image rendered with ${REFERENCE_MODEL_LABELS[referenceImageModel] || referenceImageModel}.${isWritten ? note : ''}` };
 };
 
-export const writeProjectScriptTool: ProjectHubStudioAutomationBindings['writeProjectScript'] = async ({ prompt, length, mode }) => {
-    const result = await runWriteProjectScript({ prompt, length, mode });
-    return result;
+export const writeProjectScriptTool: ProjectHubStudioAutomationBindings['writeProjectScript'] = async ({ prompt, length, mode, useSetting = true }) => {
+    const note = settingNote(useSetting);
+    const result = await runWriteProjectScript({ prompt, length, mode, useSetting });
+    return { ...result, detail: `${result.detail}${note}` };
 };
 
 export const improveProjectScriptTool: ProjectHubStudioAutomationBindings['improveProjectScript'] = async (payload) => {
@@ -273,13 +279,14 @@ export const generateEnvironmentAnglesTool: ProjectHubStudioAutomationBindings['
     };
 };
 
-export const runDirectorPassTool: ProjectHubStudioAutomationBindings['runDirectorPass'] = async () => {
-    const treatment = await handleRunDirector();
+export const runDirectorPassTool: ProjectHubStudioAutomationBindings['runDirectorPass'] = async ({ useSetting = true } = {}) => {
+    const note = settingNote(useSetting);
+    const treatment = await handleRunDirector({ useSetting });
     if (!treatment) {
         throw new Error('Director pass did not produce a treatment.');
     }
     return {
-        detail: `Director treatment prepared with ${treatment.shots.length || 0} shots.`,
+        detail: `Director treatment prepared with ${treatment.shots.length || 0} shots.${note}`,
         shotCount: treatment.shots.length || 0,
     };
 };

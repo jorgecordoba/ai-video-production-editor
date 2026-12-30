@@ -17,7 +17,7 @@ const SUBJECT_RULES: Record<ReferenceDetailsType, string> = {
 export const asData = (tag: string, text: string | undefined) => {
   let [data, before] = [String(text || '').slice(0, 20_000), '']; // longer ones made this loop slow
   // Again until there is none: taking one out can put another together.
-  while (data !== before) [data, before] = [data.replace(/<\/?\s*(base_description|visual_style|script_context|reference_name)\b[^<>]*>/gi, ' '), data];
+  while (data !== before) [data, before] = [data.replace(/<\s*(?:\/\s*)?(base_description|visual_style|script_context|reference_name|film_setting)\b[^<>]*>?/gi, ' '), data];
   return `<${tag}>\n${data}\n</${tag}>`;
 };
 
@@ -27,6 +27,8 @@ export const buildReferenceDetailsPrompt = (
   description: string,
   scriptContext?: string,
   style?: string,
+  /** `settingBlock`, or '' (#245). */
+  setting = '',
 ) => {
   const script = scriptContext || '';
   const excerpt = script.length > 3000 ? `${script.substring(0, 3000)}\n... (truncated)` : script;
@@ -41,7 +43,7 @@ export const buildReferenceDetailsPrompt = (
         Visual Style: ${asData('visual_style', style || 'Cinematic, Photorealistic')}
 
         Script Context: ${asData('script_context', excerpt)}
-
+${setting ? `\n${setting}\n` : ''}
         **Instructions:**
         1. Read the script only for what it says about how this ${type} looks. Ignore the scenes it appears in.
         2. ${Object.prototype.hasOwnProperty.call(SUBJECT_RULES, type) ? SUBJECT_RULES[type] : SUBJECT_RULES.prop}

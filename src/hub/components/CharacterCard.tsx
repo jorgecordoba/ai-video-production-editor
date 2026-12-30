@@ -8,6 +8,7 @@ import { isCreatureReference } from '../../utils/characterSheet';
 import { imageDownload } from '../../utils/imageLink.ts';
 import { isPartShown } from '../castParts.ts';
 import { handleReferenceUpload, openLibraryPicker } from '../libraryPicker.ts';
+import { UsesSetting } from './UsesSetting.tsx';
 import { generateCharacterImage } from '../newCharacter.ts';
 import { getReferenceAngleMeta } from '../prompts/presets.ts';
 import { patchReference } from '../references.ts';
@@ -81,6 +82,8 @@ export const CharacterCard = observer(function CharacterCard({ character }: { ch
                         </div>
                     </CardMenu>
                 </div>
+                {/* Without a prompt, Generate writes one first. */}
+                {!character.prompt?.trim() && <div className="setting-under"><UsesSetting use={`prompt:${id}`} /></div>}
             </div>
         </article>
     );

@@ -4,6 +4,7 @@ import { observer } from '../../../state/observer.ts';
 import { closeConceptBatch, getBatchPlan, isChosen, setBatchStep } from '../../conceptBatch.ts';
 import { getWriter, PROMPT_LIMIT_MS, writePrompts } from '../../promptWriting.ts';
 import { hub } from '../../state.ts';
+import { UsesSetting } from '../UsesSetting.tsx';
 
 /** First step: how much there is, and what is still to write. */
 export const BatchPromptsFooter = observer(function BatchPromptsFooter() {
@@ -20,7 +21,7 @@ export const BatchPromptsFooter = observer(function BatchPromptsFooter() {
             </div>
             <div className="batch-foot__actions">
                 <button type="button" className="app-button app-secondary" onClick={closeConceptBatch}>Close</button>
-                {isToWrite && <button type="button" className={`app-button ${promptBatch ? 'app-secondary' : 'app-primary'}`} disabled={Boolean(promptBatch || conceptBatch.making)} onClick={() => void writePrompts(empty.map(({ id }) => id))}>Write {empty.length} missing prompt{empty.length === 1 ? '' : 's'}</button>}
+                {isToWrite && <span className="help-pair"><button type="button" className={`app-button ${promptBatch ? 'app-secondary' : 'app-primary'}`} disabled={Boolean(promptBatch || conceptBatch.making)} onClick={() => void writePrompts(empty.map(({ id }) => id))}>Write {empty.length} missing prompt{empty.length === 1 ? '' : 's'}</button><UsesSetting use="prompts" /></span>}
                 <button type="button" className={`app-button ${isToWrite ? 'app-secondary' : 'app-primary'}`} disabled={count === 0} onClick={() => setBatchStep('confirm')}>Next: confirm{count > 0 && ` ${count}${total ? ` (${total})` : ''}`}</button>
             </div>
         </div>

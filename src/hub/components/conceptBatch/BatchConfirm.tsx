@@ -7,6 +7,7 @@ import { observer } from '../../../state/observer.ts';
 import { getAnglePrice, resolveAngleModel } from '../../angles.ts';
 import { closeConceptBatch, generateBatch, getBatchPlan, isChosen, priceInBatch, setBatchStep, setWriteEmpty } from '../../conceptBatch.ts';
 import { angleModelLabel } from '../../models.ts';
+import { UsesSetting } from '../UsesSetting.tsx';
 import { getWriter, needsPrompt, writePrompts } from '../../promptWriting.ts';
 import { formatCinemascopeLabel } from '../../prompts/style.ts';
 import { getReferenceModelLabel } from '../../referenceModels.ts';
@@ -57,6 +58,7 @@ export const BatchConfirm = observer(function BatchConfirm({ onEdit, onWrite }: 
                             <button type="button" className="edit-text-btn edit-text-btn--outline" disabled={Boolean(making)} onClick={() => { onWrite(); void writePrompts(empty.map(({ id }) => id)); }}>Write them now, to read them first</button>
                         </div>
                         <label><input type="checkbox" checked={writeEmpty} disabled={Boolean(making)} onChange={(event) => setWriteEmpty(event.target.checked)} /> Write the empty prompts from title and description, and generate without reading them first ({by})</label>
+                        <UsesSetting use="prompts" />
                     </div>
                 )}
                 <div className="batch-confirm__list">

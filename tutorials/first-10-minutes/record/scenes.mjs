@@ -93,7 +93,7 @@ export const screenScenes = {
   },
 
   async s07_phases(r, { page }) {
-    for (const [id, word] of [['worldbuilding', 'World'], ['concept', 'Concept'], ['storyboard', 'Storyboard'], ['filming', 'Filming'], ['review', 'Review'], ['marketing', 'Marketing']]) {
+    for (const [id, word] of [['concept', 'Concept'], ['storyboard', 'Storyboard'], ['filming', 'Filming'], ['review', 'Review'], ['marketing', 'Marketing']]) {
       await r.click(phase(page, id), { at: r.at(word, 1, -0.05), settle: 0.4 });
       await r.markOf(`phase-${id}`, page.locator('main').first());
     }

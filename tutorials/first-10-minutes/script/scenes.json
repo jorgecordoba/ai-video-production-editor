@@ -35,12 +35,12 @@
     {
       "id": "s06_script",
       "kind": "screen",
-      "text": "The Project Hub is the heart of the app. First, pick a format: a feature, a short film, a microdrama or a commercial. The seven steps on the left are your production path, and step one is the script. We'll paste in Rainline, the demo script from the examples folder, and give it a title in the story bible. With a key connected, Analyze Script breaks the story down into characters and locations for the next steps."
+      "text": "The Project Hub is the heart of the app. First, pick a format: a feature, a short film, a microdrama or a commercial. The six steps on the left are your production path, and step one is the script. We'll paste in Rainline, the demo script from the examples folder, and give it a title in the story bible. With a key connected, Analyze Script breaks the story down into characters and locations for the next steps."
     },
     {
       "id": "s07_phases",
       "kind": "screen",
-      "text": "From there, each step builds on the last. World is optional lore and rules. Concept is where you cast characters and design environments and props. Storyboard turns scenes into shots and frames, with camera, lens and aspect ratio. Filming sends approved frames to video models like Veo, Kling or Seedance. Review checks continuity across your shots, and Marketing makes posters and thumbnails."
+      "text": "From there, each step builds on the last. Concept is where you cast characters and design environments and props. Storyboard turns scenes into shots and frames, with camera, lens and aspect ratio. Filming sends approved frames to video models like Veo, Kling or Seedance. Review checks continuity across your shots, and Marketing makes posters and thumbnails."
     },
     {
       "id": "s08_create",

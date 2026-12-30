@@ -36,6 +36,12 @@ export const STUDIO_AGENT_CAPABILITIES: StudioAgentCapability[] = [
         required: false,
         description: 'Optional writing mode such as fast or slow.',
       },
+      {
+        key: 'useSetting',
+        type: 'boolean',
+        required: false,
+        description: 'Optional. false leaves out Setting (Script > Setting) this time. When the user has it off, it is never sent.',
+      },
     ],
     expectedOutcome: 'The project script field contains a fresh draft aligned to the brief.',
   },
@@ -185,7 +191,14 @@ export const STUDIO_AGENT_CAPABILITIES: StudioAgentCapability[] = [
     policy: 'safe_auto',
     description:
       'Analyze the script in Director mode and produce a shot treatment.',
-    inputs: [],
+    inputs: [
+      {
+        key: 'useSetting',
+        type: 'boolean',
+        required: false,
+        description: 'Optional. false leaves out Setting (Script > Setting) this time. When the user has it off, it is never sent.',
+      },
+    ],
     expectedOutcome: 'A director treatment exists and can be applied to storyboard.',
   },
   {
@@ -214,6 +227,12 @@ export const STUDIO_AGENT_CAPABILITIES: StudioAgentCapability[] = [
         type: 'number',
         required: false,
         description: 'Optional maximum number of concept references to generate in this run.',
+      },
+      {
+        key: 'useSetting',
+        type: 'boolean',
+        required: false,
+        description: 'Optional. false leaves out Setting (Script > Setting) this time. When the user has it off, it is never sent.',
       },
     ],
     expectedOutcome: 'Concept references exist and the concept phase has fresh generated images.',

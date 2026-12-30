@@ -3951,3 +3951,15 @@ The user said yes to the redesign of Personal - UX Designer, with four decisions
 - **Now** the focus is on Cancel in every review, one or many, image or film (`FilmingReviewPanel.tsx`). `focusCancel` is gone. A browser test (`mock.mjs`) presses the key of before: it neither answers nor pays.
 - **Removed:** `OutfitWorkspace.tsx`, which no button opened. A start page saved as Outfit opens Project.
 - **Still open in #235:** the bar at 400 px, the focus back to its button after closing the review, and the notice of an outfit that is refused.
+
+## 2026-12-30: Setting in Script takes the place of the World step (#245, #219)
+
+- **Before:** World was a step with about 2,700 lines of forms that no generator read.
+- **Now** (`src/utils/setting.ts`, `src/hub/setting.ts`): Script > Story Bible > **Setting**, in Simple and Pro. "When and where" (160 characters) and "Always true on screen" (400). It goes to the AI that writes the script, the shot list, an extra shot, a shot whose lines changed, the Director and the prompts of characters, places and props. Never into the prompt of an image or a video.
+- **In sight:** "Uses Setting" beside each button that sends it opens the exact text and can leave it out one time: until one request was answered. A switch turns all of it off. With it empty or off, every request is byte for byte the one of before (tested in the seven).
+- **Agents:** `useSetting` in their tools, and the answer says if it was used. They cannot pass over the switch. `project_update_world` answers with what to use now, also to an agent with an old list of tools.
+- **Old worlds:** nothing is converted or deleted. **Saved World notes** in Script shows every text, with Copy all, Export JSON, "Use in Setting" with an editable preview, and "Create place in Concept". A damaged World no longer breaks a page (#219).
+- **Reviews:** Security (Alt) (2 HIGH), Security (Claude) (5 MEDIUM), Neon (2 HIGH), UX (2 HIGH; a third, older, stays in #235), two rounds: fixed. Among them: text behind 400 spaces was sent and not shown; characters that are not seen; a key `__proto__` that broke the page; notes that took seconds with a hostile file; the window "Use in Setting" that stayed open over another project; three variant buttons without the label; "leave it out" lost in the middle of a batch; an agent that could switch Setting on again by writing at the same moment.
+- **Kept as agreed:** `project_get_story` gives agents the old World, up to 60,000 characters, as data. The screen says so.
+- **Not measured:** whether the images are better with it.
+- **Checks:** 1940 unit tests, types, ten browser suites. QA PASS in its seven points. Known and small: the Undo of the bar does not cover the Story Bible, as before; text of a wrong type in a damaged World is only in the exported JSON. Older defects that UX saw are in #250.

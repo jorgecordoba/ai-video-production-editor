@@ -91,6 +91,10 @@ export const getAssistantTools = derived<FunctionDeclaration[]>(() => [
                     enum: ['fast', 'slow'],
                     description: 'Optional writing mode.',
                 },
+                useSetting: {
+                    type: Type.BOOLEAN,
+                    description: 'Optional. false leaves out Setting (Script > Setting) this time. When the user has it off, it is never sent.',
+                },
             },
             required: ['prompt'],
         },
@@ -192,7 +196,15 @@ export const getAssistantTools = derived<FunctionDeclaration[]>(() => [
     {
         name: 'studioAgentRunDirectorPass',
         description: 'Use the Studio Agent to analyze the current script and prepare a director treatment.',
-        parameters: { type: Type.OBJECT, properties: {} },
+        parameters: {
+            type: Type.OBJECT,
+            properties: {
+                useSetting: {
+                    type: Type.BOOLEAN,
+                    description: 'Optional. false leaves out Setting (Script > Setting) this time. When the user has it off, it is never sent.',
+                },
+            },
+        },
     },
     {
         name: 'studioAgentGenerateProjectConcepts',
@@ -203,6 +215,10 @@ export const getAssistantTools = derived<FunctionDeclaration[]>(() => [
                 limit: {
                     type: Type.NUMBER,
                     description: 'Optional maximum number of concept references to generate.',
+                },
+                useSetting: {
+                    type: Type.BOOLEAN,
+                    description: 'Optional. false leaves out Setting (Script > Setting) this time. When the user has it off, it is never sent.',
                 },
             },
         },

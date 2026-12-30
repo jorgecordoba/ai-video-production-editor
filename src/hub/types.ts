@@ -6,6 +6,8 @@ export type ProjectHubStudioAutomationBindings = {
         prompt: string;
         length?: ScriptLength;
         mode?: 'fast' | 'slow';
+        /** false: without Setting this time (#245). The same in the others. */
+        useSetting?: boolean;
     }) => Promise<{ detail: string; script: string }>;
     improveProjectScript: (payload?: {
         instruction?: string;
@@ -14,11 +16,12 @@ export type ProjectHubStudioAutomationBindings = {
     }) => Promise<{ detail: string; score?: number; passesApplied: number }>;
     generateProjectConcepts: (payload?: {
         limit?: number;
+        useSetting?: boolean;
     }) => Promise<{ detail: string; generatedCount: number }>;
     generateEnvironmentAngles: (payload?: {
         environmentName?: string;
     }) => Promise<{ detail: string; generatedCount: number }>;
-    runDirectorPass: () => Promise<{ detail: string; shotCount: number }>;
+    runDirectorPass: (payload?: { useSetting?: boolean }) => Promise<{ detail: string; shotCount: number }>;
     applyDirectorTreatment: () => Promise<{ detail: string; shotCount: number }>;
     generateStoryboardImages: (payload?: { limit?: number }) => Promise<{ detail: string; generatedCount: number }>;
     generateStoryboardVideos: (payload?: { limit?: number }) => Promise<{ detail: string; generatedCount: number }>;
@@ -28,7 +31,7 @@ export type ProjectHubStudioAutomationBindings = {
     /** One shot's storyboard frame / video, or one reference image, with the selected models. Throws with the hub's error. */
     generateShotImage: (payload: { shot: number }) => Promise<{ detail: string }>;
     generateShotVideo: (payload: { shot: number }) => Promise<{ detail: string }>;
-    generateReferenceImage: (payload: { referenceId: string; instruction?: string }) => Promise<{ detail: string }>;
+    generateReferenceImage: (payload: { referenceId: string; instruction?: string; useSetting?: boolean }) => Promise<{ detail: string }>;
     /** Outfit model picker; "same" resolves to the image model's edit sibling (or Seedream). */
     getOutfitModels: () => { current: string; resolved: string; options: Array<{ id: string; label: string; group: string }> };
     setOutfitModel: (model: string) => void;
@@ -63,7 +66,7 @@ export type ProjectHubModelCatalog = {
     aspectRatio: { current: string; options: string[] };
 };
 
-export type ProductionPhase = 'library' | 'script' | 'worldbuilding' | 'director' | 'concept' | 'scene_wall' | 'storyboard' | 'filming' | 'review' | 'marketing';
+export type ProductionPhase = 'library' | 'script' | 'director' | 'concept' | 'scene_wall' | 'storyboard' | 'filming' | 'review' | 'marketing';
 
 export type ConceptEntityTab = 'characters' | 'environments' | 'props' | 'branding';
 

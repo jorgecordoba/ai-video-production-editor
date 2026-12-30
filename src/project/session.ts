@@ -1,5 +1,4 @@
 import type { MediaItem, ReferenceItem, RunwayPendingTask, ShotPrompt, StoryBible, TimelineClip, TimelineTrack, Workspace } from '../types';
-import { createDefaultWorldbuildingState } from '../data/worldbuildingTypes.ts';
 import { createStore, settleDrafts, type Update } from '../state/store.ts';
 import { selectAppHistoryDomain, type AppHistoryDomain } from '../utils/appHistoryDomain.ts';
 import {
@@ -31,7 +30,6 @@ export const INITIAL_BIBLE: StoryBible = {
   plotBeats: '',
   script: '',
   productionGuidelines: '',
-  worldbuilding: createDefaultWorldbuildingState(),
   directorPersona: 'none',
   directorPersonaPrompt: '',
   directorPersonas: [],

@@ -24,6 +24,7 @@ import { getAllowedPhaseIds, getCanUseSceneBoard } from '../../phase.ts';
 import { getSceneWallEnabled } from '../../../app/access.ts';
 import { getDirectorPersonaMeta, getShowPersonas } from '../../personas.ts';
 import { observer } from '../../../state/observer.ts';
+import { UsesSetting } from '../../components/UsesSetting.tsx';
 
 /** The title, the views and the settings of the storyboard. */
 export const StoryboardPhaseBar = observer(function StoryboardPhaseBar() {
@@ -79,15 +80,19 @@ export const StoryboardPhaseBar = observer(function StoryboardPhaseBar() {
                 </div>
                 <div className="phase-bar__actions" hidden={storyboardTab === 'scenes'}>
                     {(shotPrompts.length === 0 || (effectiveSceneNumber !== null && storyboardVisibleShots.length === 0)) && (
-                        <button onClick={handleGenerateStoryboard} className="app-button app-primary">
+                        <span className="help-pair"><button onClick={handleGenerateStoryboard} className="app-button app-primary">
                             {effectiveSceneNumber !== null ? `Shot list for scene ${effectiveSceneNumber}` : 'Generate from Script'}
                         </button>
+                            <UsesSetting use="shots" />
+                        </span>
                     )}
                     {storyboardVisibleShots.length > 0 && (
-                        <button type="button" onClick={handleGenerateStoryboard} className="app-button app-tertiary" data-testid="redo-shot-list"
+                        <span className="help-pair"><button type="button" onClick={handleGenerateStoryboard} className="app-button app-tertiary" data-testid="redo-shot-list"
                             title="Writes a new shot list from the script in place of these shots (asks first; their frames and takes go to Library › Archived)">
-                            {effectiveSceneNumber !== null ? `Redo shot list of scene ${effectiveSceneNumber}…` : 'Redo shot list…'}
+                            {effectiveSceneNumber !== null ? `Redo scene ${effectiveSceneNumber}…` : 'Redo shot list…'}
                         </button>
+                            <UsesSetting use="shots" />
+                        </span>
                     )}
                     {shotPrompts.length > 0 && storyboardVisibleShots.length > 0 && (
                         <button
@@ -132,6 +137,7 @@ export const StoryboardPhaseBar = observer(function StoryboardPhaseBar() {
                                     <p>Your text AI reads the script and proposes shots with camera, light and pace. No image or video is paid.</p>
                                     <p>With one scene chosen, its shots are replaced by the new ones; it asks first if they have frames or takes. Otherwise it opens the Director, and you decide there.</p>
                                 </HelpTip>
+                                {sceneScoped && <UsesSetting use="director" />}
                             </span>
                         );
                     })()}

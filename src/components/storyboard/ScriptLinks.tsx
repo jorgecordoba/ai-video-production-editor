@@ -13,10 +13,12 @@ type BlockProps = {
     onChange: (passages: ScriptPassage[]) => void;
     /** Done after the lines changed: the shot's lines now, to rewrite the shot from them. */
     onLinesChanged?: (passages: ScriptPassage[]) => void;
+    /** Beside Done, which sends the shot to be rewritten. */
+    note?: React.ReactNode;
 };
 
 /** What the script says in this shot, and which lines of the scene it covers (#45). */
-export const ShotScriptBlock: React.FC<BlockProps> = ({ shot, units, onChange, onLinesChanged }) => {
+export const ShotScriptBlock: React.FC<BlockProps> = ({ shot, units, onChange, onLinesChanged, note }) => {
     const [editOpen, setEditing] = useState(false);
     // The lines when "Change lines" was opened; Done compares with them.
     const atOpen = useRef<{ shot: number; passages: ScriptPassage[] | undefined } | null>(null);
@@ -59,8 +61,8 @@ export const ShotScriptBlock: React.FC<BlockProps> = ({ shot, units, onChange, o
             <div className="mb-1 flex items-center justify-between">
                 <span className="text-[10px] uppercase tracking-wide text-gray-500">Script</span>
                 {units.length > 0 && (
-                    <button type="button" onClick={() => (editing ? finishEditing() : startEditing())} aria-expanded={editing} data-testid="shot-script-edit"
-                        className="text-[10px] font-semibold text-indigo-300 hover:text-indigo-200">{editing ? 'Done' : 'Change lines'}</button>
+                    <span className="help-pair">{editing && note}<button type="button" onClick={() => (editing ? finishEditing() : startEditing())} aria-expanded={editing} data-testid="shot-script-edit"
+                        className="text-[10px] font-semibold text-indigo-300 hover:text-indigo-200">{editing ? 'Done' : 'Change lines'}</button></span>
                 )}
             </div>
             {!editing && (passages?.length

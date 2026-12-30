@@ -10,6 +10,7 @@ import type { ReferenceItem } from '../types.ts';
 import { hub, setPromptBatch, setPromptWriting } from './state.ts';
 import type { PromptWriting } from './types.ts';
 import { getStylePrompt } from './personas.ts';
+import { openSetting } from './setting.ts';
 import { pushUiStatus } from './status.ts';
 
 /** How long a prompt may take. A model of this computer, or an agent that is started for it, is slower. */
@@ -51,13 +52,14 @@ export const askWriter = async <T,>(ask: (signal: AbortSignal) => Promise<T>, st
 };
 
 /** The prompt of a reference, written by AI. */
-export const writeReferenceDetails = (reference: Pick<ReferenceItem, 'type' | 'name' | 'description'>, stop?: AbortSignal, limitMs?: number) => askWriter((signal) => generateReferenceDetails(
+export const writeReferenceDetails = (reference: Pick<ReferenceItem, 'type' | 'name' | 'description'>, stop?: AbortSignal, limitMs?: number, setting = '') => askWriter((signal) => generateReferenceDetails(
     reference.type,
     reference.name,
     reference.description,
     projectStore.now().storyBible.script,
     `${getStylePrompt()}\n${promptStyleGuide(hub.now().referenceImageModel, 'image')}`,
     signal,
+    setting,
 ), stop, limitMs);
 
 /** No text of its own: AI writes one before the image is made. */
@@ -77,7 +79,7 @@ export const reasonOf = (error: unknown) => redactSecrets(error instanceof Error
 export type PromptOutcome = 'written' | 'cancelled' | 'failed' | 'late' | 'gone';
 
 /** Writes the prompt of a reference in the background: nothing is covered or blocked, and it can be stopped (#228). */
-export const writeReferencePromptWithAi = async (id: string): Promise<PromptOutcome> => {
+export const writeReferencePromptWithAi = async (id: string, setting: ReturnType<typeof openSetting> = openSetting(`prompt:${id}`)): Promise<PromptOutcome> => {
     const reference = projectStore.now().references.find((item) => item.id === id);
     if (!reference || running.has(id)) return 'gone';
     const { setReferences, isCurrent } = getSessionWriters();
@@ -87,8 +89,9 @@ export const writeReferencePromptWithAi = async (id: string): Promise<PromptOutc
     const { by } = getWriter();
     say(id, { state: 'writing', by, startedAt: Date.now() });
     try {
-        const { prompt, tags } = await writeReferenceDetails(reference, stop.signal);
+        const { prompt, tags } = await writeReferenceDetails(reference, stop.signal, undefined, setting.block);
         if (!isSameProject()) return 'gone';
+        setting.done();
         const now = projectStore.now().references.find((item) => item.id === id);
         if (!now) { say(id, undefined); return 'gone'; }
         if (now.prompt !== reference.prompt) {
@@ -138,6 +141,8 @@ export const writePrompts = async (ids: readonly string[]) => {
     batch = own;
     const failed: string[] = [];
     let written = 0;
+    // One answer for all of them.
+    const { block, done } = openSetting('prompts');
     try {
         for (const [index, { id, name }] of missing.entries()) {
             if (own.signal.aborted || !isSameProject()) break;
@@ -145,12 +150,14 @@ export const writePrompts = async (ids: readonly string[]) => {
             const now = projectStore.now().references.find((item) => item.id === id);
             if (!now || !needsPrompt(now) || running.has(id)) continue;
             setPromptBatch({ id, index: index + 1, total: missing.length, name });
-            const outcome = await writeReferencePromptWithAi(id);
+            const outcome = await writeReferencePromptWithAi(id, { block, done: () => undefined });
             if (outcome === 'written') written += 1;
             else if (outcome === 'failed' || outcome === 'late') failed.push(name || 'Untitled');
             // The program may still be at it: the next ones would wait behind it and be late too.
             if (outcome === 'late') break;
         }
+        // All of it was sent. After a stop or a failure the rest is asked for again, and that is the same time.
+        if (written > 0 && failed.length === 0 && !own.signal.aborted && isSameProject()) done();
         // The window of the batch tells it itself.
         if (isSameProject() && !hub.now().conceptBatch.isOpen) pushUiStatus(`${written} of ${missing.length} prompts written.${failed.length ? ` Not written: ${failed.join(', ')}.` : ''}`);
     } finally {

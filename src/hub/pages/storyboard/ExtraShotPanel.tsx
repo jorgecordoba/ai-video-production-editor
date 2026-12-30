@@ -3,6 +3,7 @@ import { projectStore } from '../../../project/session.ts';
 import { getEffectiveExtraShotPosition, getExtraShotPositionGroups, handleGenerateExtraShot } from '../../extraShot.ts';
 import { addReferenceSuggestions } from '../../references.ts';
 import { DraftTextarea } from '../../components/DraftField.tsx';
+import { UsesSetting } from '../../components/UsesSetting.tsx';
 import { observer } from '../../../state/observer.ts';
 
 /** Asks for one more shot of the scene. */
@@ -44,7 +45,7 @@ export const ExtraShotPanel = observer(function ExtraShotPanel() {
                             placeholder="Extra shot idea or type (e.g., 'insert close-up of the pendant under rain')"
                             className="min-w-0 flex-[1_1_16rem] min-h-[60px] bg-gray-900 border border-gray-700 rounded-lg p-2 text-sm text-gray-200"
                         />
-                        <button
+                        <span className="help-pair"><button
                             onClick={handleGenerateExtraShot}
                             disabled={isGeneratingExtraShot || !extraShotIdea.trim() || !effectiveExtraShotPosition}
                             title={!extraShotIdea.trim() ? 'Describe the extra shot first' : undefined}
@@ -52,7 +53,7 @@ export const ExtraShotPanel = observer(function ExtraShotPanel() {
                             className="bg-indigo-600 hover:bg-indigo-500 disabled:bg-gray-700 text-white font-bold py-2 px-4 rounded-lg text-sm"
                         >
                             {isGeneratingExtraShot ? 'Generating...' : 'Add Extra Shot'}
-                        </button>
+                        </button><UsesSetting use="extra" /></span>
                     </div>
                     {extraShotSuggestions.length > 0 && (
                         <div className="flex flex-col gap-2">

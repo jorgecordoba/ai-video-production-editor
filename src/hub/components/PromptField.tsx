@@ -8,6 +8,7 @@ import { hub } from '../state.ts';
 import { getIsMultiAngleModel, getReferenceModelLabel, isReferenceModelBaseImageOnly } from '../referenceModels.ts';
 import { cancelPromptWriting, dismissPromptWriting, promptWritingOf, undoPromptWriting, writeReferencePromptWithAi } from '../promptWriting.ts';
 import { DraftTextarea } from './DraftField.tsx';
+import { UsesSetting } from './UsesSetting.tsx';
 import { NotWrittenRow, WritingRow } from './WritingRow.tsx';
 
 /** Who writes the prompt and since when, how it ended, and what can be done about it. Nothing is covered meanwhile (#228). */
@@ -57,6 +58,7 @@ export const PromptField = observer(function PromptField({ reference, compose, r
                     <button type="button" className="edit-text-btn edit-text-btn--outline" disabled={isWriting} onClick={() => setPrompt(reference.description)}>Use the description</button>
                 )}
                 <button type="button" className="edit-text-btn edit-text-btn--outline" disabled={isWriting} onClick={() => void writeReferencePromptWithAi(reference.id)}>{emptyHint && hasPrompt ? 'Write again' : 'Write with AI'}</button>
+                <UsesSetting use={`prompt:${reference.id}`} />
             </div>
             <DraftTextarea id={id} rows={rows} value={reference.prompt} onCommit={setPrompt} placeholder={emptyHint ? 'No prompt yet' : 'Empty: AI writes it from the description when you generate'} aria-describedby={`${id}-hint`} />
             <p id={`${id}-hint`} className="pk-hint">

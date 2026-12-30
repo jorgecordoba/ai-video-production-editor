@@ -996,20 +996,20 @@ test('Simple has four steps, keeps the others under More steps, and hides nothin
   hub.setActivePhase('filming');
 
   app.state.setUiMode('pro');
-  assert.deepEqual(ids(phase.getPhases()), ['script', 'worldbuilding', 'concept', 'storyboard', 'filming', 'review', 'marketing']);
+  assert.deepEqual(ids(phase.getPhases()), ['script', 'concept', 'storyboard', 'filming', 'review', 'marketing']);
   assert.deepEqual([phase.getOptionalPhases().length, progress.getNextPhase()?.id, personas.getShowPersonas()], [0, 'review', true]);
   assert.ok(ids(access.getWorkspaceNav().items).includes('LOCAL_AI'));
 
   app.state.setUiMode('beginner');
   assert.deepEqual(ids(phase.getPhases()), ['script', 'concept', 'storyboard', 'filming']);
-  assert.deepEqual(ids(phase.getOptionalPhases()), ['worldbuilding', 'review', 'marketing']);
+  assert.deepEqual(ids(phase.getOptionalPhases()), ['review', 'marketing']);
   assert.deepEqual([progress.getNextPhase(), progress.getMoreStepsOpen(), personas.getShowPersonas()], [null, false, false]);
   // An optional step that is open has its place between the others.
-  hub.setActivePhase('worldbuilding');
-  assert.deepEqual([ids(phase.getStepsInOrder())[progress.getCurrentPhaseIndex() - 1], progress.getNextPhase()?.id], ['script', 'concept']);
+  hub.setActivePhase('review');
+  assert.deepEqual([ids(phase.getStepsInOrder())[progress.getCurrentPhaseIndex() - 1], progress.getNextPhase()?.id], ['filming', undefined]);
 
   // What the project already has is seen.
-  app.session.setStoryBible((bible: object) => ({ ...bible, worldbuilding: { premise: 'The sea rose.' } }));
+  app.session.setStoryBible((bible: object) => ({ ...bible, extraAssets: { assets: [{ id: 'poster', imageUrl: 'https://cdn.example.com/poster.png' }] } }));
   assert.equal(progress.getMoreStepsOpen(), true);
   hub.setMoreStepsOpen(false);
   assert.equal(progress.getMoreStepsOpen(), false, 'the user closed it');

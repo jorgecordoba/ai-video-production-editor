@@ -37,6 +37,7 @@ import {
     setStyleSuggestions,
 } from './state.ts';
 import { updateBible } from './storyBible.ts';
+import { openSetting } from './setting.ts';
 import { messagesOfProject } from './status.ts';
 import { getScriptWriter } from './scriptWriter.ts';
 import { projectStore } from '../project/session.ts';
@@ -60,10 +61,13 @@ export const runWriteProjectScript = async ({
     prompt,
     length,
     mode,
+    useSetting,
 }: {
     prompt: string;
     length?: ScriptLength;
     mode?: 'fast' | 'slow';
+    /** An agent says it; without it, what the user marked beside the button. */
+    useSetting?: boolean;
 }) => {
     const { setIsLoading, handleError } = messagesOfProject();
     const inProject = keepToProject();
@@ -74,6 +78,7 @@ export const runWriteProjectScript = async ({
         throw new Error('Please enter an idea.');
     }
 
+    const setting = openSetting('script', useSetting);
     const resolvedLength = length || scriptLength;
     const resolvedMode = mode || scriptWritingMode;
     setIsLoading(
@@ -82,7 +87,8 @@ export const runWriteProjectScript = async ({
             : 'Writing Script (Slow Quality Mode)...'
     );
     try {
-        const generatedScript = await inProject(scriptWriter.write(trimmedPrompt, resolvedLength, resolvedMode));
+        const generatedScript = await inProject(scriptWriter.write(trimmedPrompt, resolvedLength, resolvedMode, setting.block));
+        setting.done();
         updateBible({ script: generatedScript, title: titleOr(trimmedPrompt) });
         setScriptInputMode('paste');
         fetchStyleSuggestions(generatedScript);

@@ -30,7 +30,6 @@ const page = <K extends string>(read: () => Promise<Record<K, ComponentType>>, n
 const PAGES: Partial<Record<ProductionPhase, Page>> = {
     library: page(() => import('./LibraryPhase.tsx'), 'LibraryPhase'),
     script: page(() => import('./ScriptPhase.tsx'), 'ScriptPhase'),
-    worldbuilding: page(() => import('./WorldPhase.tsx'), 'WorldPhase'),
     director: page(() => import('./DirectorPhase.tsx'), 'DirectorPhase'),
     concept: page(() => import('./ConceptPhase.tsx'), 'ConceptPhase'),
     storyboard: page(() => import('./StoryboardPhase.tsx'), 'StoryboardPhase'),

@@ -44,16 +44,18 @@ type StudioAgentRuntimeOptions = {
     prompt: string;
     length?: ScriptLength;
     mode?: 'fast' | 'slow';
+    useSetting?: boolean;
   }) => Promise<{ detail: string }>;
   onImproveProjectScript?: (payload: {
     instruction?: string;
     targetScore?: number;
     maxPasses?: number;
   }) => Promise<{ detail: string }>;
-  onRunDirectorPass?: () => Promise<{ detail: string }>;
+  onRunDirectorPass?: (payload: { useSetting?: boolean }) => Promise<{ detail: string }>;
   onApplyDirectorTreatment?: () => Promise<{ detail: string }>;
   onGenerateProjectConcepts?: (payload: {
     limit?: number;
+    useSetting?: boolean;
   }) => Promise<{ detail: string }>;
   onGenerateEnvironmentAngles?: (payload: {
     environmentName?: string;
@@ -261,6 +263,7 @@ export const createStudioAgentRuntime = ({
               input.mode === 'fast' || input.mode === 'slow'
                 ? input.mode
                 : undefined,
+            useSetting: typeof input.useSetting === 'boolean' ? input.useSetting : undefined,
           });
           immediateDetail = response?.detail || 'Project script written.';
         } else if (capabilityId === 'improve_project_script') {
@@ -291,7 +294,7 @@ export const createStudioAgentRuntime = ({
           await onNavigateWorkspace('EDIT');
           await onSelectTimelineClip(clipId);
         } else if (capabilityId === 'run_director_pass') {
-          const response = await onRunDirectorPass?.();
+          const response = await onRunDirectorPass?.({ useSetting: typeof input.useSetting === 'boolean' ? input.useSetting : undefined });
           immediateDetail = response?.detail || 'Director pass completed.';
         } else if (capabilityId === 'apply_director_treatment') {
           const response = await onApplyDirectorTreatment?.();
@@ -302,6 +305,7 @@ export const createStudioAgentRuntime = ({
               typeof input.limit === 'number' && Number.isFinite(input.limit)
                 ? Number(input.limit)
                 : undefined,
+            useSetting: typeof input.useSetting === 'boolean' ? input.useSetting : undefined,
           });
           immediateDetail = response?.detail || 'Project concept generation completed.';
         } else if (capabilityId === 'generate_environment_angles') {

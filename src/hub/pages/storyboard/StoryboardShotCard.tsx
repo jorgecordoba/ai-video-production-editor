@@ -2,6 +2,7 @@ import { ShotCardBody } from './ShotCardBody.tsx';
 import { ShotCardFrameActions } from './ShotCardFrameActions.tsx';
 import { ShotCardFrame } from './ShotCardFrame.tsx';
 import type { ShotPrompt } from '../../../types';
+import { UsesSetting } from '../../components/UsesSetting.tsx';
 import { ShotScriptBlock } from '../../../components/storyboard/ScriptLinks';
 import { TakeSentDetails } from '../../../components/filming/FilmingReviewPanel';
 import { takeRecordFor } from '../../../utils/filmingReview';
@@ -18,7 +19,7 @@ export const StoryboardShotCard = observer(function StoryboardShotCard({ shot }:
     const unitsByScene = getUnitsByScene();
     return (
         <div className="bg-gray-800 rounded-xl overflow-hidden border border-gray-700 shadow-lg flex flex-col transition-all hover:border-indigo-500/30">
-            <ShotScriptBlock shot={shot} units={unitsByScene.get(Number(shot.sceneNumber)) || []}
+            <ShotScriptBlock shot={shot} note={<UsesSetting use="rewrite" />} units={unitsByScene.get(Number(shot.sceneNumber)) || []}
                 onChange={(passages) => setShotPrompts((prev) => prev.map((entry) => (entry.shot === shot.shot
                     ? withLinesAndCast(entry, passages)
                     : entry)))}

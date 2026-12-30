@@ -30,6 +30,7 @@ import { isCinemascopeRatio } from './prompts/style.ts';
 import { projectStore } from '../project/session.ts';
 import { app } from '../app/appState.ts';
 import { getSessionWriters } from '../project/lifecycle/sessionWriters.ts';
+import { openSetting } from './setting.ts';
 import { getStylePrompt } from './personas.ts';
 import { isWritingPrompt, writeReferencePromptWithAi } from './promptWriting.ts';
 import { reviewGate } from './reviewGate.ts';
@@ -263,11 +264,11 @@ export const editImageReview = (input: {
  * behind ⋯ → "Write prompt with AI", done automatically and in the voice of the
  * selected image model. A written prompt on the card is respected as is.
  */
-export const ensureReferencePrompt = async (referenceId: string, stillCurrent: () => boolean = () => true): Promise<ReferenceItem | 'cancelled' | undefined> => {
+export const ensureReferencePrompt = async (referenceId: string, stillCurrent: () => boolean = () => true, useSetting?: boolean): Promise<ReferenceItem | 'cancelled' | undefined> => {
     const find = () => projectStore.now().references.find((ref) => ref.id === referenceId);
     const reference = find();
     if (!reference || reference.prompt?.trim() || !app.now().apiKeyReady) return reference;
-    const outcome = await writeReferencePromptWithAi(referenceId);
+    const outcome = await writeReferencePromptWithAi(referenceId, openSetting(`prompt:${referenceId}`, useSetting));
     // Another project opened meanwhile: nothing is written there.
     if (outcome === 'gone' || !stillCurrent()) return undefined;
     if (outcome === 'cancelled') return 'cancelled';
@@ -300,6 +301,8 @@ export const generateConceptReferenceImage = async (
         subjectLabel?: string;
         /** false: no review (Studio Agent). */
         review?: boolean;
+        /** An agent says whether AI reads Setting when it writes the prompt. */
+        useSetting?: boolean;
         /** Variants (state, time of day, branding) start from the previous version, ticked. */
         keepPrevious?: boolean;
     },
@@ -331,7 +334,7 @@ export const generateConceptReferenceImage = async (
         const requested = referenceImageModel;
         // A model that cannot run (no key, switched off) stops before the AI prompt step and the review.
         assertImageModelCanRun(requested, REFERENCE_MODEL_LABELS[requested] || requested);
-        const reference = await ensureReferencePrompt(referenceId, sameProject);
+        const reference = await ensureReferencePrompt(referenceId, sameProject, options?.useSetting);
         if (reference === 'cancelled') {
             setBusy(false);
             if (options?.review === false) throw new Error('Writing its prompt was cancelled.');
@@ -461,11 +464,11 @@ export const composeReferenceImagePrompt = (reference: ReferenceItem, options?: 
 
 export const regenerateReferenceImage = async (
     referenceId: string,
-    options?: { promptSuffix?: string; includeCamera?: boolean; review?: boolean; keepPrevious?: boolean }
+    options?: { promptSuffix?: string; includeCamera?: boolean; review?: boolean; keepPrevious?: boolean; useSetting?: boolean }
 ) => {
     await generateConceptReferenceImage(
         referenceId,
         (reference) => composeReferenceImagePrompt(reference, options),
-        { review: options?.review, keepPrevious: options?.keepPrevious ?? (Boolean(options?.promptSuffix) || options?.review === false) },
+        { review: options?.review, useSetting: options?.useSetting, keepPrevious: options?.keepPrevious ?? (Boolean(options?.promptSuffix) || options?.review === false) },
     );
 };

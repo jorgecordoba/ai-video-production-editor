@@ -14,6 +14,7 @@ import { AngleModelSelect } from '../../components/ModelSelects.tsx';
 import { projectStore } from '../../../project/session.ts';
 import { getSessionWriters } from '../../../project/lifecycle/sessionWriters.ts';
 import { DraftTextarea } from '../../components/DraftField.tsx';
+import { UsesSetting } from '../../components/UsesSetting.tsx';
 import { observer } from '../../../state/observer.ts';
 
 /** The objects of the story. */
@@ -119,7 +120,8 @@ export const ConceptProps = observer(function ConceptProps() {
                                         >
                                             {ref.isGenerating ? 'Generating...' : 'Replace image with this state'}
                                         </button>
-                                        <VariantPrice reference={ref} /></div>
+                                        <VariantPrice reference={ref} />
+                                            {!ref.prompt?.trim() && <UsesSetting use={`prompt:${ref.id}`} />}</div>
                                     </div>
                                 </div>
                             </div>

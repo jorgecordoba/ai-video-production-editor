@@ -11,6 +11,7 @@ import { projectStore } from '../../../project/session.ts';
 import { getScriptWriter } from '../../scriptWriter.ts';
 import { DraftInput, DraftTextarea } from '../../components/DraftField.tsx';
 import { observer } from '../../../state/observer.ts';
+import { UsesSetting } from '../../components/UsesSetting.tsx';
 
 /** The script itself. */
 export const ScriptEditor = observer(function ScriptEditor() {
@@ -63,6 +64,7 @@ export const ScriptEditor = observer(function ScriptEditor() {
                             <button onClick={handleGenerateScript} className="bg-indigo-600 hover:bg-indigo-500 text-white font-bold py-2 rounded-lg text-sm w-full">
                                 {scriptWritingMode === 'fast' ? 'Generate (Fast)' : 'Generate (Quality)'}
                             </button>
+                            <UsesSetting use="script" />
                             <p className="text-[11px] text-gray-400">
                                 Tip: use <span className="text-fuchsia-300">Image -&gt; Script</span> above to generate from visual references.
                             </p>

@@ -2,6 +2,8 @@ import { app } from '../../app/appState.ts';
 import { getMoodboardCount } from '../moodboard.ts';
 import { getShowPersonas } from '../personas.ts';
 import { ScriptEditor } from './script/ScriptEditor.tsx';
+import { SavedWorldNotes } from './script/SavedWorldNotes.tsx';
+import { SettingSection } from './script/SettingSection.tsx';
 import { ScriptMoodboardSection } from './script/ScriptMoodboardSection.tsx';
 import { ProjectGroupFields, ScriptPersonaSettings } from './script/ScriptPersonaSettings.tsx';
 import { BrainIcon, ClipboardCheckIcon, ListIcon, MagicWandIcon, PaletteIcon, PdfIcon, SparklesIcon } from '../../components/icons';
@@ -44,7 +46,7 @@ export const ScriptPhase = observer(function ScriptPhase() {
         visualStyle,
         styleSuggestions,
     } = hub.get();
-    const { storyBible } = projectStore.get();
+    const { storyBible, projectSession } = projectStore.get();
     const canUseSceneWall = getSceneWallFeatureAvailable();
     return (
         <div className="script-page">
@@ -99,7 +101,7 @@ export const ScriptPhase = observer(function ScriptPhase() {
             <div className="script-page__body">
             <aside className="script-page__inspector">
                 <details className="script-section" open>
-                    <summary className="script-section__summary"><span>Story Bible</span><small>{getShowPersonas() ? 'Title, logline, personas and style' : 'Title, logline and style'}</small></summary>
+                    <summary className="script-section__summary"><span>Story Bible</span><small>{getShowPersonas() ? 'Title, logline, setting, personas and style' : 'Title, logline, setting and style'}</small></summary>
                     <div className="space-y-4">
                         <div>
                             <label className="block text-xs font-bold text-gray-400 uppercase tracking-wider mb-1">Project Title</label>
@@ -121,6 +123,7 @@ export const ScriptPhase = observer(function ScriptPhase() {
                                 placeholder="In a world where..."
                             />
                         </div>
+                        <SettingSection />
                         {getShowPersonas() ? <ScriptPersonaSettings /> : <ProjectGroupFields />}
                         <div>
                             <div className="flex justify-between items-center mb-1">
@@ -184,6 +187,7 @@ export const ScriptPhase = observer(function ScriptPhase() {
                         )}
                     </div>
                 </details>
+                <SavedWorldNotes key={projectSession} />
                 {/* In Simple a moodboard is there when it has images; Import can start one. */}
                 {(app.get().uiMode === 'pro' || getMoodboardCount() > 0) && <ScriptMoodboardSection />}
             </aside>

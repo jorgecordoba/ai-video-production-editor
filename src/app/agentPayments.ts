@@ -32,7 +32,8 @@ export const FREE_TOOLS: ReadonlySet<string> = new Set([
     'navigateWorkspace', 'openSettings', 'openProjectPicker', 'toggleSnapping', 'splitClipAtPlayhead', 'addTrack',
     'getStudioAgentStatus', 'studioAgentNavigateWorkspace', 'studioAgentSetProjectPhase', 'studioAgentApplyDirectorTreatment', 'studioAgentSelectTimelineClip', 'rejectStudioAgentAction',
     'getApiSetupStatus', 'openApiProviderWebsite', 'runSetupCheck',
-    'project_get_overview', 'project_get_story', 'project_update_story', 'project_update_world', 'project_list_references', 'project_upsert_reference', 'project_delete_reference',
+    'project_get_overview', 'project_get_story', 'project_update_story', 'project_update_world', // refused, so nothing is paid
+    'project_list_references', 'project_upsert_reference', 'project_delete_reference',
     'project_list_shots', 'project_upsert_shots', 'project_delete_shots', 'project_view_image', 'project_open_phase', 'project_save', 'project_save_as', 'project_open', 'project_new',
     'project_list_outfit_models', 'project_set_outfit_model', 'project_upsert_outfits', 'project_director_guide', 'project_director_scenes', 'project_director_write_scene', 'project_director_review',
     'project_list_models', 'project_set_models', 'project_video_prompt_guide', 'project_set_video_prompts', 'project_cancel_job', 'project_job_status', 'project_renumber_shots',

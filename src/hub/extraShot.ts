@@ -17,6 +17,7 @@ import {
     setShotSheetOpen,
     setStoryboardFocusShot,
 } from './state.ts';
+import { openSetting } from './setting.ts';
 import { handleError, messagesOfProject, setError } from './status.ts';
 import { alignShotToConcept, buildContextReferencesFromConcept } from './conceptMatch.ts';
 import { getStylePrompt } from './personas.ts';
@@ -86,6 +87,7 @@ export const handleGenerateExtraShot = async () => {
     const sceneIdAtStart = storyBible.scriptScenes?.find((record) => record.number === inferredSceneNumber)?.id;
     only(setIsGeneratingExtraShot)(true);
     setIsLoading("Generating extra shot...");
+    const setting = openSetting('extra');
     try {
         const result = await inProject(generateExtraShotPrompt({
             script: storyBible.script,
@@ -93,10 +95,12 @@ export const handleGenerateExtraShot = async () => {
             stylePrompt,
             aspectRatio: referenceAspectRatio,
             idea,
+            setting: setting.block,
             scene: scriptSceneBlocks.find((block) => block.sceneNumber === inferredSceneNumber),
             afterShot: afterShot ? { shot: afterShot.shot, description: afterShot.description, prompt: afterShot.prompt } : undefined,
             beforeShot: beforeShot ? { shot: beforeShot.shot, description: beforeShot.description, prompt: beforeShot.prompt } : undefined,
         }));
+        setting.done();
 
         const newShot: ShotPrompt = {
             shot: 0,

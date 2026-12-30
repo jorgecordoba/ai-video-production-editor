@@ -1,4 +1,5 @@
 // The agents of this computer over the local server (#120), with programs that only pretend to be agents.
+import { WORLD_IS_GONE } from '../src/utils/worldNotes.ts';
 import { execFileSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -338,6 +339,15 @@ describe('with agents', () => {
     rmSync(join(home, 'slow-start'));
     await wait(700);
     assert.ok(!codex.read().some(({ prompt }) => prompt === 'Too late'));
+  });
+
+  test('an agent with an old list of tools is told what took the place of World (#245)', async () => {
+    const one = await tab('one');
+    const call = async (name: string) => (await send(server, 'POST', '/mcp', { authorization: `Bearer ${token}` }, { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: {} } })).json.error.message;
+    assert.equal(await call('project_update_world'), WORLD_IS_GONE);
+    assert.equal(await call('constructor'), 'Unknown tool: constructor');
+    assert.deepEqual(one.calls, []);
+    one.close();
   });
 
   test('an agent whose session is not known any more is told before anything is changed, and pictures stay in one tab', async () => {

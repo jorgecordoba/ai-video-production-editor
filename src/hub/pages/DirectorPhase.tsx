@@ -28,6 +28,7 @@ import { getDetectedScriptSceneCount, getDirectorSceneScope, getDirectorSceneSel
 import { directorAudioInputRef } from '../inputs.ts';
 import { applyDirectorTranscriptToScript, handleDirectorAudioUpload } from '../script.ts';
 import { DraftInput } from '../components/DraftField.tsx';
+import { UsesSetting } from '../components/UsesSetting.tsx';
 import { observer } from '../../state/observer.ts';
 import { app } from '../../app/appState.ts';
 import { getDirectorPersonas, getShowPersonas } from '../personas.ts';
@@ -98,7 +99,7 @@ export const DirectorPhase = observer(function DirectorPhase() {
                             </button>
                         )}
                         {!directorTreatment ? (
-                            <button
+                            <span className="help-pair"><button
                                 onClick={() => { void handleRunDirector(); }}
                                 disabled={isDirecting}
                                 className="bg-indigo-600 hover:bg-indigo-500 text-white font-bold py-2 px-6 rounded-lg shadow-lg flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
@@ -113,7 +114,7 @@ export const DirectorPhase = observer(function DirectorPhase() {
                                     : (directorSceneSelectionEnabled && directorSceneScope.isScoped
                                         ? 'Auto-Direct Selected Scenes'
                                         : 'Auto-Direct Scenes')}
-                            </button>
+                            </button><UsesSetting use="director" /></span>
                         ) : (
                             <>
                                 <button

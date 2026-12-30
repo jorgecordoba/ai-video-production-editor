@@ -59,25 +59,12 @@ export const getSceneWallCharactersWithOutfits = derived(() => {
     return sceneWallCharacterRefs.filter((ref) => (ref.outfits || []).length > 0).length;
 });
 
-export const getHasWorldbuildingContent = derived(() => (() => {
-    const value = projectStore.get().storyBible.worldbuilding as unknown;
-    if (!value || typeof value !== 'object') return false;
-    return Object.values(value as Record<string, unknown>).some((entry) => {
-        if (typeof entry === 'string') return entry.trim().length > 0;
-        if (Array.isArray(entry)) return entry.length > 0;
-        if (entry && typeof entry === 'object') return Object.keys(entry as object).length > 0;
-        return false;
-    });
-})());
-
 /** Content-based, not positional: a step is done when it produced something. */
 export const getPhaseDone = derived<Partial<Record<ProductionPhase, boolean>>>(() => {
     const { storyBible, references, shotPrompts } = projectStore.get();
     const { reviewFeedback } = hub.get();
-    const hasWorldbuildingContent = getHasWorldbuildingContent();
     return {
         script: Boolean(storyBible.script?.trim()),
-        worldbuilding: hasWorldbuildingContent,
         concept: references.some((ref) => Boolean(ref.imageUrl)),
         storyboard: shotPrompts.some((shot) => Boolean(shot.imageUrl)),
         filming: shotPrompts.some((shot) => Boolean(shot.videoUrl)),

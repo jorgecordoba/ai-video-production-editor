@@ -738,6 +738,9 @@ export type StoryBible = {
   projectGroup?: string;
   projectSubgroup?: string;
   directorPersonas?: Array<{ id: string; label: string; summary: string; prompt: string }>;
+  /** What is true in the whole film, for the AI that writes (#245, utils/setting.ts). */
+  setting?: { whenWhere?: string; always?: string; isOff?: boolean };
+  /** Written in the World page, which is gone (#245). Kept, and read in Script (utils/worldNotes.ts). */
   worldbuilding?: WorldbuildingState;
   extraAssets?: ExtraAssetsState;
   researchReports?: ProjectResearchReport[];

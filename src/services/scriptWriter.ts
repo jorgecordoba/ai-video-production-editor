@@ -39,21 +39,21 @@ export const getScriptLengthInstruction = (length: ScriptLength): string => {
 };
 
 /** The screenplay brief shared by every provider. */
-export const buildScreenplayPrompt = (idea: string, length: ScriptLength): string => `You are an expert screenwriter embodying the storytelling principles of Robert McKee (Story) and Joseph Campbell (The Hero's Journey).
+export const buildScreenplayPrompt = (idea: string, length: ScriptLength, setting = ''): string => `You are an expert screenwriter embodying the storytelling principles of Robert McKee (Story) and Joseph Campbell (The Hero's Journey).
 
         Task: Write a script based on the idea: "${idea}".
         Format: Standard Final Draft Industry Format (Scene Headings in CAPS, Character names centered, Dialogue centered).
 
         ${getScriptLengthInstruction(length)}
-
+${setting ? `\n${setting}\n` : ''}
         Apply McKee's principle of "Conflict" in every scene. Ensure the dialogue has subtext.`;
 
 /**
  * Terminal agents are coding agents: tell them this is a text-only turn and what the reply
  * must contain. Gemini gets Fast/Quality through model choice; agents get it as an instruction.
  */
-export const buildAgentScreenplayPrompt = (idea: string, length: ScriptLength, mode: ScriptWritingMode): string => [
-  buildScreenplayPrompt(idea, length).replace(/^ {8}/gm, ''),
+export const buildAgentScreenplayPrompt = (idea: string, length: ScriptLength, mode: ScriptWritingMode, setting = ''): string => [
+  buildScreenplayPrompt(idea, length, setting).replace(/^ {8}/gm, ''),
   '',
   mode === 'fast'
     ? 'Pace: write a tight, efficient first draft.'
@@ -74,22 +74,22 @@ export const cleanAgentScript = (text: string): string => {
 };
 
 export type ScriptWriterDeps = {
-  gemini: (idea: string, length: ScriptLength, mode: ScriptWritingMode) => Promise<string>;
+  gemini: (idea: string, length: ScriptLength, mode: ScriptWritingMode, setting?: string) => Promise<string>;
   agent: (agent: ScriptAgentProvider, prompt: string) => Promise<string>;
 };
 
 /** Route one writing request; resolves with the finished script or throws without side effects. */
 export const writeScriptWithProvider = async (
   provider: ScriptProvider,
-  request: { idea: string; length: ScriptLength; mode: ScriptWritingMode },
+  request: { idea: string; length: ScriptLength; mode: ScriptWritingMode; setting?: string },
   deps: ScriptWriterDeps,
 ): Promise<string> => {
   const idea = request.idea.trim();
   if (!idea) throw new Error('Please enter an idea.');
   // Local AI goes through the Gemini client, which withLocalLlm answers from the local model.
-  if (provider === 'gemini' || provider === 'local') return deps.gemini(idea, request.length, request.mode);
+  if (provider === 'gemini' || provider === 'local') return deps.gemini(idea, request.length, request.mode, request.setting);
   if (!SCRIPT_AGENT_PROVIDERS.includes(provider)) throw new Error(`Unknown script provider: ${provider}`);
-  const raw = await deps.agent(provider, buildAgentScreenplayPrompt(idea, request.length, request.mode));
+  const raw = await deps.agent(provider, buildAgentScreenplayPrompt(idea, request.length, request.mode, request.setting));
   const script = cleanAgentScript(raw);
   if (!script) throw new Error(`${SCRIPT_PROVIDER_LABELS[provider]} returned an empty script.`);
   return script;

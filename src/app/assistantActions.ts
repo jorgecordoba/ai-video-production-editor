@@ -27,6 +27,7 @@ import { getTimelineClips, projectStore } from '../project/session.ts';
 import { handleLoadProject } from '../project/lifecycle/open.ts';
 import { addTimelineTrack, splitAtPlayhead } from './timelineActions.ts';
 import { isProjectHubPhase } from './appConfig.ts';
+import { WORLD_IS_GONE } from '../utils/worldNotes.ts';
 
 export const getStudioAgentStatusPayload = () => {
     const {
@@ -179,10 +180,12 @@ export const aiToolExecutor = {
         prompt,
         length,
         mode,
+        useSetting,
     }: {
         prompt?: string;
         length?: ScriptLength;
         mode?: 'fast' | 'slow';
+        useSetting?: boolean;
     }) => {
         const trimmedPrompt = typeof prompt === 'string' ? prompt.trim() : '';
         if (!trimmedPrompt) {
@@ -192,6 +195,7 @@ export const aiToolExecutor = {
             prompt: trimmedPrompt,
             length,
             mode,
+            useSetting,
         });
         return {
             ...result,
@@ -234,15 +238,19 @@ export const aiToolExecutor = {
         return runStudioAgentCapability('navigate_workspace', { workspace });
     },
     studioAgentSetProjectPhase: async ({ phase }: { phase?: string }) => {
+        if (phase === 'worldbuilding') {
+            const opened = await runStudioAgentCapability('set_project_phase', { phase: 'script' });
+            return { ...opened, message: `Opened Script. ${WORLD_IS_GONE}` };
+        }
         if (!phase || !isProjectHubPhase(phase)) {
             return { success: false, message: 'Invalid project phase.' };
         }
         return runStudioAgentCapability('set_project_phase', { phase });
     },
-    studioAgentRunDirectorPass: async () => runStudioAgentCapability('run_director_pass', {}),
-    studioAgentGenerateProjectConcepts: async ({ limit }: { limit?: number }) => runStudioAgentCapability(
+    studioAgentRunDirectorPass: async ({ useSetting }: { useSetting?: boolean } = {}) => runStudioAgentCapability('run_director_pass', { useSetting }),
+    studioAgentGenerateProjectConcepts: async ({ limit, useSetting }: { limit?: number; useSetting?: boolean }) => runStudioAgentCapability(
         'generate_project_concepts',
-        typeof limit === 'number' && Number.isFinite(limit) ? { limit: Math.max(1, Math.floor(limit)) } : {},
+        { useSetting, ...(typeof limit === 'number' && Number.isFinite(limit) ? { limit: Math.max(1, Math.floor(limit)) } : {}) },
     ),
     studioAgentApplyDirectorTreatment: async () => runStudioAgentCapability('apply_director_treatment', {}),
     studioAgentGenerateEnvironmentAngles: async ({ environmentName }: { environmentName?: string }) => runStudioAgentCapability(

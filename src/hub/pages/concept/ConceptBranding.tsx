@@ -12,6 +12,7 @@ import { aspectRatioToCss, isPortraitAspect } from '../../prompts/style.ts';
 import { projectStore } from '../../../project/session.ts';
 import { getSessionWriters } from '../../../project/lifecycle/sessionWriters.ts';
 import { DraftTextarea } from '../../components/DraftField.tsx';
+import { UsesSetting } from '../../components/UsesSetting.tsx';
 import { observer } from '../../../state/observer.ts';
 
 /** Products: the brand's images and their variations. */
@@ -115,6 +116,7 @@ export const ConceptBranding = observer(function ConceptBranding() {
                                             {ref.isGenerating ? 'Generating...' : 'Generate Variant'}
                                         </button>
                                         <VariantPrice reference={ref} note="Earlier versions stay below." />
+                                            {!ref.prompt?.trim() && <UsesSetting use={`prompt:${ref.id}`} />}
                                     </div>
                                     {versions.length > 0 && (
                                         <div className="space-y-1">

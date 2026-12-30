@@ -708,11 +708,8 @@ const checks = async (theme) => {
     await page.locator('[data-automation-id="burst-frame.toggle"] input').check();
     await see('video');
 
-    // One way on from World, one button for the analysis (#221, #222).
+    // One button for the analysis (#222).
     await goToWorkspace(page, 'project');
-    await goToPhase(page, 'worldbuilding');
-    await page.locator('.wb-bar').waitFor();
-    assert.equal(await page.locator('.wb-bar').getByText('Concept').count(), 0);
     await goToPhase(page, 'review');
     await page.getByRole('button', { name: 'Run Analysis' }).waitFor();
     assert.equal(await page.getByRole('button', { name: /Analyze Project|Re-run/ }).count(), 0);
@@ -832,13 +829,12 @@ const simple = async (theme) => {
     await page.getByText('Project group and subgroup').waitFor();
     await see('script');
     await more.click();
-    assert.deepEqual(await steps(), ['script', 'concept', 'storyboard', 'filming', 'worldbuilding', 'review', 'marketing']);
-    await goToPhase(page, 'worldbuilding');
+    assert.deepEqual(await steps(), ['script', 'concept', 'storyboard', 'filming', 'review', 'marketing']);
+    await goToPhase(page, 'review');
     await page.getByText('Optional step').waitFor();
-    await page.getByTestId('phase-next').filter({ hasText: 'Concept' }).waitFor();
     await see('more-steps');
     await more.click();
-    assert.deepEqual(await steps(), ['script', 'concept', 'storyboard', 'filming', 'worldbuilding'], 'the open step left the list');
+    assert.deepEqual(await steps(), ['script', 'concept', 'storyboard', 'filming', 'review'], 'the open step left the list');
     // The cast: the basics, and what a character already has (#234).
     await goToPhase(page, 'concept');
     await page.locator('.ref-card').first().waitFor();
@@ -1104,5 +1100,113 @@ const help = async (theme) => {
     console.log(`ok: ${theme}, help`);
   } finally { await studio.close(); }
 };
+/** Setting, in place of World (#245): typed once, sent in sight, left out once; and what the project had in World. */
+const setting = async (theme) => {
+  const studio = await startApp({ env: { PROVIDER_MODE: 'mock' }, localStorage: { ui_theme_v1: theme, ui_mode_v1: theme === 'dark' ? 'beginner' : 'pro', gemini_api_key: 'AIza-not-a-real-key' }, size: { width: 1440, height: 900 } });
+  const { page } = studio;
+  const see = async (name) => { if (shots) { await page.waitForTimeout(250); await page.screenshot({ path: join(shots, `${theme}-setting-${name}.png`) }); } };
+  const label = (where, name = 'Uses Setting') => where.getByRole('button', { name, exact: true });
+  const sent = page.getByRole('region', { name: 'Setting', exact: true }).filter({ hasText: /Sent with this request|Not sent this time/ });
+  try {
+    const folder = makeProject('legacy', join(work, `setting-${theme}`));
+    const project = JSON.parse(readFileSync(projectFile(folder), 'utf8'));
+    const world = { universeName: 'Low Tide', era: 'Lisbon, 1974', rules: `Nobody has a phone. ${'The quay is always wet. '.repeat(20)}`.trim(), factions: [{ id: 'f1', name: 'The union', baseRegionId: 'r1' }], mapRegions: [{ id: 'r1', name: 'The docks', kind: 'city' }], environments: [{ id: 'e1', name: 'Pier 9', description: 'Cranes in fog', linkedRegionId: 'r1' }], unknown: 'Of another version' };
+    project.storyBible.worldbuilding = world;
+    project.references[0].prompt = '';
+    writeFileSync(projectFile(folder), JSON.stringify(project));
+    await openProject(studio, folder);
+    await goToWorkspace(page, 'project');
+    assert.equal(await page.locator('[data-studio-action="project-phase:worldbuilding"]').count(), 0, 'World is still a step');
+    await goToPhase(page, 'script');
+    const own = page.getByTestId('setting');
+    await own.getByText('Empty: nothing is sent.').waitFor();
+    assert.equal(await label(page).count(), 0, 'an empty Setting is said to be used');
+
+    // The notes: read, taken to Setting after a look, and never changed.
+    const notes = page.getByTestId('world-notes');
+    await notes.locator('summary').click();
+    for (const text of ['Low Tide', 'Of another version', 'Cranes in fog']) await notes.getByText(text, { exact: true }).waitFor();
+    await notes.getByText('The docks', { exact: true }).nth(1).waitFor();
+    await notes.scrollIntoViewIfNeeded();
+    await see('notes');
+    await notes.getByRole('button', { name: 'Create Pier 9 in Concept' }).click();
+    assert.equal(await notes.getByRole('button', { name: 'Pier 9 is in Concept' }).isDisabled(), true);
+    const [file] = await Promise.all([page.waitForEvent('download'), notes.getByRole('button', { name: 'Export JSON' }).click()]);
+    assert.deepEqual(JSON.parse(readFileSync(await file.path(), 'utf8')), world);
+    await notes.getByRole('button', { name: 'Use in Setting…' }).click();
+    const taking = page.getByRole('dialog', { name: 'Use in Setting' });
+    assert.equal(await taking.getByLabel('When and where').inputValue(), 'Lisbon, 1974');
+    await taking.getByText(/too many$/).waitFor();
+    assert.equal(await taking.getByRole('button', { name: 'Save in Setting' }).isDisabled(), true, 'a text over the limit would be cut unseen');
+    await isInside(taking, 'the window of Use in Setting');
+    await see('use');
+    await taking.getByLabel('Always true on screen').fill('Nobody has a phone.');
+    await taking.getByRole('button', { name: 'Save in Setting' }).click();
+    assert.equal(await own.getByLabel('Always true on screen').inputValue(), 'Nobody has a phone.');
+    await own.getByLabel('When and where').fill('Lisbon, April 1974');
+    await own.getByText('18 of 160').waitFor();
+    await own.scrollIntoViewIfNeeded();
+    await see('script');
+
+    // The label of a button: the exact text, and a way out of one request.
+    await page.getByRole('radio', { name: 'AI Writer' }).click();
+    await label(page.locator('.script-page__editor')).click();
+    await sent.waitFor();
+    await isInside(sent, 'the text that is sent');
+    assert.match(await sent.locator('pre').innerText(), /<film_setting>\nWhen and where: Lisbon, April 1974\nAlways true on screen: Nobody has a phone\.\n<\/film_setting>/);
+    await see('label');
+    await sent.getByLabel('Leave it out this time').check();
+    await page.keyboard.press('Escape');
+    await label(page.locator('.script-page__editor'), 'Setting left out').waitFor();
+
+    await goToPhase(page, 'concept');
+    const card = page.locator('.ref-card').first();
+    await label(card).click();
+    await sent.waitFor();
+    await see('card');
+    await page.keyboard.press('Escape');
+    // In a window, Escape closes the text that is sent and not the window, however soon it comes.
+    await page.getByRole('button', { name: /Add character/ }).first().click();
+    const added = page.getByRole('dialog', { name: 'New character' });
+    assert.equal(await label(added).count(), 1);
+    await label(added).click();
+    await page.keyboard.press('Escape');
+    await sent.waitFor({ state: 'hidden' });
+    assert.ok(await added.isVisible(), 'Escape closed the window behind');
+    await see('new-character');
+    await added.getByRole('button', { name: 'Cancel' }).click();
+    await page.getByRole('button', { name: /^Batch generate/ }).click();
+    await label(page.locator('.batch-foot')).waitFor();
+    await see('batch');
+    await page.locator('.batch-foot').getByRole('button', { name: 'Close' }).click();
+    await goToPhase(page, 'storyboard');
+    await page.getByRole('tab', { name: 'Shots', exact: true }).click();
+    await label(page.locator('.phase-bar')).first().waitFor();
+    await see('storyboard');
+    await page.getByRole('button', { name: /^Sc 1/ }).first().click();
+    const extra = page.locator('.help-pair', { has: page.getByTestId('add-extra-shot') });
+    await label(extra).waitFor();
+    await extra.scrollIntoViewIfNeeded();
+    const [button, chip] = [await boxOf(extra.getByTestId('add-extra-shot')), await boxOf(label(extra))];
+    assert.ok(chip.left - button.right < 20 && chip.top < button.bottom, 'the label is away from its button');
+    await see('scene');
+
+    // Off: nothing is sent, and no button says it is. All of it is in the file.
+    await goToPhase(page, 'script');
+    await own.getByLabel('Use when AI writes').uncheck();
+    await own.getByText('Not sent').waitFor();
+    assert.equal(await page.getByRole('button', { name: /^(Uses Setting|Setting left out)$/ }).count(), 0);
+    await see('off');
+    await page.keyboard.press('Control+s');
+    const saved = () => JSON.parse(readFileSync(projectFile(folder), 'utf8')).storyBible;
+    for (let tries = 0; tries < 100 && !saved().setting?.isOff; tries += 1) await page.waitForTimeout(100);
+    assert.deepEqual([saved().setting, saved().worldbuilding], [{ whenWhere: 'Lisbon, April 1974', always: 'Nobody has a phone.', isOff: true }, world]);
+    await page.setViewportSize({ width: 400, height: 844 });
+    await own.scrollIntoViewIfNeeded();
+    await isInside(own, 'Setting on a phone');
+    await see('phone');
+    console.log(`ok: ${theme}, setting`);
+  } finally { await studio.close(); }
+};
 // Each theme has its own app: both at the same time.
-try { await Promise.all(['dark', 'light'].map(async (theme) => { await Promise.all([phone(theme).then(() => checks(theme)), simple(theme).then(() => batch(theme)).then(() => characters(theme)).then(() => moodboard(theme)).then(() => help(theme))]); })); } finally { clean(work); }
+try { await Promise.all(['dark', 'light'].map(async (theme) => { await Promise.all([phone(theme).then(() => checks(theme)).then(() => setting(theme)), simple(theme).then(() => batch(theme)).then(() => characters(theme)).then(() => moodboard(theme)).then(() => help(theme))]); })); } finally { clean(work); }

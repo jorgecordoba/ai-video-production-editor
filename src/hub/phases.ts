@@ -7,7 +7,6 @@ import {
     FilmIcon,
     FolderIcon,
     GridIcon,
-    LandscapeIcon,
     ListIcon,
     ScriptIcon,
     SparklesIcon,
@@ -27,7 +26,6 @@ export type PhaseKind = 'step' | 'tool';
 export const ALL_PHASES: Array<{ id: ProductionPhase; label: string; icon: React.ComponentType<{ className?: string }>; kind: PhaseKind; parent?: ProductionPhase }> = [
     { id: 'library', label: 'Projects', icon: FolderIcon, kind: 'tool', parent: 'script' },
     { id: 'script', label: 'Script', icon: ScriptIcon, kind: 'step' },
-    { id: 'worldbuilding', label: 'World', icon: LandscapeIcon, kind: 'step' },
     { id: 'concept', label: 'Concept', icon: UserCircleIcon, kind: 'step' },
     { id: 'storyboard', label: 'Storyboard', icon: GridIcon, kind: 'step' },
     { id: 'director', label: 'AI Shot Director', icon: ClapperboardIcon, kind: 'tool', parent: 'storyboard' },
@@ -45,7 +43,6 @@ export const getPhaseMeta = (phase: ProductionPhase) => ALL_PHASES.find((entry) 
 export const PHASE_DESCRIPTIONS: Record<ProductionPhase, string> = {
     library: 'Open or switch projects',
     script: 'Write the story base',
-    worldbuilding: 'World rules and lore · optional',
     director: 'Shot list with cinematic direction',
     concept: 'Cast, sets, props and style',
     scene_wall: 'Reels and scene cards for long scripts',

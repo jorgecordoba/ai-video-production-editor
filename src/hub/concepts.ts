@@ -9,6 +9,7 @@ import { hub, setActivePhase, setIsLoading, setVisualStyle } from './state.ts';
 import { updateBible } from './storyBible.ts';
 import { rememberStart } from '../state/store.ts';
 import { swimwearProblem } from '../utils/characterAge';
+import { openSetting, settingNote } from './setting.ts';
 import { conceptBusyIds, conceptSessionGuard, composeReferenceImagePrompt, finalizeReferenceImage, generateReferenceImageWithAngles } from './referenceRender.ts';
 import {
     getAgentConceptFallbackModel,
@@ -52,6 +53,7 @@ export const generateAllConceptsInternal = async (sourceReferences?: ReferenceIt
 
 type ConceptBatchOptions = {
     allowModelFallback?: boolean;
+    useSetting?: boolean;
     /** From the Batch window (#237): these references, also those that have an image, as they were approved. */
     run?: BatchRun;
 };
@@ -87,6 +89,9 @@ const generateConceptBatch = async (sourceReferences?: ReferenceItem[], options?
     // The project this batch belongs to: it stops if another one is opened (#54 review).
     const sameProject = conceptSessionGuard();
     if (!run) setIsLoading("Generating Concept Art...");
+    // One answer for all the prompts that are written on the way.
+    const { block, done } = openSetting('prompts', options?.useSetting);
+    const prompts = { written: 0, missing: 0 };
     let generatedCount = 0;
     let fallbackCount = 0;
     let blockedError: string | null = null;
@@ -109,7 +114,8 @@ const generateConceptBatch = async (sourceReferences?: ReferenceItem[], options?
             if (isWritingPrompt(ref.id)) throw new Error(`The prompt of ${ref.name || 'a reference'} is still being written. Generate its image afterwards.`);
             if (needsPrompt(currentRef)) {
                 if (run && !run.writeEmpty) throw new Error('It has no prompt.');
-                const outcome = await writeReferencePromptWithAi(ref.id);
+                const outcome = await writeReferencePromptWithAi(ref.id, { block, done: () => undefined });
+                prompts[outcome === 'written' ? 'written' : 'missing'] += 1;
                 if (!sameProject() || run?.isStopped()) break;
                 const written = projectStore.now().references.find((entry) => entry.id === ref.id);
                 if (!written || outcome === 'cancelled') { run?.skipped(true); continue; }
@@ -171,11 +177,12 @@ const generateConceptBatch = async (sourceReferences?: ReferenceItem[], options?
         console.warn(`Concept "Generate All" stopped: another project was opened.${lateAfterSwitch ? ' An image that finished after the switch was not added.' : ''}`);
         return { generatedCount, fallbackCount, error: 'Another project was opened.' };
     }
+    if (prompts.written > 0 && prompts.missing === 0 && !run?.isStopped()) done();
     if (!run) setIsLoading(false);
     return { generatedCount, fallbackCount, error: generatedCount === 0 ? blockedError || 'No concept images were generated.' : undefined };
 };
 
-export const runGenerateProjectConcepts = async (payload?: { limit?: number }) => {
+export const runGenerateProjectConcepts = async (payload?: { limit?: number; useSetting?: boolean }) => {
     const { storyBible, references } = projectStore.get();
     const { sceneWallState } = app.get();
     const canUseSceneWall = getSceneWallFeatureAvailable();
@@ -202,7 +209,9 @@ export const runGenerateProjectConcepts = async (payload?: { limit?: number }) =
         ? Math.max(1, Math.floor(payload.limit))
         : null;
     const scopedReferences = limit ? sourceReferences.slice(0, limit) : sourceReferences;
-    const result = await asStarted(() => generateAllConceptsInternal(scopedReferences, { allowModelFallback: true }));
+    // Told only when AI writes a prompt, which is what reads it; as it is now, not after the images.
+    const note = scopedReferences.some((reference) => !reference.imageUrl && needsPrompt(reference)) ? settingNote(payload?.useSetting) : '';
+    const result = await asStarted(() => generateAllConceptsInternal(scopedReferences, { allowModelFallback: true, useSetting: payload?.useSetting ?? true }));
     if (result.alreadyComplete) {
         const reusedCount = result.reusedCount || scopedReferences.length;
         return {
@@ -218,7 +227,7 @@ export const runGenerateProjectConcepts = async (payload?: { limit?: number }) =
         ? ` Used ${REFERENCE_MODEL_LABELS[getAgentConceptFallbackModel()]} as a fallback for ${fallbackCount} reference${fallbackCount === 1 ? '' : 's'} because ${referenceModelLabel} requires a base image first.`
         : '';
     return {
-        detail: `Concept phase generated ${result.generatedCount} reference image${result.generatedCount === 1 ? '' : 's'}.${fallbackDetail}`,
+        detail: `Concept phase generated ${result.generatedCount} reference image${result.generatedCount === 1 ? '' : 's'}.${fallbackDetail}${note}`,
         generatedCount: result.generatedCount,
     };
 };

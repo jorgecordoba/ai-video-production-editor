@@ -5,6 +5,7 @@ import React from 'react';
 import { useRef, useState } from 'react';
 import { BoxIcon, LandscapeIcon, MagicWandIcon, UserCircleIcon } from '../../components/icons';
 import { imageDownload } from '../../utils/imageLink.ts';
+import { UsesSetting } from './UsesSetting.tsx';
 import { PromptField, PromptWritingStatus } from './PromptField.tsx';
 import { getReferenceAngleMeta } from '../prompts/presets.ts';
 import { HistoryButton } from './HistoryButton.tsx';
@@ -143,7 +144,7 @@ export const ReferenceCard: React.FC<{
                     <button type="button" className="edit-text-btn edit-text-btn--outline" onClick={handleUploadClick} title="Upload an image">Upload</button>
                     <CardMenu>
                         <div className="app-menu__section app-menu__section--list">
-                            <button type="button" className="app-menu-item" onClick={(e) => { closeMenu(e); onGenerateDetails(reference.id); }}>Write prompt with AI</button>
+                            <div className="setting-item"><button type="button" className="app-menu-item" onClick={(e) => { closeMenu(e); onGenerateDetails(reference.id); }}>Write prompt with AI</button><UsesSetting use={`prompt:${reference.id}`} /></div>
                             <button type="button" className="app-menu-item" onClick={(e) => { closeMenu(e); onImportFromLibrary(reference.id); }}>Pick from library…</button>
                             {hasImage && <button type="button" className="app-menu-item" onClick={(e) => { closeMenu(e); onViewFull(reference.imageUrl!, reference.name); }}>Full view</button>}
                             {imageDownload(reference.imageUrl) && <a className="app-menu-item" {...imageDownload(reference.imageUrl)} onClick={closeMenu}>Download</a>}
@@ -156,6 +157,8 @@ export const ReferenceCard: React.FC<{
                     </CardMenu>
                 </div>
 
+                {/* Without a prompt, Generate writes one first. */}
+                {!promptOpen && !reference.prompt?.trim() && <div className="setting-under"><UsesSetting use={`prompt:${reference.id}`} /></div>}
                 {!promptOpen && <PromptWritingStatus reference={reference} />}
                 <details className="pk-details" open={promptOpen} onToggle={(event) => setPromptOpen(event.currentTarget.open)}>
                     <summary>Image prompt{reference.prompt?.trim() ? '' : ' · empty'}</summary>

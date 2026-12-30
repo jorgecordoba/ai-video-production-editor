@@ -1728,10 +1728,11 @@ ${excerpt}
 export const generateScriptWithMode = async (
     prompt: string,
     length: ScriptLength,
-    mode: 'fast' | 'slow' = 'slow'
+    mode: 'fast' | 'slow' = 'slow',
+    setting = '',
 ): Promise<string> => {
     // Shared with the terminal-agent writers (scriptWriter.ts) so every provider gets the same brief.
-    const content = buildScreenplayPrompt(prompt, length);
+    const content = buildScreenplayPrompt(prompt, length, setting);
 
     const isFast = mode === 'fast';
     if (shouldUseReplicateForGoogleModels()) {
@@ -1971,8 +1972,9 @@ export const generateReferenceDetails = async (
     style?: string,
     /** Stops the request, and that it is tried again. */
     signal?: AbortSignal,
+    setting = '',
 ): Promise<{ prompt: string, tags: string[] }> => {
-    const userPrompt = buildReferenceDetailsPrompt(type, name, description, scriptContext, style);
+    const userPrompt = buildReferenceDetailsPrompt(type, name, description, scriptContext, style, setting);
 
     if (shouldUseReplicateForGoogleModels()) {
         signal?.throwIfAborted();
@@ -2306,7 +2308,8 @@ const generateShotListBatch = async (
     previousTail: string,
     productionGuidelines: string,
     stylePrompt?: string,
-    aspectRatio: StoryboardAspectRatio = '16:9'
+    aspectRatio: StoryboardAspectRatio = '16:9',
+    setting = '',
 ): Promise<ShotPrompt[]> => {
     const resolvedStyle = stylePrompt?.trim();
     const styleBlock = resolvedStyle
@@ -2346,7 +2349,7 @@ const generateShotListBatch = async (
         ---
         ${guidelinesExcerpt}
         ---
-
+${setting ? `\n${setting}\n` : ''}
         **Scenes:**
         ---
         ${scenesText}
@@ -2461,6 +2464,7 @@ export const generateShotList = async (
     onProgress?: (message: string) => void,
     /** False stops before the next call (another project was opened). */
     shouldContinue: () => boolean = () => true,
+    setting = '',
 ): Promise<{ shots: ShotPrompt[]; failed: number[]; error?: string }> => {
     const batches = shotListBatches(scenes);
     const shots: ShotPrompt[] = [];
@@ -2474,7 +2478,7 @@ export const generateShotList = async (
         onProgress?.(`Shot list: scene${numbers.length > 1 ? `s ${numbers[0]}–${numbers.at(-1)}` : ` ${numbers[0]}`} (${index + 1} of ${batches.length})...`);
         const tail = shots.slice(-3).map((shot) => `- Scene ${shot.sceneNumber}: ${shot.description.slice(0, 300)}`).join('\n');
         try {
-            const raw = await generateShotListBatch(batch, tail, productionGuidelines, stylePrompt, aspectRatio);
+            const raw = await generateShotListBatch(batch, tail, productionGuidelines, stylePrompt, aspectRatio, setting);
             const { units } = numberedScript(batch);
             const placed = placeBatchShots(raw.flatMap((entry) => {
                 const shot = readGeneratedShot(entry);
@@ -2573,6 +2577,8 @@ export const generateExtraShotPrompt = async (payload: {
     stylePrompt?: string;
     aspectRatio?: StoryboardAspectRatio;
     idea: string;
+    /** `settingBlock`, or '' (#245). */
+    setting?: string;
     /** The scene it goes into, to say which of its lines the shot covers (#45). */
     scene?: ScriptSceneBlock;
     afterShot?: { shot: number; description: string; prompt?: string };
@@ -2640,7 +2646,7 @@ export const generateExtraShotPrompt = async (payload: {
         ---
         ${payload.productionGuidelines}
         ---
-
+${payload.setting ? `\n${payload.setting}\n` : ''}
         **Script:**
         ---
         ${payload.script}
@@ -3737,6 +3743,8 @@ export type DirectorContext = {
     aspectRatio?: string;
     /** Production format id (microdrama, commercial …): adds that format's Director rules. */
     productionFormat?: string;
+    /** `settingBlock`, or '' (#245). */
+    setting?: string;
 };
 
 const directorNamedList = (title: string, items?: DirectorNamedItem[]) => {
@@ -3748,6 +3756,7 @@ const directorNamedList = (title: string, items?: DirectorNamedItem[]) => {
 const buildDirectorContextBlock = (context?: DirectorContext) => [
     context?.style ? `**Visual style:** ${context.style}` : '',
     context?.period ? `**Period/setting:** ${context.period}` : '',
+    context?.setting || '',
     context?.aspectRatio ? `**Frame:** ${context.aspectRatio}, compose every shot for this aspect ratio.` : '',
     directorNamedList('Cast (use these exact names)', context?.characters),
     directorNamedList('Locations (use these exact names)', context?.environments),
@@ -3931,7 +3940,7 @@ ${numberedScript(batch).texts.map((text, index) => `\n### SCENE ${batch[index].s
 
 export const generateViMaxStoryboard = async (
     scriptText: string,
-    context?: { style?: string; period?: string; references?: string[] },
+    context?: { style?: string; period?: string; references?: string[]; setting?: string },
     onProgress?: (msg: string) => void
 ): Promise<DirectorTreatment> => {
     onProgress?.("Initializing Director Agent (ViMax Core)...");
@@ -3942,7 +3951,7 @@ export const generateViMaxStoryboard = async (
     const referencesHint = context?.references?.length
         ? `**Reference Keywords:** ${context.references.join(', ')}`
         : '';
-    const contextBlock = [styleHint, periodHint, referencesHint].filter(Boolean).join('\n');
+    const contextBlock = [styleHint, periodHint, context?.setting, referencesHint].filter(Boolean).join('\n');
 
     const buildPrompt = (chunk: string, chunkIndex: number, totalChunks: number) => `
     You are an autonomous AI Director and Cinematographer (Modeled after ViMax Agentic Framework).
