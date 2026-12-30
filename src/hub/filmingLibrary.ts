@@ -28,6 +28,7 @@ export const getFilmingLibraryImages = derived(() => {
         const group = groupFor[ref.type] || 'Concept';
         if (ref.characterSheetUrl) add(ref.characterSheetUrl, `${ref.name} · reference sheet`, group);
         add(ref.imageUrl, ref.name, group);
+        (Array.isArray(ref.ageVariants) ? ref.ageVariants : []).forEach((variant) => add(variant.imageUrl, `${ref.name} · ${typeof variant.age === 'number' ? `${variant.age} years old` : 'another age'}`, group));
         (ref.outfits || []).forEach((outfit) => add(outfit.imageUrl, `${ref.name} · ${outfit.name}`, group));
         (ref.multiAngleUrls || []).forEach((url, index) => add(url, `${ref.name} · view ${index + 1}`, group));
     });

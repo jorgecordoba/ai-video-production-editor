@@ -29,7 +29,7 @@ export const ShotFramesControls = observer(function ShotFramesControls({ shot }:
                                 const file = e.target.files?.[0];
                                 if (!file) return;
                                 const url = URL.createObjectURL(file);
-                                setShotPrompts(prev => prev.map(s => s.shot === shot.shot ? { ...s, startFrameUrl: url } : s));
+                                setShotPrompts(prev => prev.map(s => s.shot === shot.shot ? { ...s, edgeAges: s.endFrameUrl ? s.edgeAges : undefined, startFrameUrl: url } : s));
                                 if (e.currentTarget) e.currentTarget.value = '';
                             }}
                         />
@@ -85,7 +85,7 @@ export const ShotFramesControls = observer(function ShotFramesControls({ shot }:
                                 const file = e.target.files?.[0];
                                 if (!file) return;
                                 const url = URL.createObjectURL(file);
-                                setShotPrompts(prev => prev.map(s => s.shot === shot.shot ? { ...s, endFrameUrl: url } : s));
+                                setShotPrompts(prev => prev.map(s => s.shot === shot.shot ? { ...s, edgeAges: s.startFrameUrl ? s.edgeAges : undefined, endFrameUrl: url } : s));
                                 if (e.currentTarget) e.currentTarget.value = '';
                             }}
                         />

@@ -71,6 +71,7 @@ When a task or an upstream feature runs against this goal, point it out to the u
 - **Overview of the cast (#237):** a table to look at. What changes a character is in its sheet, and what makes many images is in Batch.
 - **Models of the 3-View Sheet and the clay (#238):** `src/hub/sheetModels.ts` says which can be used, which one runs and what it costs; the window, the agents' question and the render all ask it. Do not add a list of models of its own to a new feature: use the ones of the project.
 - **Do and don't (#243):** `src/utils/doDont.ts` is the only reader of `doDontRules`. A rule never ends as its opposite: what can be read in two ways stays as it was written.
+- **Ages (#242):** what a shot sends must read the cast through `referencesInShot(shot, references)` (`src/utils/shotAge.ts`), never `references` alone; and `ageProblemInShot` (`wardrobe.ts`) checks its text and pictures. A frame or take keeps the ages it was made with; one of another age is not sent. Not yet in scene bursts and marketing (#247).
 - **Notices (#234):** `pushUiStatus` is for what happened, `setError` for errors.
 - **Steps under 1100 px (#224):** the same `HubNav` as a strip, only with CSS.
 - **Library items of a project that is read (#176):** `mediaOf` in `src/utils/savedLists.ts` is their one reader, called by `loadProjectFromFolder` (so also for the recent projects that the Library lists). A new field of a Library item that a page writes or looks up without checking goes there. References, shots, clips and tracks have no such reader yet (#179).

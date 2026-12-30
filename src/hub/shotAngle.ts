@@ -4,6 +4,7 @@ import { hub } from './state.ts';
 import { editImageReview } from './referenceRender.ts';
 import { generateAngles } from '../services/imageGenerationDispatch.ts';
 import { setError } from './status.ts';
+import { ageProblemInShot, agesOfShot } from './wardrobe.ts';
 import { applyShotVersion } from './versions.ts';
 import {
     angleModelLabel,
@@ -50,9 +51,11 @@ export const handleRegenerateShotAngle = async (shotNumber: number) => {
                 cameraLensPrompt,
                 aspectRatioHint,
                 angleHint,
+                agesOfShot(shot),
                 preservationHint
             ].filter(Boolean).join('. ');
 
+            const refuse = ageProblemInShot(shot, () => [{ url: shot.imageUrl! }]);
             const approved = await asStarted(() => reviewDirectImage(editImageReview({
                 subject: `Shot ${formatShotLabel(shot)} · new camera angle`,
                 requestedModel: 'qwen-multiangle',
@@ -60,12 +63,15 @@ export const handleRegenerateShotAngle = async (shotNumber: number) => {
                 aspectRatio: effectiveAspectRatio,
                 images: [{ url: shot.imageUrl, label: 'Storyboard frame', purpose: 'The angle is made from it', kind: 'composition' }],
                 prompt: () => anglePrompt,
+                refuse,
                 ownText: 'The shot\'s frame prompt',
             })));
             if (!approved) {
                 setShotPrompts(prev => prev.map(s => s.shot === shotNumber ? { ...s, isAngleGenerating: false } : s));
                 return;
             }
+            const refused = refuse(approved.text);
+            if (refused) throw new Error(refused);
             const baseImage = await asStarted(() => imageLoader())(shot.imageUrl);
             const images = await generateAngles('qwen-multiangle', approved.text, [baseImage], 1);
             const updated = await applyCinemascopeCrop(images[0], effectiveAspectRatio);

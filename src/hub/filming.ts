@@ -25,7 +25,8 @@ import {
 import { applyPersonaToPrompt } from './personas.ts';
 import { buildVeoElementsHintForShot } from './kling.ts';
 import { getSessionWriters } from '../project/lifecycle/sessionWriters.ts';
-import { alignShotToConcept } from './conceptMatch.ts';
+import { alignShotToConcept, findRefByName } from './conceptMatch.ts';
+import { agesText } from '../utils/shotAge.ts';
 import { projectStore } from '../project/session.ts';
 
 /** Does this shot's request carry its end frame? */
@@ -84,6 +85,9 @@ export const composeShotFilmingPrompt = (shot: ShotPrompt, settings: FilmingMode
             ? `${prompt}\nThe end frame reference image is the final frame; match its composition.`
             : `${prompt}. End frame reference provided; match the final frame composition.`;
     }
+    const { references } = projectStore.get();
+    const ages = agesText(shot, alignShotToConcept(shot, references).characters.flatMap((name) => findRefByName(references, name, (ref) => ref.type === 'character') ?? []));
+    if (ages && !prompt.includes(ages)) prompt = structuredPrompt ? `${prompt}\n${ages}` : `${prompt.replace(/[.\s]+$/, '')}. ${ages}`;
     if (structuredPrompt) return { prompt, structuredPrompt };
     prompt = applyPersonaToPrompt(prompt, shot);
     prompt = applyFilmingAspectRatioToPrompt(prompt, shot, settings);

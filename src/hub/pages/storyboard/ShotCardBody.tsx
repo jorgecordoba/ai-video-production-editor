@@ -2,8 +2,9 @@ import { ShotCardFields } from './ShotCardFields.tsx';
 import type { ShotPrompt } from '../../../types';
 import { ApertureIcon, EditIcon } from '../../../components/icons';
 import { projectStore } from '../../../project/session.ts';
-import { getOutfitLabelsForShot, getWardrobeCandidatesForShot, resolveOutfitSelectionsForShot, resolveShotReferenceImages, updateShotWardrobeSelection } from '../../wardrobe.ts';
-import { alignShotToConcept } from '../../conceptMatch.ts';
+import { getAgeCandidatesForShot, getOutfitLabelsForShot, resolveOutfitSelectionsForShot, resolveShotReferenceImages } from '../../wardrobe.ts';
+import { alignShotToConcept, matchesRefName } from '../../conceptMatch.ts';
+import { ShotLooks } from './ShotLooks.tsx';
 import { getSessionWriters } from '../../../project/lifecycle/sessionWriters.ts';
 import { getDirectorPersonaMeta, getDirectorPersonas, getShowPersonas } from '../../personas.ts';
 import { observer } from '../../../state/observer.ts';
@@ -16,7 +17,8 @@ export const ShotCardBody = observer(function ShotCardBody({ shot }: {
     const setShotPrompts = getSessionWriters().setShotPrompts;
     const directorPersonaMeta = getDirectorPersonaMeta();
     const directorPersonas = getDirectorPersonas();
-    const wardrobeCandidates = getWardrobeCandidatesForShot(shot);
+    const ages = getAgeCandidatesForShot(shot);
+    const ageOf = (name: string) => ages.find(({ character }) => matchesRefName(character.name, name))?.chosen?.age;
     const outfitLabels = getOutfitLabelsForShot(shot);
     return (
         <div className="p-4 flex-grow flex flex-col">
@@ -72,7 +74,7 @@ export const ShotCardBody = observer(function ShotCardBody({ shot }: {
             })()}
             <div className="mt-3 pt-2 flex flex-wrap gap-1">
                 {shot.characters.map((char, i) => (
-                    <span key={i} className="text-[10px] px-1.5 py-0.5 bg-purple-500/10 text-purple-300 rounded border border-purple-500/20">{char}</span>
+                    <span key={i} className="text-[10px] px-1.5 py-0.5 bg-purple-500/10 text-purple-300 rounded border border-purple-500/20">{char}{ageOf(char) !== undefined && ` · Age ${ageOf(char)}`}</span>
                 ))}
                 {shot.environment && (
                     <span className="text-[10px] px-1.5 py-0.5 bg-teal-500/10 text-teal-300 rounded border border-teal-500/20">{shot.environment}</span>
@@ -81,51 +83,7 @@ export const ShotCardBody = observer(function ShotCardBody({ shot }: {
                     <span key={i} className="text-[10px] px-1.5 py-0.5 bg-pink-500/10 text-pink-300 rounded border border-pink-500/20">{prod}</span>
                 ))}
             </div>
-            {wardrobeCandidates.length > 0 && (
-                <div className="mt-2 p-2 bg-gray-900/60 border border-gray-700 rounded space-y-2">
-                    <div className="text-[10px] text-amber-300 uppercase tracking-wider font-bold">
-                        Wardrobe Override (Optional)
-                    </div>
-                    <div className="space-y-1.5">
-                        {wardrobeCandidates.map(({ character, outfits, selectedOutfitId, autoOutfitId, autoReason }) => {
-                            const effectiveAuto = autoOutfitId ? outfits.find((item) => item.id === autoOutfitId) : null;
-                            return (
-                                <div key={`${shot.shot}-wardrobe-${character.id}`} className="space-y-1">
-                                    <div className="flex items-center gap-2">
-                                        <span className="text-[10px] text-gray-300 min-w-[72px]">{character.name}</span>
-                                        <select
-                                            value={selectedOutfitId || '__auto__'}
-                                            onChange={(event) => {
-                                                const value = event.target.value;
-                                                updateShotWardrobeSelection(
-                                                    shot.shot,
-                                                    character.id,
-                                                    value === '__auto__' ? undefined : value
-                                                );
-                                            }}
-                                            className="flex-1 bg-gray-800 text-white text-[10px] p-1.5 rounded border border-gray-600 focus:border-amber-500"
-                                        >
-                                            <option value="__auto__">
-                                                {effectiveAuto ? `Auto (${effectiveAuto.name})` : 'Auto'}
-                                            </option>
-                                            {outfits.map((outfit) => (
-                                                <option key={`${shot.shot}-${character.id}-${outfit.id}`} value={outfit.id}>
-                                                    {outfit.name}
-                                                </option>
-                                            ))}
-                                        </select>
-                                    </div>
-                                    {!selectedOutfitId && autoReason && (
-                                        <div className="pl-[80px] text-[9px] text-amber-200/90">
-                                            {autoReason}
-                                        </div>
-                                    )}
-                                </div>
-                            );
-                        })}
-                    </div>
-                </div>
-            )}
+            <ShotLooks shot={shot} />
             {outfitLabels.length > 0 && (
                 <div className="mt-2 text-[10px] text-amber-300 uppercase tracking-wider font-bold">
                     Wardrobe: <span className="text-gray-200 font-semibold normal-case tracking-normal">{outfitLabels.join(' · ')}</span>

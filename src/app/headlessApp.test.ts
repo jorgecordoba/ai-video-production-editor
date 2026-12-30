@@ -1304,3 +1304,12 @@ test('Undo keeps what was typed after AI wrote (#228)', () => withPrompts(async 
   app.prompts.undoPromptWriting('mara');
   assert.equal(mara().prompt, 'Of AI, and mine');
 }));
+
+test('the age of a character in a shot is saved with the project (#242)', async () => {
+  await project('/p/ages', 'Mara walks');
+  app.session.setShotPrompts((shots: object[]) => shots.map((shot) => ({ ...shot, ageSelections: { mara: 'a12' } })));
+  await agent.project_save({});
+  await agent.project_new({});
+  await agent.project_open({ folderPath: '/p/ages' });
+  assert.deepEqual(projectStore.now().shotPrompts.map(({ ageSelections }) => ageSelections), [{ mara: 'a12' }]);
+});

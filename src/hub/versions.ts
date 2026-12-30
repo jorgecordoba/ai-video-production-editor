@@ -1,3 +1,4 @@
+import { agesOfFrame } from '../utils/shotAge.ts';
 import type { AngleMetadata, ReferenceItem, ShotPrompt } from '../types';
 import { buildAngleMetaFromUrls } from './prompts/presets.ts';
 import { hub, setCompareState } from './state.ts';
@@ -77,7 +78,7 @@ export const applyShotVersion = (
     shot: ShotPrompt,
     nextUrl: string,
     modelLabel?: string | null
-): Pick<ShotPrompt, 'imageUrl' | 'imageVersions' | 'selectedVersionIndex' | 'generatedBy'> => {
+): Pick<ShotPrompt, 'imageUrl' | 'imageVersions' | 'selectedVersionIndex' | 'generatedBy' | 'frameAges'> => {
     const generatedBy = modelLabel === null ? undefined : modelLabel ?? shot.generatedBy;
     const list = buildVersionList(shot.imageVersions, shot.imageUrl);
     const nextList = list.includes(nextUrl) ? list : [...list, nextUrl];
@@ -86,6 +87,10 @@ export const applyShotVersion = (
         imageVersions: nextList,
         selectedVersionIndex: nextList.indexOf(nextUrl),
         generatedBy,
+        // Another version has its own record, or is taken as of the main ages; one brought by the user is for the ages of now; a retouch shows what the frame did.
+        frameAges: nextUrl === shot.imageUrl ? shot.frameAges
+            : list.includes(nextUrl) ? (shot.imageRecords?.[nextUrl] || !shot.ageSelections ? undefined : {})
+                : modelLabel === null ? undefined : agesOfFrame(shot),
     };
 };
 

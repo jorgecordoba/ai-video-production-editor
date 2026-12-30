@@ -19,6 +19,7 @@ import {
 import { selectShotFilmingImages } from './filming.ts';
 import { buildShotStylePrompt } from './personas.ts';
 import { projectStore } from '../project/session.ts';
+import { agesOfShot } from './wardrobe.ts';
 import { getSessionWriters } from '../project/lifecycle/sessionWriters.ts';
 import { handleError, pushUiStatus } from './status.ts';
 import { formatShotLabel } from './scenes.ts';
@@ -42,6 +43,7 @@ export const handleRefineShotPrompt = async (shotNumber: number, kind: 'video' |
         shot.description?.trim() ? `Description: ${shot.description.trim()}` : '',
         kind === 'video' && shot.prompt?.trim() ? `Frame prompt (the first frame): ${shot.prompt.trim()}` : '',
         `Cast: ${aligned.characters.length ? aligned.characters.join(', ') : 'nobody (no people in this shot)'}`,
+        agesOfShot(shot),
         // The images as the model receives them (#65), so a refine keeps the right Image numbers (early, so the 4,000-character cap keeps it).
         kind === 'video' ? (() => {
             const images = asStarted(() => selectShotFilmingImages(shot, settings));

@@ -1234,6 +1234,12 @@ export type ShotPrompt = {
   motionPromptIsGenerating?: boolean;
   directorPersonaOverride?: string;
   outfitSelections?: Record<string, string>;
+  /** The age each character has in this shot (character id → age variant id), when it is not the main one (#242). */
+  ageSelections?: Record<string, string>;
+  /** The ages its frame was made with, when others were chosen since (#242). Gone with a new frame, whose `imageRecords` say it. */
+  frameAges?: Record<string, string>;
+  /** The same for its start and end frames. */
+  edgeAges?: Record<string, string>;
   motionReferenceUrl?: string;
   cameraMovementPreset?: string;
   motionControlMode?: 'std' | 'pro';

@@ -22,6 +22,8 @@ import {
 import { DEFAULT_RELIGHT_SETTINGS } from './prompts/style.ts';
 import { handleError, pushUiStatus, setError } from './status.ts';
 import { projectStore, setMediaItems } from '../project/session.ts';
+import { swimwearProblem } from '../utils/characterAge.ts';
+import { ageProblemInShot } from './wardrobe.ts';
 import { getSessionWriters } from '../project/lifecycle/sessionWriters.ts';
 import { getLatestShotsRef } from './runwayTasks.ts';
 import { rememberStart } from '../state/store.ts';
@@ -128,8 +130,15 @@ export const handleRelightApply = async () => {
     const relightShot = activeRelight.target.kind === 'shot' ? (activeRelight.target as { shot: number }).shot : null;
     if (relightShot !== null) markRetouching(relightShot, true);
     try {
-        const baseImage = await getBase64FromUrl(activeRelight.imageUrl);
         const relightPrompt = buildRelightPrompt(asStarted(() => buildRelightSettings()));
+        const refused = asStarted(() => {
+            const { shotPrompts, references } = projectStore.get();
+            const shot = shotPrompts.find((entry) => entry.shot === relightShot);
+            const reference = activeRelight.target.kind === 'reference' ? references.find(({ id }) => id === (activeRelight.target as { id: string }).id) : undefined;
+            return shot ? ageProblemInShot(shot, () => [{ url: activeRelight.imageUrl }])(relightPrompt) : reference ? swimwearProblem(reference, relightPrompt) : '';
+        });
+        if (refused) throw new Error(refused);
+        const baseImage = await getBase64FromUrl(activeRelight.imageUrl);
         const modelLabel = relightModel === 'gemini' ? 'Gemini 3 Pro' : 'Replicate (Qwen Edit)';
         const item = relightModel === 'gemini'
             ? await relightImageWithGemini3Pro(relightPrompt, baseImage, referenceAspectRatio, imageSize)

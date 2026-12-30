@@ -133,6 +133,7 @@ test('records from a project file are checked: bad shapes, unsafe keys and paths
   assert.equal(sanitizeTakeRecord({ ...good, images: null }), null);
   assert.equal(sanitizeTakeRecord(null), null);
   assert.equal(sanitizeTakeRecord(good)?.images.length, 1);
+  assert.deepEqual(sanitizeTakeRecord({ ...good, ages: { mara: 'a12' } })?.ages, { mara: 'a12' }, 'the ages of the frame are lost on opening (#242)');
   const resolve = (path: string) => `file:///proj/${path}`;
   const loaded = takeRecordsFromSave({
     'project-file:videos/a.mp4': good,

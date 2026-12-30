@@ -383,11 +383,11 @@ export const ShotAdvancedWindow: React.FC<Props> = (props) => {
           <div className="grid grid-cols-2 gap-3">
             <FrameSlot title="Start frame" url={startFrameUrl} clearable={Boolean(shot.startFrameUrl)} libraryImages={props.libraryImages}
               note={endFrameOnly ? 'Not sent: this shot films from its end frame alone.' : !flags.isTextOnlyVideoModel && !flags.usesStartFrame && startFrameUrl ? 'References mode: sent as Image 1, not as a keyframe.' : shot.startFrameUrl ? undefined : shot.imageUrl ? 'Storyboard frame' : undefined}
-              onSet={(url) => props.onChange({ startFrameUrl: url })} />
+              onSet={(url) => props.onChange({ startFrameUrl: url, edgeAges: shot.endFrameUrl ? shot.edgeAges : undefined })} />
             <FrameSlot title="End frame" url={shot.endFrameUrl} libraryImages={props.libraryImages}
               note={shot.endFrameUrl && !flags.usesEndFrame ? 'This model or mode does not send an end frame.'
                 : shot.endFrameUrl && settings.videoModel === GEMINI_OMNI_FLASH_MODEL && !startFrameUrl ? 'Not sent: Gemini Omni Flash takes an end frame only with a start frame.' : undefined}
-              onSet={(url) => props.onChange({ endFrameUrl: url })} />
+              onSet={(url) => props.onChange({ endFrameUrl: url, edgeAges: shot.startFrameUrl ? shot.edgeAges : undefined })} />
           </div>
           {flags.filmsFromEndFrameAlone && (
             <label className="flex items-start gap-2 text-[11px] text-gray-300" data-testid="advanced.end-frame-only"

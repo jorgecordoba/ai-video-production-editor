@@ -14,6 +14,10 @@ import { projectStore } from '../project/session.ts';
 import { formatShotLabel } from './scenes.ts';
 import { app } from '../app/appState.ts';
 import { getSessionWriters } from '../project/lifecycle/sessionWriters.ts';
+import { isRecord } from '../utils/savedLists.ts';
+import { referenceForImageUrl } from '../utils/shotContextComposer.ts';
+import { showsAdultGarment } from '../utils/characterAge.ts';
+import { ageInShot, agesText, minorInShotProblem, agesOfFrame, framesOfOtherAge, otherAgePictures, showsOtherAge, referencesInShot } from '../utils/shotAge.ts';
 
 export const WARDROBE_KEYWORDS = [
     'wedding', 'funeral', 'gala', 'party', 'formal', 'casual', 'uniform', 'suit', 'dress',
@@ -267,6 +271,9 @@ export const getAutoOutfitDecisionForShot = (shot: ShotPrompt, character: Refere
 export const pickOutfitForShot = (shot: ShotPrompt, character: ReferenceItem) =>
         getAutoOutfitDecisionForShot(shot, character).outfit;
 
+/** "Mara · 12 years old" where the shot shows another age. */
+const withAge = (shot: ShotPrompt, ref: ReferenceItem) => { const chosen = ageInShot(shot, ref); return chosen ? `${ref.name} · ${chosen.age} years old` : ref.name; };
+
 /**
  * The concept images a shot is generated with, most important first: each character, then their
  * chosen outfit, the location (the angle nearest the shot's camera yaw), then props and products.
@@ -276,7 +283,7 @@ export const resolveShotReferenceImages = (
     alignedShot: ShotPrompt,
     outfitSelections?: Record<string, string>,
 ) => {
-    const { references } = projectStore.get();
+    const references = referencesInShot(shot, projectStore.get().references);
     const items: Array<{ url: string; label: string; kind: 'character' | 'outfit' | 'environment' | 'prop' }> = [];
     const add = (url: string | null | undefined, label: string, kind: 'character' | 'outfit' | 'environment' | 'prop') => {
         if (url && !items.some((item) => item.url === url)) items.push({ url, label, kind });
@@ -285,7 +292,7 @@ export const resolveShotReferenceImages = (
         const ref = findRefByName(references, name, (r) => r.type === 'character' && Boolean(r.imageUrl));
         if (!ref) return;
         // A three-view sheet carries identity, outfit and proportions better than a single image.
-        add(ref.characterSheetUrl || ref.imageUrl, ref.characterSheetUrl ? `${ref.name} · reference sheet` : ref.name, 'character');
+        add(ref.characterSheetUrl || ref.imageUrl, ref.characterSheetUrl ? `${ref.name} · reference sheet` : withAge(shot, ref), 'character');
         const outfit = ref.outfits?.find((item) => item.id === outfitSelections?.[ref.id]);
         if (outfit?.imageUrl) add(outfit.imageUrl, `${ref.name} · ${outfit.name}`, 'outfit');
     });
@@ -305,7 +312,7 @@ export const resolveShotReferenceImages = (
  * turn so a model's limit does not keep only the first one's. A reference sheet already shows them.
  */
 export const resolveShotCharacterViews = (alignedShot: ShotPrompt): Array<{ url: string; label: string }> => {
-    const { references } = projectStore.get();
+    const references = referencesInShot(alignedShot, projectStore.get().references);
     const { projectPath } = app.get();
     const perCharacter = (alignedShot.characters || []).flatMap((name) => {
         const ref = findRefByName(references, name, (r) => r.type === 'character' && Boolean(r.imageUrl));
@@ -320,23 +327,35 @@ export const resolveShotCharacterViews = (alignedShot: ShotPrompt): Array<{ url:
 };
 
 /** The shot's labelled reference list: its own edited list from the Advanced window, else the automatic one. */
-export const resolveShotFilmingReferences = (shot: ShotPrompt): ShotFilmingReference[] =>
-    {
+export const resolveShotFilmingReferences = (shot: ShotPrompt): ShotFilmingReference[] => {
     const { references } = projectStore.get();
-    return shot.filmingReferences ?? buildAutoShotReferences({
-            concept: resolveShotReferenceImages(shot, alignShotToConcept(shot, references), shot.outfitSelections),
-            // Context References that name a character outside the shot's cast are not sent.
-            // Nor the app's own identity copies of cast characters: Concept sends them (#66).
-            context: (() => {
-                const cast = alignShotToConcept(shot, references).characters;
-                return withoutCastIdentityCopies(withoutOffCastCharacters(shot.contextReferences, references, cast), references, cast);
-            })(),
-            burst: shot.burstFrame?.prompt?.trim() ? shot.burstFrame.references : undefined,
-        });
+    const concept = resolveShotReferenceImages(shot, alignShotToConcept(shot, references), shot.outfitSelections);
+    const list = shot.filmingReferences ?? buildAutoShotReferences({
+        concept,
+        // Context References that name a character outside the shot's cast are not sent.
+        // Nor the app's own identity copies of cast characters: Concept sends them (#66).
+        context: (() => {
+            const cast = alignShotToConcept(shot, references).characters;
+            return withoutCastIdentityCopies(withoutOffCastCharacters(shot.contextReferences, references, cast), references, cast);
+        })(),
+        burst: shot.burstFrame?.prompt?.trim() ? shot.burstFrame.references : undefined,
+    });
+    const gone = picturesAtOtherAges(shot);
+    if (gone.size === 0) return list;
+    // An age was chosen: in a list edited by hand its picture takes the place of the other one, ticked or not as that was.
+    const there = new Set(list.map(({ url }) => url));
+    return list.flatMap((item) => {
+        if (!gone.has(item.url)) return [item];
+        const owner = referenceForImageUrl(references, item.url);
+        const url = owner && ageInShot(shot, owner)?.imageUrl;
+        if (!owner || !url || there.has(url)) return [];
+        there.add(url);
+        return [{ ...item, url, label: withAge(shot, owner) }];
+    });
 };
 
 export const resolveOutfitSelectionsForShot = (shot: ShotPrompt, alignedShot: ShotPrompt) => {
-    const { references } = projectStore.get();
+    const references = referencesInShot(shot, projectStore.get().references);
     const shotForSelection = {
         ...shot,
         characters: alignedShot.characters,
@@ -371,19 +390,24 @@ export const resolveOutfitSelectionsForShot = (shot: ShotPrompt, alignedShot: Sh
 };
 
 export const getWardrobeCandidatesForShot = (shot: ShotPrompt) => {
-    const { references } = projectStore.get();
+    const { references: all } = projectStore.get();
+    const references = referencesInShot(shot, all);
     const byCharacterId = new Map<string, {
         character: ReferenceItem;
         outfits: CharacterOutfit[];
         selectedOutfitId?: string;
         autoOutfitId?: string;
         autoReason?: string;
+        /** Outfits with swimwear or underwear, not used for somebody not known to be 18 or more. */
+        hidden: number;
     }>();
     (shot.characters || []).forEach((charName) => {
         const character = references.find(ref => ref.type === 'character' && matchesRefName(ref.name, charName));
         if (!character) return;
-        const outfits = (character.outfits || []).filter(outfit => outfit.name || outfit.prompt || outfit.description);
-        if (outfits.length === 0) return;
+        const named = (ref: ReferenceItem | undefined) => (ref?.outfits || []).filter(outfit => outfit.name || outfit.prompt || outfit.description);
+        const outfits = named(character);
+        const hidden = named(all.find(({ id }) => id === character.id)).length - outfits.length;
+        if (outfits.length + hidden === 0) return;
         const explicitId = shot.outfitSelections?.[character.id];
         const explicitOutfit = explicitId ? outfits.find(outfit => outfit.id === explicitId) : null;
         const autoDecision = getAutoOutfitDecisionForShot(shot, character);
@@ -394,6 +418,7 @@ export const getWardrobeCandidatesForShot = (shot: ShotPrompt) => {
             selectedOutfitId: explicitOutfit?.id,
             autoOutfitId: autoOutfit?.id,
             autoReason: autoDecision.reason,
+            hidden,
         });
     });
     return Array.from(byCharacterId.values());
@@ -418,7 +443,7 @@ export const updateShotWardrobeSelection = (shotNumber: number, characterId: str
 };
 
 export const getOutfitLabelsForShot = (shot: ShotPrompt) => {
-    const { references } = projectStore.get();
+    const references = referencesInShot(shot, projectStore.get().references);
     const labels: string[] = [];
     const seenCharacters = new Set<string>();
     (shot.characters || []).forEach((charName) => {
@@ -436,3 +461,100 @@ export const getOutfitLabelsForShot = (shot: ShotPrompt) => {
     });
     return labels;
 };
+
+/** Shots and references are replaced, never changed, so the cast of one is looked up once: a long film compares every shot with every other. */
+const casts = new WeakMap<ReferenceItem[], WeakMap<ShotPrompt, ReferenceItem[]>>();
+/** The characters of the shot, also those with no picture yet. */
+export const castIn = (shot: ShotPrompt, references: ReferenceItem[]): ReferenceItem[] => {
+    const known = casts.get(references) ?? new WeakMap<ShotPrompt, ReferenceItem[]>();
+    casts.set(references, known);
+    const cast = known.get(shot) ?? alignShotToConcept(shot, references).characters.flatMap((name) => findRefByName(references, name, (ref) => ref.type === 'character') ?? []);
+    known.set(shot, cast);
+    return cast;
+};
+/** Another shot shows somebody of this one at another age: nothing of it is a model for this one. */
+export const hasOtherAges = (other: ShotPrompt, shot: ShotPrompt): boolean => {
+    if (!other.ageSelections && !shot.ageSelections) return false;
+    const { references } = projectStore.get();
+    const here = new Set(castIn(shot, references));
+    return showsOtherAge(other, shot, castIn(other, references).filter((ref) => here.has(ref)));
+};
+const picturesOfShot = (shot: ShotPrompt) => [shot.imageUrl, ...(shot.imageVersions || []), shot.startFrameUrl, shot.endFrameUrl, shot.videoUrl, ...(shot.videoVersions || [])].filter((url): url is string => Boolean(url));
+/** Every picture that shows somebody of this shot at another age: those of Concept, and the frames and takes of other shots. */
+export const picturesAtOtherAges = (shot: ShotPrompt): Set<string> => {
+    const { references, shotPrompts } = projectStore.get();
+    const own = otherAgePictures(shot, references);
+    if (!shotPrompts.some(({ ageSelections }) => ageSelections)) return own;
+    for (const other of shotPrompts) {
+        // Its own frame has its own rule (`frameAges`), also when a copy of the shot shares it.
+        if (other.shot !== shot.shot && hasOtherAges(other, shot)) for (const url of picturesOfShot(other)) if (url !== shot.imageUrl) own.add(url);
+    }
+    return own;
+};
+/** What a text about this shot must say of the ages chosen in it, or ''. */
+export const agesOfShot = (shot: ShotPrompt): string => agesText(shot, castIn(shot, projectStore.get().references));
+
+/** Without the pictures that show somebody of this shot at another age. */
+export const withoutOtherAges = <T extends { imageUrl?: string | null }>(shot: ShotPrompt, items: T[]): T[] => {
+    const others = picturesAtOtherAges(shot);
+    return items.filter(({ imageUrl }) => !imageUrl || !others.has(imageUrl));
+};
+
+/** A name of the cast with nobody in Concept: it has no age either. */
+const unknownIn = (shot: ShotPrompt, references: ReferenceItem[]) => (shot.characters || []).find((name) => name?.trim() && !findRefByName(references, name, (ref) => ref.type === 'character'));
+
+/** The rule of the age for whatever this shot sends: its text, those of `pictures` that are not left out, and `moreText` that goes besides. */
+export const ageProblemInShot = (shot: ShotPrompt, pictures: () => ReadonlyArray<{ url: string }> = () => [], moreText = '') => {
+    const { references, shotPrompts } = projectStore.get();
+    const cast = castIn(shot, references);
+    const others = picturesAtOtherAges(shot);
+    const unknown = unknownIn(shot, references);
+    return (text: string, leftOut: readonly string[] = [], alsoSent: ReadonlyArray<{ url: string }> = []) => {
+        const sent = [...pictures(), ...alsoSent].map(({ url }) => url).filter((url) => !leftOut.includes(url));
+        // As they are now: an age can be corrected, or the frame kept, while the review is open.
+        const now = projectStore.now();
+        const frame = now.shotPrompts.find((entry) => entry.shot === shot.shot && entry.imageUrl === shot.imageUrl) ?? shot;
+        if (framesOfOtherAge(frame, references).some((url) => sent.includes(url))) return 'Nothing was sent: a frame of this shot is from before the age of a character was changed. Make it again, or press "keep it" in its card in Storyboard.';
+        if (sent.some((url) => others.has(url))) return 'Nothing was sent: a picture, frame or clip of this shot shows a character at another age than the one chosen in it. Change it, or the age.';
+        const whole = `${text} . ${moreText}`;
+        const byId = new Map(now.references.map((ref) => [ref.id, ref]));
+        const current = (list: ReferenceItem[]) => list.map((ref) => byId.get(ref.id) ?? ref);
+        const problem = minorInShotProblem(shot, cast, references, whole, sent) || minorInShotProblem(shot, current(cast), current(references), whole, sent);
+        if (problem || !showsAdultGarment([whole])) return problem;
+        if (unknown) return `Nothing was sent: the text mentions swimwear or underwear, which needs ${unknown} to be in Concept with an age of 18 or more. Add them, or take it out of the text.`;
+        const from = shotPrompts.find((other) => other.shot !== shot.shot && picturesOfShot(other).some((url) => sent.includes(url)) && (unknownIn(other, references) || minorInShotProblem(other, castIn(other, references), references, whole)));
+        return from ? `Nothing was sent: the text mentions swimwear or underwear, and a picture comes from shot ${formatShotLabel(from)}, which shows somebody under 18 or with no age. Take it out of the text, or change the picture.` : '';
+    };
+};
+
+/** The ages to choose from in this shot, for the cast that has more than one. */
+export const getAgeCandidatesForShot = (shot: ShotPrompt) => {
+    const { references } = projectStore.get();
+    return [...new Set((shot.characters || []).flatMap((name) => references.find((ref) => ref.type === 'character' && matchesRefName(ref.name, name)) ?? []))]
+        .map((character) => ({ character, ages: (Array.isArray(character.ageVariants) ? character.ageVariants : []).filter((variant) => isRecord(variant) && typeof variant.age === 'number' && typeof variant.label === 'string') }))
+        .filter(({ ages }) => ages.length)
+        .map(({ character, ages }) => ({ character, ages, chosen: ageInShot(shot, character) }));
+};
+
+export const updateShotAge = (shotNumber: number, characterId: string, ageId?: string) => getSessionWriters().setShotPrompts((shots) => shots.map((shot) => {
+    if (shot.shot !== shotNumber) return shot;
+    const { [characterId]: _before, ...others } = isRecord(shot.ageSelections) ? shot.ageSelections as Record<string, string> : {};
+    const ages = ageId ? { ...others, [characterId]: ageId } : others;
+    const before = _before ? { ...others, [characterId]: _before } : others;
+    return {
+        ...shot,
+        ageSelections: Object.keys(ages).length ? ages : undefined,
+frameAges: shot.imageUrl ? agesOfFrame(shot) ?? before : undefined,
+        edgeAges: shot.startFrameUrl || shot.endFrameUrl ? shot.edgeAges ?? before : undefined,
+        // Written by AI for the age of before.
+        continuityRefinedPrompt: undefined,
+        continuityRefinementSummary: undefined,
+        continuityRefinementPasses: undefined,
+        filmingContinuityRefinedPrompt: undefined,
+        filmingContinuityRefinementSummary: undefined,
+        filmingContinuityRefinementPasses: undefined,
+    };
+}));
+
+/** The user looked: the frame shows the ages of now. */
+export const confirmFrameAges = (shotNumber: number) => getSessionWriters().setShotPrompts((shots) => shots.map((shot) => (shot.shot === shotNumber ? { ...shot, frameAges: { ...(shot.ageSelections || {}) }, edgeAges: undefined } : shot)));

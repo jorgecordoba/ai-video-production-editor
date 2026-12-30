@@ -105,6 +105,7 @@ export const referenceForImageUrl = (references: ReferenceItem[], url: string | 
   url ? references.find((ref) => ref.imageUrl === url || ref.characterSheetUrl === url
     || (ref.outfits || []).some((outfit) => outfit.imageUrl === url)
     || (ref.multiAngleUrls || []).includes(url)
+    || (ref.ageVariants || []).some((variant) => variant.imageUrl === url)
     || ref.worldThumbnailUrl === url || ref.worldPanoramaUrl === url) : undefined;
 
 /**

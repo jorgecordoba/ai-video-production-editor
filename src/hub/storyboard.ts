@@ -15,6 +15,7 @@ import { rememberStart } from '../state/store.ts';
 import { handleError, pushUiStatus, setError } from './status.ts';
 import { archiveMediaOfShotsGone, confirmReplacingShots } from './shotEdit.ts';
 import { hub, setIsLoading, setStoryboardSceneView } from './state.ts';
+import { referencesInShot } from '../utils/shotAge.ts';
 import { alignShotToConcept, buildContextReferencesFromConcept } from './conceptMatch.ts';
 import { getHighestShotNumber, getProjectSession, projectStore } from '../project/session.ts';
 import { app, setSceneWallState } from '../app/appState.ts';
@@ -245,7 +246,7 @@ export const handleSyncContextWithConcept = () => {
             characters: alignedShot.characters,
             environment: alignedShot.environment,
             products: alignedShot.products,
-            contextReferences: buildContextReferencesFromConcept(alignedShot, references),
+            contextReferences: buildContextReferencesFromConcept(alignedShot, referencesInShot(shot, references)),
         };
     }));
     setError('Context references synced with Concept.');
@@ -303,7 +304,7 @@ export const handleSyncContextWithConceptAI = async () => {
                 characters,
                 products,
                 environment,
-                contextReferences: buildContextReferencesFromConcept(alignedShot, references),
+                contextReferences: buildContextReferencesFromConcept(alignedShot, referencesInShot(shot, references)),
             };
         }));
         setError('AI context sync complete.');

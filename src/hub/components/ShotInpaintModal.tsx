@@ -3,6 +3,7 @@ import React from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { inpaintWithFlux2Pro, inpaintWithNanoBanana, inpaintWithZTurboInpaint } from '../../services/replicateService';
 import { editImageWithFalGrokImagine, editImageWithFalNanoBanana2 } from '../../services/falAiService';
+import { ageProblemInShot } from '../wardrobe.ts';
 import { HubWindow } from './HubWindow.tsx';
 
 export const ShotInpaintModal: React.FC<{
@@ -157,6 +158,8 @@ export const ShotInpaintModal: React.FC<{
             setStatus('Paint a mask before inpainting.');
             return;
         }
+        const refused = ageProblemInShot(shot, () => [{ url: shot.imageUrl! }])(inpaintPrompt);
+        if (refused) { setStatus(refused); return; }
         const maskedDataUrl = buildMaskedImageDataUrl();
         if (!maskedDataUrl) return;
         setIsInpainting(true);

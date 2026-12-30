@@ -1,3 +1,5 @@
+import { agesOfFrame } from './shotAge.ts';
+import { isRecord } from './savedLists.ts';
 import { unknownFieldsOf } from './unknownFields.ts';
 import { samePassage } from './scriptPassages.ts';
 import type { MediaArchiveOrigin, MediaItem, ReferenceItem, ShotPrompt } from '../types';
@@ -184,6 +186,20 @@ export type MergePlan = {
     scenes: Array<number | null>;
 };
 
+/** The ages of the parts (#242), the earlier one first. Text that AI wrote for other ages goes. */
+const mergedAges = (parts: ShotPrompt[], imageUrl: string | null | undefined): Partial<ShotPrompt> => {
+    if (!parts.some((shot) => shot.ageSelections)) return {};
+    const ages: Record<string, string> = Object.assign({}, ...[...parts].reverse().map((shot) => (isRecord(shot.ageSelections) ? shot.ageSelections : {})));
+    const ofFrame = parts.find((shot) => imageUrl && versionsOf(shot.imageVersions, shot.imageUrl).includes(imageUrl));
+    const same = Object.keys(ages).every((id) => parts[0].ageSelections?.[id] === ages[id]);
+    return {
+        ageSelections: Object.keys(ages).length ? ages : undefined,
+        frameAges: ofFrame ? agesOfFrame({ ...ofFrame, imageUrl: imageUrl || undefined }) ?? (ofFrame.ageSelections || {}) : undefined,
+        edgeAges: parts.map((shot) => (shot.startFrameUrl || shot.endFrameUrl ? shot.edgeAges ?? (shot.ageSelections || {}) : undefined)).find(Boolean),
+        ...(same ? {} : { continuityRefinedPrompt: undefined, filmingContinuityRefinedPrompt: undefined }),
+    };
+};
+
 /** Which shot survives a merge and which scenes are involved. Null when fewer than 2 shots match. */
 export const planShotMerge = (shots: Shot[], shotNumbers: number[]): MergePlan | null => {
     const wanted = new Set(shotNumbers);
@@ -237,6 +253,7 @@ export const mergeShots = <T extends ShotPrompt>(shots: T[], shotNumbers: number
         products: unique(parts.flatMap((shot) => shot.products || [])),
         visualTriggers: unique(parts.flatMap((shot) => shot.visualTriggers || [])),
         environment: firstOf('environment') ?? null,
+        ...mergedAges(parts, imageUrl),
         contextReferences,
         imageUrl,
         imageVersions: imageVersions.length ? imageVersions : undefined,

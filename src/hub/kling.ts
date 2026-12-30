@@ -14,6 +14,8 @@ import { formatShotLabel } from './scenes.ts';
 import { getLatestShotsRef } from './runwayTasks.ts';
 import { getGlobalFilmingSettings } from './filmingSettings.ts';
 import { alignShotToConcept, findRefByName, normalizeRefName } from './conceptMatch.ts';
+import { resolveShotFilmingReferences } from './wardrobe.ts';
+import { referencesInShot } from '../utils/shotAge.ts';
 
 export const KLING_MULTI_FRAME_SLOT_COUNT = 4;
 
@@ -282,7 +284,8 @@ export const parseElementList = (value: string): string[] => {
 };
 
 export const buildKlingBindingsForShot = async (shot: ShotPrompt, settings: FilmingModelSettings = getGlobalFilmingSettings()): Promise<Array<KlingElement & { url: string }>> => {
-    const { references } = projectStore.get();
+    // At the age of this shot (#242).
+    const references = referencesInShot(shot, projectStore.get().references);
     if (!settings.klingBindConceptElements) {
         return [];
     }
@@ -298,7 +301,7 @@ export const buildKlingBindingsForShot = async (shot: ShotPrompt, settings: Film
     );
     // A reference list edited in the Advanced window decides: only its ticked Concept images are
     // bound, each with the exact image chosen there (sheet, outfit or view), not the base image.
-    const editedList = shot.filmingReferences;
+    const editedList = shot.filmingReferences && resolveShotFilmingReferences(shot);
     const matched: Array<{ name: string; url: string }> = (editedList
         ? editedList
             .filter((entry) => entry.enabled !== false && entry.source === 'concept' && entry.url)
@@ -319,7 +322,7 @@ export const buildKlingBindingsForShot = async (shot: ShotPrompt, settings: Film
 };
 
 export const buildVeoElementsHintForShot = (shot: ShotPrompt, settings: FilmingModelSettings = getGlobalFilmingSettings()) => {
-    const { references } = projectStore.get();
+    const references = referencesInShot(shot, projectStore.get().references);
     const manual = parseElementList(settings.veoElementsText);
     const conceptBound = settings.veoBindConceptElements
         ? references

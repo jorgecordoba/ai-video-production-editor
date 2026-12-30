@@ -140,6 +140,8 @@ export type FilmingTakeRecord = {
   images: Array<{ label: string; purpose: string; kind: FilmingReviewImage['kind'] }>;
   /** Reference audio clips sent, by name (#58). */
   audio?: string[];
+  /** The ages chosen in the shot (#242); missing: the main ones. */
+  ages?: Record<string, string>;
 };
 
 /** Image URLs are not kept on the record (they can be large data URLs); labels and roles are. */

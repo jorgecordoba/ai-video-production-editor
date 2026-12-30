@@ -1,4 +1,6 @@
-import type { ReferenceItem } from '../../../types';
+import type { CharacterAgeVariant, ReferenceItem } from '../../../types';
+import { isRecord } from '../../../utils/savedLists.ts';
+import { projectStore } from '../../../project/session.ts';
 import { observer } from '../../../state/observer.ts';
 import { addAgeVariant, AGE_PRESETS, generateAgeVariant, generateAllAgeVariants, removeAgeVariant } from '../../ageVariants.ts';
 import { patchReference } from '../../references.ts';
@@ -8,8 +10,13 @@ import { BaseAgeField } from './BaseAgeField.tsx';
 /** The ages of one character: in the tab Ages of the cast and in the sheet. */
 export const CharacterAgesPanel = observer(function CharacterAgesPanel({ character }: { character: ReferenceItem }) {
     const { id, name, imageUrl, baseAge } = character;
-    const variants = character.ageVariants || [];
+    const variants = (Array.isArray(character.ageVariants) ? character.ageVariants : []).filter(isRecord) as CharacterAgeVariant[];
     const pending = variants.filter((variant) => !variant.imageUrl && !variant.isGenerating).length;
+    const remove = (variant: CharacterAgeVariant) => {
+        const shots = projectStore.now().shotPrompts.filter(({ ageSelections }) => ageSelections?.[id] === variant.id).length;
+        if (shots && !window.confirm(`Remove "${variant.label}"? ${shots} shot${shots === 1 ? ' uses' : 's use'} it; the next pictures show the main age. Undo brings it back.`)) return;
+        removeAgeVariant(id, variant.id);
+    };
     return (
         <>
             <div className="char-form__bar">
@@ -37,7 +44,7 @@ export const CharacterAgesPanel = observer(function CharacterAgesPanel({ charact
                                 <div className="fx-tile__actions">
                                     <button type="button" className="fx-tile__action fx-tile__action--primary" onClick={() => void generateAgeVariant(id, variant.id)} disabled={variant.isGenerating || !imageUrl} title={variant.imageUrl ? 'Generate again' : undefined} aria-label={variant.imageUrl ? 'Generate again' : undefined}>{variant.imageUrl ? 'Again' : 'Generate'}</button>
                                     {variant.imageUrl && <button type="button" className="fx-tile__action" onClick={() => setFullResView({ url: variant.imageUrl!, title: `${name} · ${variant.age}` })}>View</button>}
-                                    <button type="button" className="fx-tile__action" onClick={() => removeAgeVariant(id, variant.id)} title="Remove this age">×</button>
+                                    <button type="button" className="fx-tile__action" onClick={() => remove(variant)} title="Remove this age">×</button>
                                 </div>
                             </div>
                             <span className="fx-tile__name">{variant.label}</span>

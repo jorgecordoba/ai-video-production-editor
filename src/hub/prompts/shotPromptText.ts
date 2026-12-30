@@ -10,6 +10,7 @@ import { isRunwayVideoModel } from '../../services/runwayVideoModels';
 import { shownRunwayAspectRatio } from '../../services/runwayVideoOptions';
 import { GEMINI_OMNI_FLASH_MODEL, geminiOmniAspectOrDefault } from '../../services/geminiOmniVideo';
 import { findCharacterReferences } from '../../utils/shotCast';
+import { referencesInShot } from '../../utils/shotAge.ts';
 import { MAX_RULES_IN_SHOT, parseDoDont, rulesWithin } from '../../utils/doDont.ts';
 import { shotDialogue } from '../../utils/scriptPassages';
 import { nextInScreenOrder, previousInScreenOrder, screenOrder } from '../../utils/shotOrder';
@@ -113,7 +114,7 @@ export const buildShotVideoPromptContext = (shot: ShotPrompt, settings: FilmingM
     const videoDurationSeconds = settings.durationSeconds;
     // The shot's cast as Filming sends it (cast list, or names in the shot's own text).
     const castRefs = alignShotToConcept(shot, references).characters
-        .map((name) => findRefByName(references, name, (ref) => ref.type === 'character'))
+        .map((name) => findRefByName(referencesInShot(shot, references), name, (ref) => ref.type === 'character'))
         .filter((ref): ref is ReferenceItem => Boolean(ref));
     const speaker = shot.voiceCharacterId ? references.find((ref) => ref.id === shot.voiceCharacterId)?.name : undefined;
     const describeShot = (entry: ShotPrompt) => {

@@ -72,7 +72,7 @@ import { buildShotStylePrompt } from './personas.ts';
 import { buildKlingBindingsForShot, buildVeoElementsHintForShot } from './kling.ts';
 import { handleSuggestGeminiFilmingContextForShot, upsertFilmingContinuityAutoRefineNote } from './contextMemory.ts';
 import { alignShotToConcept } from './conceptMatch.ts';
-import { getOutfitLabelsForShot, resolveShotFilmingReferences } from './wardrobe.ts';
+import { ageProblemInShot, agesOfShot, hasOtherAges, getOutfitLabelsForShot, resolveShotFilmingReferences, withoutOtherAges } from './wardrobe.ts';
 import { pushUiStatus, setError } from './status.ts';
 import { hub } from './state.ts';
 import { getDeliverToShots, getLatestShotsRef, getUpdatePendingTasks, runTrackedRunwayTask } from './runwayTasks.ts';
@@ -204,7 +204,7 @@ export const handleGenerateShotVideo = async (shotNumber: number, opts: { confir
                 const contextResult = await asStarted(() => handleSuggestGeminiFilmingContextForShot(shotNumber, { persist: false }));
                 // A reference list edited in the Advanced window is final: no extra image picks.
                 // Context memory's copies of cast characters are not sent: Concept sends them (#66).
-                filmingContextImageSuggestions = shot.filmingReferences || omniOwnImagesOnly ? [] : withoutCastIdentityCopies(contextResult.imageSuggestions || [], references, alignShotToConcept(shot, references).characters);
+                filmingContextImageSuggestions = shot.filmingReferences || omniOwnImagesOnly ? [] : withoutOtherAges(shot, withoutCastIdentityCopies(contextResult.imageSuggestions || [], references, alignShotToConcept(shot, references).characters));
                 filmingContextVideoSuggestions = (contextResult.videoSuggestions || []).map((entry) => ({
                     videoUrl: entry.videoUrl,
                     name: entry.name,
@@ -396,8 +396,9 @@ export const handleGenerateShotVideo = async (shotNumber: number, opts: { confir
         const omniAudio = videoModel === GEMINI_OMNI_FLASH_MODEL ? attachedAudioNames(shot) : [];
         const omniWarningFor = (text: string) => (videoModel === GEMINI_OMNI_FLASH_MODEL ? geminiOmniAudioWarning({ attached: omniAudio, prompt: text }) : null);
         const omniWarning = omniWarningFor(finalTextFor(videoModel, firstPassPrompt));
+        const sentWith = (model: FilmingVideoModel) => [...sentImagesFor(model), ...(shot.motionReferenceUrl && sentMotionReferencesFor(model).length ? [{ url: shot.motionReferenceUrl }] : [])], ageProblem = asStarted(() => ageProblemInShot(shot, () => [videoModel, approvedModel ?? videoModel].flatMap(sentWith), klingMultiPrompt.map(({ prompt }) => prompt).join(' . ')));
         const reviewRequested = Boolean(opts.review) && (!skipFilmingReview || Boolean(omniWarning));
-        const unseenWarning = geminiOmniUnseenWarning(omniWarning, reviewRequested || Boolean(opts.omniWarningSeen));
+        const unseenWarning = geminiOmniUnseenWarning(omniWarning, reviewRequested || Boolean(opts.omniWarningSeen)) || ageProblem(finalTextFor(videoModel, firstPassPrompt));
         if (unseenWarning) throw new Error(unseenWarning);
         if (reviewRequested) {
             const activeForReview = resolveActiveVideoModel(decorateShotPromptForModel(videoModel, firstPassPrompt, { images: labelledImages }));
@@ -433,10 +434,10 @@ export const handleGenerateShotVideo = async (shotNumber: number, opts: { confir
                 },
                 images: reviewImages,
                 // Unticking images can leave a clip without the reference image its model needs (Grok).
-                problemFor: (excludedUrls) => {
+                problemFor: (excludedUrls, text) => {
                     const shown = sentAudioFor(activeForReview).sent.map((clip) => clip.url).filter((url) => !excludedUrls.includes(url));
                     const images = labelledImages.filter((image) => image.isStartFrame || !excludedUrls.includes(image.url)).length;
-                    return audioShortfall(planAudio(activeForReview, excludedUrls, images, shown), shown);
+                    return ageProblem(text, excludedUrls) || audioShortfall(planAudio(activeForReview, excludedUrls, images, shown), shown);
                 },
                 audio: (() => {
                     const plan = sentAudioFor(activeForReview);
@@ -500,7 +501,7 @@ export const handleGenerateShotVideo = async (shotNumber: number, opts: { confir
             const sentText = exactPromptOverride ?? finalTextFor(activeVideoModel, modelPrompt);
             // A continuity pass can bring lip-sync into the text: not paid for unless this shot's warning was
             // already seen (it is checked above) or the text is the one approved in the review (#70).
-            const newOmniWarning = geminiOmniUnseenWarning(omniWarningFor(sentText), Boolean(omniWarning) || Boolean(exactPromptOverride));
+            const newOmniWarning = geminiOmniUnseenWarning(omniWarningFor(sentText), Boolean(omniWarning) || Boolean(exactPromptOverride)) || ageProblem(sentText, [], sentWith(activeVideoModel));
             if (newOmniWarning) throw new Error(newOmniWarning);
             const tasksBefore = filmingTaskIds.length;
             const video = await renderVideoAttempt(activeVideoModel, sentText);
@@ -679,7 +680,7 @@ export const handleGenerateShotVideo = async (shotNumber: number, opts: { confir
                     currentPrompt,
                     shot: {
                         shot: shot.shot,
-                        description: shot.description,
+                        description: [shot.description, asStarted(() => agesOfShot(shot))].filter(Boolean).join(' '),
                         prompt: shot.prompt,
                         environment: shot.environment,
                         characters: shot.characters,
@@ -695,7 +696,7 @@ export const handleGenerateShotVideo = async (shotNumber: number, opts: { confir
                         hasEndFrame: Boolean(shot.endFrameUrl),
                         hasMotionReference: Boolean(resolvedMotionReferenceCandidates[0]?.videoUrl),
                     },
-                    previousShot: previousShot
+                    previousShot: previousShot && !asStarted(() => hasOtherAges(previousShot, shot))
                         ? {
                             shot: previousShot.shot,
                             description: previousShot.description,

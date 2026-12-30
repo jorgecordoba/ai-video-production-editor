@@ -32,6 +32,10 @@ const withVersions = (folder) => {
     multiAnglePaths: [picture(3), picture(4)], multiAngleMeta: [{ id: 'front', label: 'Front', yaw: 0, pitch: 0 }, { id: 'back', label: 'Back', yaw: 180, pitch: 0 }],
   });
   project.references[1].prompt = '';
+  // Other ages, one with no picture yet (#242).
+  project.references[0].baseAge = 34;
+  project.references[0].ageVariants = [{ id: 'age-8', label: 'Child', age: 8, imageUrl: picture(5) }, { id: 'age-70', label: 'Old', age: 70, imageUrl: null }];
+  (project.shotPrompts ?? project.projectHub.shotPrompts)[0].characters = [project.references[0].name];
   writeFileSync(projectFile(folder), JSON.stringify(project));
   return folder;
 };
@@ -299,6 +303,31 @@ const characters = async (theme) => {
     const [toolsEnd, tabsStart] = await page.locator('.phase-bar').first().evaluate((bar, tab) => [bar.getBoundingClientRect().bottom, tab.getBoundingClientRect().top], tabs);
     assert.ok(toolsEnd <= tabsStart, `the tools (to ${toolsEnd}) are over the tabs (from ${tabsStart})`);
     await see('cast-400');
+    await page.setViewportSize(BIG);
+
+    // The age of a character in one shot, in its card (#242).
+    await goToPhase(page, 'storyboard');
+    await page.getByText('Teo waits. Beat 1 of scene 1.').first().click();
+    const age = page.getByLabel(/^Age of /).first();
+    await age.waitFor();
+    assert.deepEqual(await age.locator('option').allInnerTexts(), ['Main age (34)', 'Child · 8', 'Old · 70 (no picture)']);
+    assert.equal(await age.locator('option').last().isDisabled(), true);
+    const pictures = () => page.getByTitle(/^Concept references sent/).first().locator('img').evaluateAll((all) => all.map(({ src }) => src));
+    const before8 = await pictures();
+    await age.selectOption('age-8');
+    await page.getByText(/ · Age 8$/).first().waitFor();
+    assert.notDeepEqual(await pictures(), before8, 'the card shows the main age');
+    await age.scrollIntoViewIfNeeded();
+    await see('shot-age');
+    // Removing an age that a shot uses is asked first.
+    await page.getByRole('button', { name: 'Make age pictures…' }).first().click();
+    let question = '';
+    page.once('dialog', (dialog) => { question = dialog.message(); void dialog.dismiss(); });
+    await inside.getByTitle(/^Remove/).first().click();
+    assert.match(question, /1 shot uses it/);
+    await page.keyboard.press('Escape');
+    await age.selectOption('');
+    assert.deepEqual(await pictures(), before8);
   } finally { await studio.close(); }
 };
 

@@ -3,6 +3,8 @@
  * prompt from the shot's frame with the shared BurstFramePanel and stores it on
  * the shot; Filming then renders it verbatim (5 s, 20 hard cuts, no audio).
  */
+import { withoutOtherAges } from '../hub/wardrobe.ts';
+import { referencesInShot } from '../utils/shotAge.ts';
 import React from 'react';
 import BurstFramePanel from './BurstFramePanel';
 import { BURST_FRAME_SETTINGS, checkBurstFramePrompt } from '../services/burstFrame';
@@ -34,16 +36,19 @@ type Props = {
 const shotLabel = (shot: ShotPrompt) => shot.shotLabel || `Shot ${shot.shot}`;
 export const shotStartFrame = (shot: ShotPrompt | undefined) => shot?.startFrameUrl || shot?.imageUrl || null;
 
-const BurstFrameShotModal: React.FC<Props> = ({ shots, shotNumber, references, videoModelTakesReferences, onPickReferenceModel, onSelectShot, aspectOptions, videoModelLabel, videoModelTakesStartFrame, analysisReady, canFilm, onSave, onFilm, onPickImageModel, onClose }) => {
+const BurstFrameShotModal: React.FC<Props> = ({ shots, shotNumber, references: allReferences, videoModelTakesReferences, onPickReferenceModel, onSelectShot, aspectOptions, videoModelLabel, videoModelTakesStartFrame, analysisReady, canFilm, onSave, onFilm, onPickImageModel, onClose }) => {
   const shot = shots.find((entry) => entry.shot === shotNumber);
+  // The cast at the age it has in this shot (#242).
+  const references = React.useMemo(() => (shot ? referencesInShot(shot, allReferences) : allReferences), [shot, allReferences]);
   const frame = shotStartFrame(shot);
   const stored = shot?.burstFrame?.prompt || '';
   const check = stored ? checkBurstFramePrompt(stored) : null;
   // Default: the concept references that occur in this shot's scene; a saved burst keeps its own selection.
   const sceneDefaults = React.useMemo(() => (shot ? sceneConceptReferences(shot, shots, references) : []), [shot, shots, references]);
   const available = React.useMemo(() => references.map(conceptReferenceToBurst).filter((ref): ref is BurstReference => Boolean(ref)), [references]);
-  const [selected, setSelected] = React.useState<BurstReference[]>(() => shot?.burstFrame?.references ?? sceneDefaults);
-  React.useEffect(() => { setSelected(shot?.burstFrame?.references ?? sceneDefaults); }, [shotNumber]); // eslint-disable-line react-hooks/exhaustive-deps
+  const saved = shot?.burstFrame?.references && withoutOtherAges(shot, shot.burstFrame.references);
+  const [selected, setSelected] = React.useState<BurstReference[]>(() => saved ?? sceneDefaults);
+  React.useEffect(() => { setSelected(saved ?? sceneDefaults); }, [shotNumber]); // eslint-disable-line react-hooks/exhaustive-deps
   const sceneNote = shot ? [shot.sceneSlugline, shot.description].filter(Boolean).join(' – ') : undefined;
   const fromRefs = shot?.burstFrame?.source === 'references';
 

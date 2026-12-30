@@ -351,6 +351,8 @@ export const summarizeShot = (shot: ShotPrompt, full = false) => clean({
   description: full ? shot.description : undefined,
   characters: shot.characters?.length ? shot.characters : undefined,
   environment: shot.environment || undefined,
+  /** Character id → id of the age chosen in this shot; missing means the main age. */
+  ages: shot.ageSelections,
   products: shot.products?.length ? shot.products : undefined,
   cameraAngle: shot.cameraAngle,
   cameraYaw: shot.cameraYaw || undefined,

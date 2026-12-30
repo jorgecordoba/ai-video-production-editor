@@ -12,7 +12,7 @@ import { derived, rememberStart } from '../state/store.ts';
 import { projectStore } from '../project/session.ts';
 import { alignShotToConcept, matchesRefName } from './conceptMatch.ts';
 import { upsertGeminiContinuityReviewNote } from './contextMemory.ts';
-import { getOutfitLabelsForShot, resolveShotReferenceImages } from './wardrobe.ts';
+import { agesOfShot, getOutfitLabelsForShot, hasOtherAges, resolveShotReferenceImages, withoutOtherAges } from './wardrobe.ts';
 import { hub, setGeminiContinuityReviewRunning, setIsLoading } from './state.ts';
 import { editAngleImages } from './editModels.ts';
 import { composeReferencePrompt, formatCameraAngleHintFromAngles } from './prompts/references.ts';
@@ -178,13 +178,15 @@ export const reviewShotFrameVisually = async (shotNumber: number, options?: { ca
     if (!shot || !frameUrl) throw new Error(`Shot ${shotNumber} has no frame to review.`);
     const label = (entry: ShotPrompt) => entry.shotLabel || (Number.isFinite(entry.sceneNumber) ? `${entry.sceneNumber}.${entry.sceneShotNumber ?? entry.shot}` : String(entry.shot));
     const hasFrame = (entry: ShotPrompt) => Boolean(entry.imageUrl) && entry.shot !== shotNumber;
-    const previous = previousInScreenOrder(list, shotNumber, { where: hasFrame });
-    const next = nextInScreenOrder(list, shotNumber, { where: hasFrame, sameScene: true });
+    // One that shows somebody at another age is no model for this one (#242).
+    const sameAges = <T extends ShotPrompt>(entry: T | null | undefined) => (entry && !hasOtherAges(entry, shot) ? entry : undefined);
+    const previous = sameAges(previousInScreenOrder(list, shotNumber, { where: hasFrame }));
+    const next = sameAges(nextInScreenOrder(list, shotNumber, { where: hasFrame, sameScene: true }));
     const aligned = alignShotToConcept(shot, references);
     const sources: Array<{ role: ContinuityImageRole; url: string; label: string }> = [{ role: 'current', url: frameUrl, label: `current frame — shot ${label(shot)}` }];
     if (previous?.imageUrl) sources.push({ role: 'previous', url: previous.imageUrl, label: `previous shot on screen — ${label(previous)}` });
     if (next?.imageUrl) sources.push({ role: 'next', url: next.imageUrl, label: `next shot on screen — ${label(next)}` });
-    const establishing = establishingShotOf(list, shotNumber, hasFrame);
+    const establishing = sameAges(establishingShotOf(list, shotNumber, hasFrame));
     if (establishing?.imageUrl && establishing.shot !== previous?.shot && establishing.shot !== next?.shot) {
         sources.push({ role: 'establishing', url: establishing.imageUrl, label: `establishing wide shot of this scene — ${label(establishing)}: the geography every shot must match` });
     }
@@ -207,7 +209,7 @@ export const reviewShotFrameVisually = async (shotNumber: number, options?: { ca
     const prompt = buildVisualContinuityPrompt({
         shot: {
             label: label(shot),
-            description: shot.description,
+            description: [shot.description, asStarted(() => agesOfShot(shot))].filter(Boolean).join(' '),
             prompt: shot.prompt,
             shotType: shot.shotTypePresetId,
             cameraAngle: shot.cameraAngle,
@@ -288,7 +290,7 @@ export const handleRunGeminiContinuityReview = async (
     const sourceShots = (options?.nextShots || shotPrompts).map((entry) => (entry.contextReferences?.length
         ? (() => {
             const cast = alignShotToConcept(entry, references).characters;
-            return { ...entry, contextReferences: withoutCastIdentityCopies(withoutOffCastCharacters(entry.contextReferences, references, cast), references, cast) };
+            return { ...entry, contextReferences: withoutOtherAges(entry, withoutCastIdentityCopies(withoutOffCastCharacters(entry.contextReferences, references, cast), references, cast)) };
         })()
         : entry));
     const reviewableShots = sourceShots.filter((shot) =>

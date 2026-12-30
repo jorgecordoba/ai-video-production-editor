@@ -73,7 +73,7 @@ const Sheet = observer(function Sheet({ character }: { character: ReferenceItem 
                         )}
                         {open === 'ages' && (
                             <div className="pk-stack char-form">
-                                <p className="pk-hint">The same person at other ages, made from the main image. Under 18, always fully dressed.</p>
+                                <p className="pk-hint">The same person at other ages, made from the main image. Choose the age of each shot in its Storyboard card. Under 18, always fully dressed.</p>
                                 <CharacterAgesPanel character={character} />
                             </div>
                         )}

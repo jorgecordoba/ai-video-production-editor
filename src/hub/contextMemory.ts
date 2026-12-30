@@ -2,6 +2,8 @@ import type { ShotPrompt } from '../types';
 import { isGeminiEmbedding2Configured, suggestGeminiContextForShot, suggestGeminiFilmingContextForShot } from '../services/geminiEmbeddingService';
 import { previousInScreenOrder, shotsBeforeInScreenOrder } from '../utils/shotOrder';
 import { hub, setGeminiContextShotId, setGeminiFilmingContextShotId } from './state.ts';
+import { hasOtherAges } from './wardrobe.ts';
+import { referencesInShot } from '../utils/shotAge.ts';
 import { alignShotToConcept } from './conceptMatch.ts';
 import { projectStore } from '../project/session.ts';
 import { getSessionWriters } from '../project/lifecycle/sessionWriters.ts';
@@ -70,10 +72,10 @@ export const handleSuggestGeminiContextForShot = async (shotNumber: number, opti
     try {
         const result = await suggestGeminiContextForShot({
             storyBible,
-            references,
-            shotPrompts,
+            references: referencesInShot(shot, references),
+            shotPrompts: shotPrompts.filter((entry) => entry === shot || !hasOtherAges(entry, shot)),
             shot,
-            previousShot,
+            previousShot: previousShot && !hasOtherAges(previousShot, shot) ? previousShot : null,
             castNames: alignShotToConcept(shot, references).characters,
             castOfShot: (entry) => alignShotToConcept(entry, references).characters,
         });
@@ -140,10 +142,10 @@ export const handleSuggestGeminiFilmingContextForShot = async (shotNumber: numbe
     try {
         const result = await suggestGeminiFilmingContextForShot({
             storyBible,
-            references,
-            shotPrompts,
+            references: referencesInShot(shot, references),
+            shotPrompts: shotPrompts.filter((entry) => entry === shot || !hasOtherAges(entry, shot)),
             shot,
-            previousShot,
+            previousShot: previousShot && !hasOtherAges(previousShot, shot) ? previousShot : null,
             castNames: alignShotToConcept(shot, references).characters,
             castOfShot: (entry) => alignShotToConcept(entry, references).characters,
         });

@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { MAX_REFINE_INSTRUCTION, lintShotVideoPrompt, type ShotPromptIssue } from '../../utils/shotVideoPrompt';
 
 const LINK = 'edit-text-btn edit-text-btn--outline';
-const INPUT = 'app-input text-xs';
+const INPUT = 'app-input min-w-0 flex-1 text-xs';
 
 /**
  * "Refine with AI" for one prompt field: the user types what to change, Gemini returns a proposal,
@@ -88,7 +88,7 @@ export const PromptRefiner: React.FC<{
   }
   return (
     <div ref={boxRef} className="w-full basis-full space-y-1 prompt-refiner" data-testid={testId}>
-      <div className="flex items-center gap-1">
+      <div className="flex items-center gap-2">
         <input
           className={INPUT}
           value={instruction}
@@ -102,7 +102,7 @@ export const PromptRefiner: React.FC<{
             if (event.key === 'Enter') { event.preventDefault(); void refine(); }
           }}
         />
-        <button type="button" className="app-button app-secondary text-[10px] px-2" disabled={busy || (needsInstruction && !instruction.trim())} data-testid={`${testId}.run`} onClick={() => { void refine(); }}>
+        <button type="button" className={LINK} disabled={busy || (needsInstruction && !instruction.trim())} data-testid={`${testId}.run`} onClick={() => { void refine(); }}>
           {busy ? 'Refining…' : 'Refine'}
         </button>
         <button type="button" className={LINK} onClick={close} data-testid={`${testId}.close`}>{busy && onStop ? 'Stop' : 'Close'}</button>
@@ -144,14 +144,14 @@ export const VideoPromptHints: React.FC<{
   if (!hasPrompt) return null;
   if (issues.length === 0) return null;
   return (
-    <div className="text-[10px] text-gray-400" data-testid={testId}>
-      <button type="button" className="hover:text-gray-200" onClick={() => setOpen((value) => !value)}>
+    <div className="text-[10px] text-[var(--app-muted)]" data-testid={testId}>
+      <button type="button" className="hover:text-[var(--app-text)]" onClick={() => setOpen((value) => !value)}>
         {open ? '▾' : '▸'} {issues.length} prompt hint{issues.length === 1 ? '' : 's'}
       </button>
       {open && (
         <ul className="mt-1 space-y-0.5 pl-3">
           {issues.map((issue) => (
-            <li key={`${issue.rule}-${issue.message}`} className={issue.severity === 'high' ? 'text-amber-300' : ''}>{issue.message}</li>
+            <li key={`${issue.rule}-${issue.message}`} className={issue.severity === 'high' ? 'prompt-refiner__warn' : ''}>{issue.message}</li>
           ))}
         </ul>
       )}

@@ -7,6 +7,7 @@ import { providerJobs } from '../services/providerTasks';
 import { establishingShotOf, previousInScreenOrder } from '../utils/shotOrder';
 import { refineStoryboardPromptForContinuity, shouldUsePreviousShotContext } from '../services/geminiService';
 import { isGeminiEmbedding2Configured } from '../services/geminiEmbeddingService';
+import { agesText, referencesInShot } from '../utils/shotAge.ts';
 import { castFitsShot, withoutCastIdentityCopies, withoutOffCastCharacters } from '../utils/shotCast';
 import { describeLocationView, pickReferenceAngleForYaw, pickReferenceImageForYaw, yawDistance } from '../utils/environmentAngles';
 import { fileToBase64, getBase64FromUrl } from '../utils/helpers';
@@ -36,7 +37,7 @@ import {
     upsertGeminiContinuityReviewNote,
 } from './contextMemory.ts';
 import { alignShotToConcept, buildContextReferencesFromConcept, findRefByName, matchesRefName } from './conceptMatch.ts';
-import { getOutfitLabelsForShot, resolveOutfitSelectionsForShot, resolveShotCharacterViews, resolveShotReferenceImages } from './wardrobe.ts';
+import { ageProblemInShot, castIn, getOutfitLabelsForShot, hasOtherAges, picturesAtOtherAges, resolveOutfitSelectionsForShot, resolveShotCharacterViews, resolveShotReferenceImages } from './wardrobe.ts';
 import { formatShotLabel } from './scenes.ts';
 import { projectImagePrice } from './referenceModels.ts';
 import { hub } from './state.ts';
@@ -108,7 +109,7 @@ const renderShotImage = async (shotNumber: number, opts: ShotImageOptions): Prom
         referenceLoraUrl,
         referenceLoraScale,
     } = hub.get();
-    const { storyBible, references, shotPrompts } = projectStore.get();
+    const { storyBible, references: allReferences, shotPrompts } = projectStore.get();
     const latestShotsRef = getLatestShotsRef();
     const setShotPrompts = getSessionWriters().setShotPrompts;
     const isProjectSessionCurrent = getSessionWriters().isCurrent;
@@ -117,6 +118,9 @@ const renderShotImage = async (shotNumber: number, opts: ShotImageOptions): Prom
     // The shot as it is now (a batch may start it after its summary was approved).
     const shot = latestShotsRef.current.find(s => s.shot === shotNumber);
     if (!shot) return { status: 'failed', error: `Shot ${shotNumber} was not found.` };
+    // The cast at the age it has in this shot (#242).
+    const references = referencesInShot(shot, allReferences);
+    const otherAges = asStarted(() => picturesAtOtherAges(shot));
 
     setShotPrompts(prev => prev.map(s => s.shot === shotNumber ? { ...s, isGenerating: true, isEditing: false } : s));
     // The project this render belongs to: a review is not opened or approved after a switch.
@@ -243,7 +247,7 @@ const renderShotImage = async (shotNumber: number, opts: ShotImageOptions): Prom
         const conceptKindPurpose: Record<string, string> = { character: 'Identity', outfit: 'Wardrobe', environment: 'Location', prop: 'Prop' };
         const orderedReferenceUrls: string[] = [];
         const pushReferenceUrl = (url: string | null | undefined, meta: Omit<FilmingReviewImage, 'url' | 'kind'>) => {
-            if (!url || orderedReferenceUrls.includes(url)) return;
+            if (!url || otherAges.has(url) || orderedReferenceUrls.includes(url)) return;
             orderedReferenceUrls.push(url);
             referenceMeta.set(url, meta);
         };
@@ -254,6 +258,9 @@ const renderShotImage = async (shotNumber: number, opts: ShotImageOptions): Prom
         }));
         // Prompt sentences that exist because of an image name its URL: unticking it drops them.
         const contextPromptBits: StoryboardPromptBit[] = [];
+        const cast = castIn(alignedShot, allReferences); // also those with no picture yet
+        const agesHint = agesText(shot, cast);
+        if (agesHint) contextPromptBits.push({ text: agesHint });
 
         // A reverse angle (camera turned ≥90° from the previous shot) must not copy the previous
         // frame's camera placement or background — that is what flipped reverse shots across the line.
@@ -263,7 +270,7 @@ const renderShotImage = async (shotNumber: number, opts: ShotImageOptions): Prom
         let previousShotOffered = false;
         if (isReverseOfPrevious) {
             contextPromptBits.push({ text: 'Reverse angle: the camera faces the opposite way from the previous shot. Use the location image for this camera direction as the background, keep wardrobe, lighting and where everyone stands in the room, and follow this prompt for who is on the left and right of frame' });
-        } else if (usePreviousShotContext && previousShot?.imageUrl && castFitsShot(alignShotToConcept(previousShot, references).characters, alignedShot.characters, references)) {
+        } else if (usePreviousShotContext && previousShot?.imageUrl && !hasOtherAges(previousShot, shot) && castFitsShot(alignShotToConcept(previousShot, references).characters, alignedShot.characters, references)) {
             previousShotOffered = true;
             pushReferenceUrl(previousShot.imageUrl, {
                 label: `Shot ${asStarted(() => formatShotLabel(previousShot))} (previous shot)`,
@@ -277,7 +284,7 @@ const renderShotImage = async (shotNumber: number, opts: ShotImageOptions): Prom
         // Close shots need the scene's geography: who kneels where, where the crowd stands.
         const establishingForRender = establishingShotOf(shotPrompts, shotNumber, (entry) => Boolean(entry.imageUrl));
         // Only when everyone it shows is in this shot: a wide of the cast would put them in an empty shot.
-        if (establishingForRender?.imageUrl && establishingForRender.shot !== previousShot?.shot
+        if (establishingForRender?.imageUrl && establishingForRender.shot !== previousShot?.shot && !hasOtherAges(establishingForRender, shot)
             && castFitsShot(alignShotToConcept(establishingForRender, references).characters, alignedShot.characters, references)) {
             pushReferenceUrl(establishingForRender.imageUrl, {
                 label: `Shot ${asStarted(() => formatShotLabel(establishingForRender))} (establishing wide)`,
@@ -318,6 +325,7 @@ const renderShotImage = async (shotNumber: number, opts: ShotImageOptions): Prom
             const url = isShotEnvironment
                 ? pickReferenceImageForYaw(shotEnvironmentRef, shot.cameraYaw)
                 : ref.imageUrl || (ref.name ? references.find(r => r.imageUrl && matchesRefName(r.name, ref.name))?.imageUrl : undefined);
+            if (url && otherAges.has(url)) continue;
             const suggested = geminiSuggestedIds.has(ref.id) && !ownContextIds.has(ref.id);
             pushReferenceUrl(url, {
                 label: ref.name?.trim() || 'Reference',
@@ -435,6 +443,11 @@ const renderShotImage = async (shotNumber: number, opts: ShotImageOptions): Prom
             return shapeFor(firstPromptFor(notSentFor(excluded)), kept) + suffixFor(planFor(excluded).suffix, kept);
         };
 
+        // Also right before each request: the text can be edited in the review, or written again by a self-refine.
+        const ageProblem = (text: string, excluded: readonly string[]) => asStarted(() => ageProblemInShot(shot, () => planFor(excluded).sent))(text);
+        const refused = ageProblem(textFor([]), []);
+        if (refused) throw new Error(refused);
+
         let excludedUrls: string[] = opts.carried ? [...opts.carried.excludedUrls] : [];
         let exactText: string | null = null;
         if (opts.review && !opts.carried && !skipImageReview) {
@@ -462,9 +475,9 @@ const renderShotImage = async (shotNumber: number, opts: ShotImageOptions): Prom
                 costPerTake: priceFor([])?.label ?? null,
                 costTitle: imagePriceTitle(priceFor([])),
                 // What Runway would refuse (too long, no reference for Gen-4 Turbo) stops here (#34).
-                problemFor: isRunwayImageModel(pinnedModel)
-                    ? (excluded, text) => runwayImageRequestProblem({ model: pinnedModel as RunwayImageModelId, prompt: text, referenceCount: planFor(excluded).sent.length })
-                    : undefined,
+                problemFor: (excluded, text) => ageProblem(text, excluded) || (isRunwayImageModel(pinnedModel)
+                    ? runwayImageRequestProblem({ model: pinnedModel as RunwayImageModelId, prompt: text, referenceCount: planFor(excluded).sent.length })
+                    : ''),
                 costFor: (excluded) => priceFor(excluded)?.label ?? null,
                 notes: [
                     plan.limitNote || '',
@@ -530,6 +543,8 @@ const renderShotImage = async (shotNumber: number, opts: ShotImageOptions): Prom
             const promptText = exact ? rawPrompt : fullPrompt + suffixFor(renderPlan.suffix, loadedReferences.length);
             // Exactly the images of the plan the review showed. Gemini reads the first sketch or pose map apart from the references.
             const sentImages = renderPlan.sent.map((image) => payloads.get(image.url)!);
+            const minor = ageProblem(promptText, excludedUrls);
+            if (minor) throw new Error(minor);
             const apart = isGeminiStoryboardModel(pinnedModel) && compositionItems.length > 0;
             const imageMedia = await generateImage({
                 model: pinnedModel,
@@ -664,7 +679,7 @@ const renderShotImage = async (shotNumber: number, opts: ShotImageOptions): Prom
                     currentPrompt: rendered.promptText,
                     shot: {
                         shot: alignedShot.shot,
-                        description: alignedShot.description,
+                        description: [alignedShot.description, agesHint].filter(Boolean).join(' '),
                         prompt: shot.prompt,
                         environment: alignedShot.environment,
                         characters: alignedShot.characters,
@@ -677,7 +692,7 @@ const renderShotImage = async (shotNumber: number, opts: ShotImageOptions): Prom
                         })),
                         usePreviousShotContext,
                     },
-                    previousShot: previousShot
+                    previousShot: previousShot && !hasOtherAges(previousShot, shot)
                         ? {
                             shot: previousShot.shot,
                             description: previousShot.description,
@@ -749,11 +764,13 @@ const renderShotImage = async (shotNumber: number, opts: ShotImageOptions): Prom
                 pass: index + 1,
                 ...(index === 0 && exactText !== null ? { exactText: true } : {}),
                 images: sentImagesForRecord,
+                ...(shot.ageSelections ? { ages: shot.ageSelections } : {}),
             })]);
             return {
                 ...s,
                 imageUrl: bestAttempt.image.url,
                 imageVersions: nextVersions,
+                frameAges: undefined,
                 selectedVersionIndex: nextVersions.indexOf(bestAttempt.image.url),
                 generatedBy: pinnedModelLabel,
                 imageRecords: withTakeRecords(s.imageRecords, records, nextVersions),

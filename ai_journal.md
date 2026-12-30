@@ -3911,3 +3911,15 @@ The user said yes to the redesign of Personal - UX Designer, with four decisions
 - **Also fixed:** a character created by an agent lost its personality, goals, gestures and voice notes; only an update kept them.
 - **Second round (fixed):** markdown titles, titles with no colon ("Things to avoid", "Mara never"), other bullets and ❌, blank lines inside a list and "- except at home" could still reverse a rule; "When not working:" is a condition, not a no. Refine cut long lists at 4,000 characters: now all of them go, or it says they are too long. The box of Refine has the colours of the theme, and its button says Stop while it asks.
 - **Checks:** 1892 unit tests, types, the browser block of the characters in both themes. QA PASS on #241 and #243 (before the second round of the parser). Known and small: after leaving the field, the first Undo only takes back the format.
+
+## 2026-12-30: The age of a character is chosen in each shot (#242)
+
+- **Before:** the pictures of other ages were made and nothing used them.
+- **Now** (`src/utils/shotAge.ts`, `ShotPrompt.ageSelections`): the card of the shot has an Age list beside the outfit. Everything the shot sends reads its cast through `referencesInShot`: the picture of that age, the age in words, no sheet, angle or outfit picture of the main one (the outfit is told in words). It holds for the image, filming, Kling elements, context memory, the continuity check and a list of references edited in Advanced.
+- **Not used:** the frame of the shot before, or the establishing one, when somebody has another age there.
+- **The rule of the age:** a shot with somebody under 18, by the chosen age or by one of the pictures, is not sent with swimwear or underwear in the text. Checked before the review, in it and before each request, also for an edited text and a new camera angle.
+- **Swimwear needs a known age (reviews):** the text of a shot may speak of swimwear or underwear only when everybody in it has an age of 18 or more, the main age included, and is in Concept. The outfits with swimwear are not offered to anybody else.
+- **A frame from before the age was changed** is marked in the card, and is not filmed until it is made again or the user presses "keep it". The same for start and end frames, and for takes and frames of other shots used as context. Each version keeps the ages it was made with (`imageRecords[url].ages`, `frameAges`, `edgeAges`); Relight, Inpaint and Angle ask the same rule.
+- A removed age, or one with no picture, is the main one. Removing one that shots use is asked first. Choosing an age drops the texts AI had rewritten for the one of before.
+- **Reviews:** Neon (1 HIGH), Security (Alt) (2 HIGH), Security (Claude), four rounds: all fixed. Left out, older than this: scene bursts and marketing images do not ask the rule of the age (#247).
+- **QA:** passed in the browser, both themes (choosing an age, frames from before, swimwear refused, Relight).
