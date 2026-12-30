@@ -8,7 +8,7 @@ export type ReferenceDetailsType = 'character' | 'environment' | 'product' | 'pr
 
 const SUBJECT_RULES: Record<ReferenceDetailsType, string> = {
   character: 'Describe only the character: face, age, build, hair, skin, expression and clothing. No location, background, set, furniture, other people, action, story moment or scene lighting. The image is a reference sheet of the character alone.',
-  environment: 'Describe only the place: architecture, layout, materials, set dressing and its usual light. No people and no story action.',
+  environment: 'Describe only the place: architecture, layout, materials, set dressing and its usual light. No people and no story action: write in the prompt that the place is empty of people.',
   product: 'Describe only the product: shape, materials, colours, finish, branding and scale, as clean product photography on a plain background. No people, no story action.',
   prop: 'Describe only the object: silhouette, materials, wear, colours and scale, on a plain background. No people, no location, no story action.',
 };
