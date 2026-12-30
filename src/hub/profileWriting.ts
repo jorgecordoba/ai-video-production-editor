@@ -1,7 +1,8 @@
-import { CHARACTER_PROFILE_FIELDS, generateCharacterProfile } from '../services/geminiService';
+import { CHARACTER_PROFILE_FIELDS, generateCharacterProfile, refineDoDontRules } from '../services/geminiService';
 import { getSessionWriters } from '../project/lifecycle/sessionWriters.ts';
 import { projectStore } from '../project/session.ts';
 import type { ReferenceItem } from '../types.ts';
+import { formatDoDont, joinDoDont, parseDoDont, rulesWithin } from '../utils/doDont.ts';
 import { askWriter, getWriter, reasonOf } from './promptWriting.ts';
 import { hub, setProfileWriting } from './state.ts';
 import type { ProfileWriting } from './types.ts';
@@ -12,7 +13,11 @@ export const emptyProfileFields = (character: ReferenceItem) => CHARACTER_PROFIL
 /** A reply that never ends is not kept in the project. */
 const MAX_TEXT = 1000;
 
+/** The rules that fit: a cut one could say the opposite. */
+const wholeRules = (text: string) => { const { dos, donts } = parseDoDont(text); return joinDoDont({ dos: rulesWithin(dos, MAX_TEXT / 2), donts: rulesWithin(donts, MAX_TEXT / 2) }); };
+
 const running = new Map<string, AbortController>();
+const refining = new Set<AbortController>();
 export const profileWritingOf = (all: Record<string, ProfileWriting>, id: string) => (Object.hasOwn(all, id) ? all[id] : undefined);
 const say = (id: string, state: ProfileWriting | undefined) => setProfileWriting((all) => {
     const { [id]: _gone, ...others } = all;
@@ -39,7 +44,8 @@ export const fillProfileWithAi = async (id: string) => {
         if (!now) { say(id, undefined); return; }
         const texts: Record<string, string> = Object.fromEntries(emptyProfileFields(now).flatMap((field) => {
             const text = profile?.[field];
-            return typeof text === 'string' && text.trim() ? [[field, text.trim().slice(0, MAX_TEXT)]] : [];
+            const written = typeof text !== 'string' ? '' : field === 'doDontRules' ? wholeRules(text) : text.trim().slice(0, MAX_TEXT);
+            return written ? [[field, written]] : [];
         }));
         const count = Object.keys(texts).length;
         if (count === 0) throw new Error('The reply had nothing for the empty fields.');
@@ -51,6 +57,24 @@ export const fillProfileWithAi = async (id: string) => {
     } finally {
         if (running.get(id) === stop) running.delete(id);
     }
+};
+
+/** Better rules for Do and don't: a proposal, nothing is saved here (#243). */
+export const refineDoDontWithAi = async (id: string, instruction: string, stop?: AbortSignal) => {
+    const character = projectStore.now().references.find((item) => item.id === id);
+    if (!character) throw new Error('The character is not in the project any more.');
+    const own = new AbortController();
+    refining.add(own);
+    const text = await askWriter((signal) => refineDoDontRules({
+        name: character.name,
+        description: character.description || character.prompt,
+        personality: character.personalityNotes,
+        rules: formatDoDont(character.doDontRules),
+        instruction,
+    }, signal), stop ? AbortSignal.any([stop, own.signal]) : own.signal)
+        .catch((error) => { throw new Error(`The rules were not refined. ${reasonOf(error)}`); })
+        .finally(() => refining.delete(own));
+    return formatDoDont(text);
 };
 
 export const cancelProfileWriting = (id: string) => running.get(id)?.abort(new Error('Cancelled.'));
@@ -69,5 +93,6 @@ export const dismissProfileWriting = (id: string) => say(id, undefined);
 export const stopProfileWriting = () => {
     for (const stop of running.values()) stop.abort(new Error('Another project was opened.'));
     running.clear();
+    for (const stop of refining) stop.abort(new Error('Another project was opened.'));
     hub.patch({ profileWriting: {} });
 };

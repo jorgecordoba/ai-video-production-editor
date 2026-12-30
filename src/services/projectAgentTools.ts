@@ -8,6 +8,7 @@
  */
 import type { CharacterOutfit, MediaItem, ReferenceItem, ScriptRevision, ScriptPassage, ShotPrompt, ShotVideoReview, ShotVideoTakeComparison, StoryBible, WorldbuildingEnvironment, WorldbuildingFaction, WorldbuildingState, CreatureWorkshop } from '../types';
 import { SHOT_VIDEO_PROMPT_GUIDE, isStructuredShotPrompt, lintShotVideoPrompt, type ShotVideoPromptRequest } from '../utils/shotVideoPrompt.ts';
+import { formatDoDont } from '../utils/doDont.ts';
 import { formatVideoReviewIssues, shotTakes, videoReviewFor } from '../utils/videoReview.ts';
 import { createDefaultWorldbuildingState } from '../data/worldbuildingTypes.ts';
 import { withVideoVersion } from '../utils/shotTakes.ts';
@@ -101,6 +102,7 @@ export const upsertReference = (references: ReferenceItem[], input: Record<strin
     gestureNotes: asString(input.gestureNotes),
     voiceNotes: asString(input.voiceNotes),
     speechStyle: asString(input.speechStyle),
+    doDontRules: typeof input.doDontRules === 'string' ? formatDoDont(input.doDontRules) : undefined,
   });
   const image = mediaFrom(input, 'image');
   if (existing) {
@@ -115,10 +117,10 @@ export const upsertReference = (references: ReferenceItem[], input: Record<strin
     type,
     name,
     description: asString(input.description) || '',
-    prompt: asString(input.prompt) || asString(input.description) || '',
     imageUrl: null,
     isGenerating: false,
-    ...clean({ tags: asStringArray(input.tags), consistencyNotes: asString(input.consistencyNotes) }),
+    ...patch,
+    prompt: asString(input.prompt) || asString(input.description) || '',
   };
   if (image) created = withImageVersion(created, image);
   return { references: [...references, created], reference: created, created: true };
@@ -335,6 +337,7 @@ export const summarizeReference = (ref: ReferenceItem, full = false) => clean({
   gestureNotes: full ? ref.gestureNotes : undefined,
   voiceNotes: full ? ref.voiceNotes : undefined,
   speechStyle: full ? ref.speechStyle : undefined,
+  doDontRules: full ? formatDoDont(ref.doDontRules) || undefined : undefined,
   characterSheetUrl: ref.characterSheetUrl ? describeMediaUrl(ref.characterSheetUrl) : undefined,
   outfits: ref.outfits?.length ? ref.outfits.map((outfit) => clean({ id: full ? outfit.id : undefined, name: outfit.name, description: full ? outfit.description : undefined, imageUrl: describeMediaUrl(outfit.imageUrl) })) : undefined,
 });
@@ -527,6 +530,7 @@ export const PROJECT_AGENT_TOOL_DECLARATIONS = [
         gestureNotes: str('Characters: physical habits and ways of moving.'),
         voiceNotes: str('Characters: voice (pitch, texture, accent).'),
         speechStyle: str('Characters: how they talk.'),
+        doDontRules: str('Characters: what they always and never do, one rule per line: "DO: …" or "DON\'T EVER: …". They go into the video prompt that is written for each shot.'),
       },
     },
   },

@@ -3901,3 +3901,13 @@ The user said yes to the redesign of Personal - UX Designer, with four decisions
 
 - **Decided by the user:** remove them unless they had a use. They had none of their own: turnarounds are the *Angles* and the *3-View Sheet*, materials are in the *Creature Workshop*, scale fits in *Consistency notes*, and an expression belongs to a shot. No generator read them.
 - **An older project** opens as always: `referencesOf` (`src/utils/savedLists.ts`) leaves the five fields out without a word, as the user asked. Other fields that this version does not know are still kept (#95). The image files stay in the folder of the project.
+
+## 2026-12-30: Do and don't has a format, AI refines it and Filming reads it (#243)
+
+- **Now** (`src/utils/doDont.ts`): any text is arranged as `DO: …` and `DON'T EVER: …`, one rule per line, without AI, on leaving the field and wherever it is read. English and Spanish. The rules go into the request that writes the video prompt (`shotVideoPrompt.ts`), 400 characters of each kind, only whole rules; the field says when some are left out. Agents can read and write it.
+- **Refine with AI** proposes: Accept or Discard. It says when the proposal has fewer rules.
+- **The rule of the parser:** never the opposite of what was written. What can be read in two ways stays together ("Don't: run. Walk slowly." is one line). A title over a list ("Never do:") says the kind of the list; a condition or an exception stays with its rule.
+- **From the reviews (fixed):** lists under unknown titles were reversed; a blank line did not end a list; runs of spaces made it slow; marks that are not seen went into the request; closing did not stop the request; a wrong type from an agent emptied the field; focusing the field saved.
+- **Also fixed:** a character created by an agent lost its personality, goals, gestures and voice notes; only an update kept them.
+- **Second round (fixed):** markdown titles, titles with no colon ("Things to avoid", "Mara never"), other bullets and ❌, blank lines inside a list and "- except at home" could still reverse a rule; "When not working:" is a condition, not a no. Refine cut long lists at 4,000 characters: now all of them go, or it says they are too long. The box of Refine has the colours of the theme, and its button says Stop while it asks.
+- **Checks:** 1892 unit tests, types, the browser block of the characters in both themes. QA PASS on #241 and #243 (before the second round of the parser). Known and small: after leaving the field, the first Undo only takes back the format.

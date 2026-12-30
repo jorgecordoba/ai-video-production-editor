@@ -186,6 +186,17 @@ const characters = async (theme) => {
     assert.ok(await models.locator('optgroup').count() > 1, 'the models of one provider only');
     await row.getByText(/per image$/).waitFor();
     await part('Profile').click();
+    // Do and don't: one format without AI, and AI only proposes (#243).
+    const rules = inside.getByLabel("Do and don't");
+    await rules.fill('Always limps. Never smokes');
+    await inside.getByLabel('Voice notes').focus();
+    await page.waitForFunction(() => document.querySelector('#character-do-dont')?.value === "DO: limps.\nDON'T EVER: smokes", null, { timeout: 5000 });
+    await inside.getByTestId('character.do-dont-refine.open').click();
+    assert.ok(await inside.getByTestId('character.do-dont-refine.run').isEnabled(), 'refining needs words');
+    await see('sheet-do-dont');
+    await inside.getByTestId('character.do-dont-refine.close').click();
+    await rules.fill('');
+    await inside.getByLabel('Voice notes').focus();
     assert.equal(await inside.locator('textarea').evaluateAll((all) => all.filter((field) => !field.labels?.length).length), 0, 'a field has no name');
     // The profile is filled in the background, and what was written stays.
     await inside.getByLabel('Personality').fill('Calm under pressure');

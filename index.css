@@ -5154,6 +5154,8 @@ button.pk-chip:hover { color: var(--app-text); }
 .char-form .pk-seg > button { height: 1.9rem; font-size: var(--fs-xs); }
 .char-form__row { display: grid; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); gap: 1rem; align-items: end; }
 .char-form__pairs { display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: 1rem; align-items: end; }
+.do-dont__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem; }
+.do-dont .do-dont__left { color: var(--app-text); }
 .char-form__bar { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 0.75rem; }
 .char-form__age { width: 7rem; }
 .char-form__add { display: flex; align-items: center; gap: 0.5rem; }
@@ -5572,3 +5574,27 @@ body[data-theme="light"] :is(.toolbar-button, .edit-icon-btn, .edit-text-btn, .e
 .cast-table__person small, .cast-table__none { color: var(--app-muted); }
 .cast-table__thumb { flex: none; width: 2.25rem; height: 3rem; overflow: hidden; border-radius: var(--radius-sm); background: var(--edit-control-bg); }
 .cast-table__thumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
+
+/* The box of "Refine with AI" */
+.prompt-refiner {
+  padding: 0.5rem;
+  border: 1px solid var(--app-border);
+  border-radius: 0.5rem;
+  background: color-mix(in srgb, var(--app-accent) 7%, transparent);
+}
+
+.prompt-refiner__title {
+  color: var(--app-muted);
+  font-size: 0.7rem;
+  font-weight: 600;
+}
+
+.prompt-refiner__warn,
+.prompt-refiner__error {
+  color: var(--app-warm);
+  font-size: 0.72rem;
+}
+
+.prompt-refiner__error {
+  color: var(--app-danger);
+}

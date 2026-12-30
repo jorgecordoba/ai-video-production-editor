@@ -10,6 +10,7 @@ import { isRunwayVideoModel } from '../../services/runwayVideoModels';
 import { shownRunwayAspectRatio } from '../../services/runwayVideoOptions';
 import { GEMINI_OMNI_FLASH_MODEL, geminiOmniAspectOrDefault } from '../../services/geminiOmniVideo';
 import { findCharacterReferences } from '../../utils/shotCast';
+import { MAX_RULES_IN_SHOT, parseDoDont, rulesWithin } from '../../utils/doDont.ts';
 import { shotDialogue } from '../../utils/scriptPassages';
 import { nextInScreenOrder, previousInScreenOrder, screenOrder } from '../../utils/shotOrder';
 import { numberFilmingImages } from '../../utils/filmingShotReferences';
@@ -153,6 +154,7 @@ export const buildShotVideoPromptContext = (shot: ShotPrompt, settings: FilmingM
             gestures: short(ref.gestureNotes, 200),
             voice: short(ref.voiceNotes, 160),
             speechStyle: short(ref.speechStyle, 160),
+            ...(({ dos, donts }) => ({ dos: rulesWithin(dos, MAX_RULES_IN_SHOT), donts: rulesWithin(donts, MAX_RULES_IN_SHOT) }))(parseDoDont(ref.doDontRules)),
         })),
         environment: shot.environment,
         // Every line the shot's script says, whoever says it, plus a voiceover text of the user's own (#45, #67).

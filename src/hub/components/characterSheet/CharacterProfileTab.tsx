@@ -5,6 +5,7 @@ import { cancelProfileWriting, dismissProfileWriting, emptyProfileFields, fillPr
 import { patchReference } from '../../references.ts';
 import { hub } from '../../state.ts';
 import { DraftTextarea } from '../DraftField.tsx';
+import { DoDontField } from './DoDontField.tsx';
 import { NotWrittenRow, WritingRow } from '../WritingRow.tsx';
 
 const TEXTS: Array<[keyof CharacterProfile, string, string]> = [
@@ -12,7 +13,6 @@ const TEXTS: Array<[keyof CharacterProfile, string, string]> = [
     ['speechStyle', 'Speech style', 'Formal or casual, pace, tone'],
     ['personalityNotes', 'Personality', 'Character and emotional tone'],
     ['gestureNotes', 'Gestures', 'How they move'],
-    ['doDontRules', 'Do and don\'t', 'What they always or never do'],
     ['backstory', 'Backstory', 'What happened before the story'],
     ['characterGoals', 'Goals', 'What they want or need'],
     ['characterArc', 'Story arc', 'How they change'],
@@ -48,6 +48,7 @@ export const CharacterProfileTab = observer(function CharacterProfileTab({ chara
                     </label>
                 ))}
             </div>
+            <DoDontField character={character} />
         </div>
     );
 });

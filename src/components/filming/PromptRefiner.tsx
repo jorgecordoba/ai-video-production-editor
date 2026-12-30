@@ -1,8 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { MAX_REFINE_INSTRUCTION, lintShotVideoPrompt, type ShotPromptIssue } from '../../utils/shotVideoPrompt';
 
-const LINK = 'text-[10px] font-semibold text-indigo-300 hover:text-indigo-200 disabled:text-gray-600';
-const INPUT = 'w-full bg-gray-950 text-white text-xs p-2 rounded border border-gray-700 focus:border-indigo-500';
+const LINK = 'edit-text-btn edit-text-btn--outline';
+const INPUT = 'app-input text-xs';
 
 /**
  * "Refine with AI" for one prompt field: the user types what to change, Gemini returns a proposal,
@@ -15,7 +15,16 @@ export const PromptRefiner: React.FC<{
   onRefine: (instruction: string) => Promise<string>;
   onAccept: (text: string) => void;
   disabled?: boolean;
-}> = ({ testId, current, onRefine, onAccept, disabled }) => {
+  /** What the field has, for the messages. */
+  what?: string;
+  placeholder?: string;
+  /** False where AI can improve the text without being told how. */
+  needsInstruction?: boolean;
+  /** Stops a request that is still running, when it can be: the box was closed. */
+  onStop?: () => void;
+  /** What to look at in this proposal before accepting it. */
+  warn?: (text: string) => string;
+}> = ({ testId, current, onRefine, onAccept, disabled, what = 'prompt', placeholder, needsInstruction = true, onStop, warn }) => {
   const [open, setOpen] = useState(false);
   const [instruction, setInstruction] = useState('');
   const [busy, setBusy] = useState(false);
@@ -27,7 +36,9 @@ export const PromptRefiner: React.FC<{
   const inFlight = useRef(false);
   const session = useRef(0);
   const boxRef = useRef<HTMLDivElement | null>(null);
-  const close = () => { session.current += 1; setOpen(false); setProposal(null); setError(''); };
+  const stopRef = useRef(onStop);
+  stopRef.current = onStop;
+  const close = () => { session.current += 1; stopRef.current?.(); setOpen(false); setProposal(null); setError(''); };
   // While open, Escape closes this box only, wherever the focus is (the Advanced window listens on
   // window in the bubble phase and skips events already handled).
   useEffect(() => {
@@ -39,6 +50,7 @@ export const PromptRefiner: React.FC<{
       if (modal) return;
       event.preventDefault();
       session.current += 1;
+      stopRef.current?.();
       setOpen(false);
       setProposal(null);
       setError('');
@@ -48,7 +60,7 @@ export const PromptRefiner: React.FC<{
   }, [open]);
   const refine = async () => {
     const asked = instruction.trim();
-    if (!asked || inFlight.current) return;
+    if ((needsInstruction && !asked) || inFlight.current) return;
     inFlight.current = true;
     const mine = session.current;
     setBusy(true);
@@ -57,7 +69,7 @@ export const PromptRefiner: React.FC<{
     try {
       const text = (await onRefine(asked)).trim();
       if (session.current !== mine) return;
-      if (!text) setError('The AI returned an empty prompt. Nothing was changed.');
+      if (!text) setError(`The AI returned no ${what}. Nothing was changed.`);
       else setProposal({ text, basedOn });
     } catch (refineError) {
       if (session.current === mine) setError(refineError instanceof Error ? refineError.message : String(refineError));
@@ -75,33 +87,35 @@ export const PromptRefiner: React.FC<{
     );
   }
   return (
-    <div ref={boxRef} className="w-full basis-full space-y-1 rounded border border-indigo-500/30 bg-indigo-950/20 p-2" data-testid={testId}>
-      <div className="flex gap-1">
+    <div ref={boxRef} className="w-full basis-full space-y-1 prompt-refiner" data-testid={testId}>
+      <div className="flex items-center gap-1">
         <input
           className={INPUT}
           value={instruction}
           maxLength={MAX_REFINE_INSTRUCTION}
           autoFocus
-          placeholder={current.trim() ? 'What should change? e.g. slower, handheld, no dialogue' : 'Describe the prompt to write'}
+          placeholder={placeholder ?? (current.trim() ? 'What should change? e.g. slower, handheld, no dialogue' : 'Describe the prompt to write')}
+          aria-label="What should change"
           data-testid={`${testId}.instruction`}
           onChange={(event) => setInstruction(event.target.value)}
           onKeyDown={(event) => {
             if (event.key === 'Enter') { event.preventDefault(); void refine(); }
           }}
         />
-        <button type="button" className="app-button app-secondary text-[10px] px-2" disabled={busy || !instruction.trim()} data-testid={`${testId}.run`} onClick={() => { void refine(); }}>
+        <button type="button" className="app-button app-secondary text-[10px] px-2" disabled={busy || (needsInstruction && !instruction.trim())} data-testid={`${testId}.run`} onClick={() => { void refine(); }}>
           {busy ? 'Refining…' : 'Refine'}
         </button>
-        <button type="button" className={LINK} onClick={close} data-testid={`${testId}.close`}>Close</button>
+        <button type="button" className={LINK} onClick={close} data-testid={`${testId}.close`}>{busy && onStop ? 'Stop' : 'Close'}</button>
       </div>
-      {error && <div className="text-[10px] text-red-300" role="alert">{error}</div>}
+      {error && <div className="prompt-refiner__error" role="alert">{error}</div>}
       {proposal && (
         <div className="space-y-1">
-          <div className="text-[10px] uppercase tracking-wider text-gray-500">Proposal (not applied yet)</div>
-          <textarea className={`${INPUT} text-indigo-100`} rows={4} readOnly value={proposal.text} data-testid={`${testId}.proposal`} />
+          <div className="prompt-refiner__title">Proposal (not applied yet)</div>
+          <textarea className="app-textarea text-xs" rows={4} readOnly value={proposal.text} data-testid={`${testId}.proposal`} />
           {proposal.basedOn.trim() !== current.trim() && (
-            <div className="text-[10px] text-amber-300">The prompt changed while it was being refined; Accept replaces your newer text.</div>
+            <div className="prompt-refiner__warn">The text changed while it was being refined; Accept replaces your newer text.</div>
           )}
+          {warn?.(proposal.text) && <div className="prompt-refiner__warn" role="status">{warn(proposal.text)}</div>}
           <div className="flex gap-2">
             <button type="button" className="app-button app-primary text-[10px] px-2" data-testid={`${testId}.accept`} onClick={() => { onAccept(proposal.text); close(); setInstruction(''); }}>
               Accept
