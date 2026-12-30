@@ -330,7 +330,7 @@ const renderShotImage = async (shotNumber: number, opts: ShotImageOptions): Prom
             pushReferenceUrl(url, {
                 label: ref.name?.trim() || 'Reference',
                 purpose: ref.purpose?.trim() || 'Context',
-                source: suggested ? 'suggested by Gemini context memory' : ownContextIds.has(ref.id) ? 'the shot\'s Context References' : 'Concept match',
+                source: suggested ? 'suggested by Smart reference matching' : ownContextIds.has(ref.id) ? 'the shot\'s Context References' : 'Concept match',
             });
             (tagBuckets[tag] || tagBuckets.other).push({ text: formatContextLabel(ref), url: url || undefined });
         }
@@ -454,7 +454,7 @@ const renderShotImage = async (shotNumber: number, opts: ShotImageOptions): Prom
             const plan = planFor([]);
             const images: FilmingReviewImage[] = [...compositionItems, ...reviewReferences];
             const priceFor = (excluded: readonly string[]) => asStarted(() => projectImagePrice(pinnedModel, effectiveAspectRatio, planFor(excluded).sent.length));
-            const suggestedCount = reviewReferences.filter((image) => /suggested by Gemini/.test(image.source || '')).length;
+            const suggestedCount = reviewReferences.filter((image) => /^suggested by /.test(image.source || '')).length;
             const request: FilmingReviewRequest = {
                 variant: 'image',
                 output: `${effectiveAspectRatio} · ${storyboardOutputSize(pinnedModel, imageSize, plan.sent.length > 0, effectiveAspectRatio)} · 1 image`,
@@ -485,8 +485,8 @@ const renderShotImage = async (shotNumber: number, opts: ShotImageOptions): Prom
                     isGeminiStoryboardModel(pinnedModel) && plan.sent.length > 0 ? 'Gemini also reads two fixed labels before the images: "Use the following image as a strict Composition Reference (Sketch)…" (with a sketch or pose map) and "Use the following images as Style/Character/Environment/Product References:".' : '',
                     suggestedCount > 0 ? `${suggestedCount} reference${suggestedCount === 1 ? ' was' : 's were'} suggested by Gemini (marked "suggested"). Untick any you don't want; nothing is saved to the shot unless you generate.` : '',
                     geminiHelpersRan ? 'Gemini already checked this shot to make these suggestions (small text and embedding calls on your Gemini key).' : '',
-                    shot.continuityRefinedPrompt?.trim() ? 'This shot has a prompt saved by an earlier continuity self-refine; it is used as saved, so unticking a reference does not change the text.' : '',
-                    selfRefineAvailable ? `Continuity self-refine is on: after this image, Gemini reviews it and may generate up to ${STORYBOARD_CONTINUITY_AUTO_REFINE_MAX_ATTEMPTS - 1} more paid images, and a reverse view of the location plus one more image (with these choices, without self-refine) when it finds the camera on the wrong side (Storyboard → Self-refine storyboard continuity).` : '',
+                    shot.continuityRefinedPrompt?.trim() ? 'This shot has a prompt saved by an earlier auto-retry on drift; it is used as saved, so unticking a reference does not change the text.' : '',
+                    selfRefineAvailable ? `Auto-retry on drift is on: after this image, Gemini reviews it and may generate up to ${STORYBOARD_CONTINUITY_AUTO_REFINE_MAX_ATTEMPTS - 1} more paid images, and a reverse view of the location plus one more image (with these choices, without another retry) when it finds the camera on the wrong side (Storyboard → Auto-retry on drift).` : '',
                 ].filter(Boolean),
             };
             // Another project opened while Gemini prepared the suggestions: no panel, nothing sent.
@@ -625,7 +625,7 @@ const renderShotImage = async (shotNumber: number, opts: ShotImageOptions): Prom
                 // A self-refine pass that failed or is still running (a Runway task to collect in
                 // Images) must not throw away the images already paid for (#35 review).
                 // As an error, so the success line that follows does not hide where to collect it.
-                setError(`Shot ${shotNumber}: self-refine pass ${attempt} did not finish (${passError instanceof Error ? passError.message : String(passError)}). The earlier image is kept.`);
+                setError(`Shot ${shotNumber}: the retry on drift, pass ${attempt}, did not finish (${passError instanceof Error ? passError.message : String(passError)}). The earlier image is kept.`);
                 break;
             }
             // No Gemini review or rewrite for a render that finished after a project switch (#33).

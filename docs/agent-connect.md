@@ -6,7 +6,7 @@ change an agent makes lands in the open project (autosaved) and shows up in the 
 
 ## Connect
 
-Settings → **Claude & Codex** → *Connect* next to Claude Code, Codex or Claude Desktop.
+Settings → **From Claude or Codex** → *Connect* next to Claude Code, Codex or Claude Desktop.
 Each client gets the same stdio bridge (`~/.ai-video-production-editor/studio-mcp-stdio.js`,
 run by the Node that runs the app). The bridge reads the live URL
 and token from `~/.ai-video-production-editor/studio-connect.json`, so no secret is written
@@ -27,7 +27,7 @@ Ready-to-paste prompts for common jobs are in [mcp-recipes.md](mcp-recipes.md).
 |---|---|
 | MCP (Streamable HTTP, JSON responses) | `http://127.0.0.1:4310/mcp` |
 | REST | `GET /api/tools`, `POST /api/tools/<name>` (JSON body = arguments), `GET /api/health` |
-| Auth | `Authorization: Bearer <token>` (Settings → Claude & Codex → *Other tools*; *New token* rotates it) |
+| Auth | `Authorization: Bearer <token>` (Settings → From Claude or Codex → *Other tools*; *New token* rotates it) |
 
 The port is the one of the app (`--port`); the discovery file has the real one. Requests with a browser `Origin` or a non-local `Host`
 are refused (DNS-rebinding guard).
@@ -40,7 +40,7 @@ curl -s -X POST http://127.0.0.1:4310/api/tools/project_get_overview -H "Authori
 ## Tabs and screenshots
 
 - **Coming from the desktop app:** press **Connect again**. The old connection starts the old app's program.
-- **One tab at a time.** Agents work in the tab opened last. Another tab shows "Agents work in another tab" in Settings → Claude & Codex, with **Use this tab**. After a change of tab, what an agent of the old one had just sent is refused ("Nothing was done"), because the other tab may have another project; from then on it works in the new one. The assistant of a tab works in that tab only, with a conversation of its own. REST scripts have no session, so they get no such warning.
+- **One tab at a time.** Agents work in the tab opened last. Another tab shows "Agents work in another tab" in Settings → From Claude or Codex, with **Use this tab**. After a change of tab, what an agent of the old one had just sent is refused ("Nothing was done"), because the other tab may have another project; from then on it works in the new one. The assistant of a tab works in that tab only, with a conversation of its own. REST scripts have no session, so they get no such warning.
 - **No tab open:** the tools answer that there is no open page.
 - **Screenshots** are the page drawn again by itself, since a browser takes no picture without asking. Pictures of other sites come out grey.
 - **Off** with `--no-agents` or `STUDIO_AGENTS=off`, and by default in a container.
@@ -84,4 +84,4 @@ renderer; `folderPath` gets `~` expanded. Edits go through the history stacks, s
 | `server/services/agent-connect.js` | Connect / disconnect per client, status |
 | `src/services/projectAgentTools.ts` | Project Space tools (pure merge logic is unit-tested) |
 | `src/app/agentTools.ts` | Publishes the tool registry while the app runs |
-| `src/components/StudioConnectPanel.tsx` | Settings → Claude & Codex |
+| `src/components/StudioConnectPanel.tsx` | Settings → From Claude or Codex |

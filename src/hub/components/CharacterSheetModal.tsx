@@ -6,7 +6,7 @@ import { sheetParts } from '../castParts.ts';
 import { handleCreatureStep, handleGenerateCharacterSheet } from '../characterSheets.ts';
 import { getActiveCharacter, patchReference, type ReferenceChange } from '../references.ts';
 import { hub, setActiveCharacterSheetId, setCharacterSheetTab, setClayImageModel, setFullResView, setSheetImageModel } from '../state.ts';
-import { clayModelOf, describeSheetModel, sheetModelOf } from '../sheetModels.ts';
+import { clayModelOf, creaturePrices, describeSheetModel, sheetModelOf } from '../sheetModels.ts';
 import { setError } from '../status.ts';
 import { buildVersionList, getMainImageChange } from '../versions.ts';
 import { CharacterAgesPanel } from './characterSheet/CharacterAgesPanel.tsx';
@@ -17,6 +17,7 @@ import { CharacterRail } from './characterSheet/CharacterRail.tsx';
 import { CharacterOutfitsPanel, OutfitModelBar } from './characterSheet/CharacterOutfitsPanel.tsx';
 import { SheetModelNote, SheetModelPicker } from './characterSheet/SheetModelPicker.tsx';
 import { HubWindow } from './HubWindow.tsx';
+import { NO_PRICE, PriceTag } from './PriceTag.tsx';
 
 const onViewFull = (url: string, title?: string) => setFullResView({ url, title });
 
@@ -85,6 +86,8 @@ const Sheet = observer(function Sheet({ character }: { character: ReferenceItem 
                                 clayNote={<SheetModelNote now={clayNow} />}
                                 canSculpt={!clayNow.problem}
                                 hasHiggsfield={hasHiggsfieldApiKey()}
+                                photoPrice={(per) => <PriceTag price={creaturePrices(character).photo} per={per} unknown={NO_PRICE} />}
+                                combinePrice={<PriceTag price={creaturePrices(character).combine} per="image" unknown={NO_PRICE} />}
                                 onRunStep={(step, options) => void handleCreatureStep(id, step, options)}
                                 onUpdateCreature={(updates) => update((now) => ({ creature: { ...now.creature, ...updates } }))}
                                 onUseResult={(url, asSheet) => update((now) => (asSheet

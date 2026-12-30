@@ -1,5 +1,6 @@
 import { useId, useState } from 'react';
 import type { ReferenceItem } from '../../../types';
+import { HelpTip } from '../../../components/HelpTip.tsx';
 import { observer } from '../../../state/observer.ts';
 import { isKnownAdult } from '../../../utils/characterAge';
 import { isCreatureReference } from '../../../utils/characterSheet';
@@ -46,8 +47,16 @@ export const CharacterPortraitTab = observer(function CharacterPortraitTab({ cha
             </label>
             <PromptField reference={character} compose={composeCharacterImage} />
             <div className="char-form__row">
-                {isPartShown(used.wardrobe || usesWardrobe) && <div className="pk-field" role="group" aria-label="Base wardrobe" title="What the main image wears: a neutral base layer, or the first outfit. Auto picks Outfit for creatures, uniforms, armour, children, and when no age is set.">
-                    <span>Base wardrobe{wardrobe === 'auto' ? ` · auto: ${resolveBaseReferenceMode(character)}` : ''}</span>
+                {isPartShown(used.wardrobe || usesWardrobe) && <div className="pk-field" role="group" aria-label="Base wardrobe">
+                    <span className="help-pair">
+                        Base wardrobe{wardrobe === 'auto' ? ` · auto: ${resolveBaseReferenceMode(character)}` : ''}
+                        <HelpTip about="Base wardrobe">
+                            <p>What the main image wears.</p>
+                            <p><strong>Neutral:</strong> a plain base layer, so Outfits change cleanly. Only from 18.</p>
+                            <p><strong>Outfit:</strong> their first outfit.</p>
+                            <p><strong>Auto:</strong> Neutral for adults; Outfit for creatures, uniforms, armour, children, or when no age is set.</p>
+                        </HelpTip>
+                    </span>
                     <div className="pk-seg" style={{ gridTemplateColumns: 'repeat(3, 1fr)' }}>
                         {WARDROBES.map(([mode, label]) => {
                             const isRefused = mode === 'neutral' && !isAdult;
@@ -66,7 +75,7 @@ export const CharacterPortraitTab = observer(function CharacterPortraitTab({ cha
             </div>
             {getIsMultiAngleModel() && <CameraAngleControl yaw={character.cameraYaw} pitch={character.cameraPitch} onChange={(next) => update(next)} />}
             {isPartShown(used.locks || locks.length) && <div className="pk-field">
-                <label className="char-form__label" htmlFor={id}>Consistency locks <small>what stays the same in every shot</small></label>
+                <label className="char-form__label" htmlFor={id}>Consistency locks <small>short traits sent to Portrait, Angles, 3-View Sheet &amp; reference matching</small></label>
                 <form className="char-form__add" onSubmit={(event) => { event.preventDefault(); addLock(); }}>
                     <input id={id} value={lock} onChange={(event) => setLock(event.target.value)} placeholder="e.g. dark wavy hair" className="app-input" />
                     <button type="submit" className="edit-text-btn edit-text-btn--outline" disabled={!lock.trim()}>Add</button>
@@ -80,7 +89,7 @@ export const CharacterPortraitTab = observer(function CharacterPortraitTab({ cha
                 )}
             </div>}
             {isPartShown(used.notes || character.consistencyNotes) && <label className="pk-field">
-                <span>Consistency notes</span>
+                <span>Consistency notes <small>one more sentence for Portrait, 3-View Sheet &amp; reference matching</small></span>
                 <DraftTextarea value={character.consistencyNotes} onCommit={(text) => update({ consistencyNotes: text })} placeholder="Notes that must stay true in every version" rows={2} className="app-textarea" />
             </label>}
         </div>

@@ -111,7 +111,7 @@ const checks = {
       await review.waitFor();
       // What context memory picks is there, and its score is in no text, a saved one included (#193).
       const dialog = page.getByRole('dialog', { name: /Review before generating/ });
-      assert.match(await dialog.innerText(), /suggested by Gemini context memory/);
+      assert.match(await dialog.innerText(), /suggested by Smart reference matching/);
       assert.match(await page.getByTestId('filming-review.prompt').inputValue(), /Pier - Wet wood\./);
       assert.doesNotMatch(`${await dialog.innerText()} ${await page.getByTestId('filming-review.prompt').inputValue()}`, /similarity/i);
       // No window opens behind the one that asks for money, which keeps the focus (#198).

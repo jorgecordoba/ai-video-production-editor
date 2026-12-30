@@ -95,8 +95,8 @@ export const StoryboardShotSettings = observer(function StoryboardShotSettings()
                         ))}
                     </div>
                     {selectedLensPreset?.aspectRatioOverride && (
-                        <span className="text-[10px] text-amber-300 font-semibold px-2" title="Lens overrides aspect ratio">
-                            Auto AR {selectedLensPreset.aspectRatioOverride}
+                        <span className="text-[10px] text-amber-300 font-semibold px-2">
+                            {selectedLensPreset.aspectRatioOverride} (set by lens)
                         </span>
                     )}
                     {shotPrompts.length > 0 && (
@@ -111,7 +111,7 @@ export const StoryboardShotSettings = observer(function StoryboardShotSettings()
                 <div className="flex items-center gap-3 bg-gray-800 p-1.5 rounded-lg border border-gray-700 flex-wrap">
                     <div className="flex items-center gap-2 pl-1">
                         <BrainIcon className="w-4 h-4 text-cyan-300" />
-                        <span className="text-xs font-bold text-gray-200">Gemini Context Memory</span>
+                        <span className="text-xs font-bold text-gray-200">Smart reference matching</span>
                     </div>
                     <label className={`inline-flex items-center gap-2 rounded-md border px-3 py-1 text-xs font-semibold ${isGeminiEmbedding2Configured() ? 'border-cyan-500/30 bg-cyan-500/10 text-cyan-100' : 'border-gray-700 bg-gray-900 text-gray-500'}`}>
                         <input
@@ -121,9 +121,9 @@ export const StoryboardShotSettings = observer(function StoryboardShotSettings()
                             disabled={!isGeminiEmbedding2Configured()}
                             className="h-3.5 w-3.5 rounded border-gray-600 bg-gray-900"
                         />
-                        Auto-rank multimodal refs for shots
+                        Auto-pick matching Concept refs
                     </label>
-                    <label className={`inline-flex items-center gap-2 rounded-md border px-3 py-1 text-xs font-semibold ${isGeminiEmbedding2Configured() && useGeminiContextMemory ? 'border-fuchsia-500/30 bg-fuchsia-500/10 text-fuchsia-100' : 'border-gray-700 bg-gray-900 text-gray-500'}`}>
+                    <label className={`inline-flex items-center gap-2 rounded-md border px-3 py-1 text-xs font-semibold ${isGeminiEmbedding2Configured() && useGeminiContextMemory ? 'border-gray-700 bg-gray-900 text-gray-200' : 'border-gray-700 bg-gray-900 text-gray-500'}`}>
                         <input
                             type="checkbox"
                             checked={useStoryboardContinuityAutoRefine}
@@ -131,7 +131,8 @@ export const StoryboardShotSettings = observer(function StoryboardShotSettings()
                             disabled={!isGeminiEmbedding2Configured() || !useGeminiContextMemory}
                             className="h-3.5 w-3.5 rounded border-gray-600 bg-gray-900"
                         />
-                        Self-refine storyboard continuity (up to {STORYBOARD_CONTINUITY_AUTO_REFINE_MAX_ATTEMPTS - 1} extra paid images)
+                        {/* Every pass, and the reverse view of the place it may need. */}
+                        Auto-retry on drift (up to {STORYBOARD_CONTINUITY_AUTO_REFINE_MAX_ATTEMPTS + 1}× image cost)
                     </label>
                     <label className="inline-flex items-center gap-2 rounded-md border border-gray-700 bg-gray-900 px-3 py-1 text-xs font-semibold text-gray-200" title="Before each Generate: the model, the final text, the references (untick any) and the paid images it may cost. The same setting as in Concept.">
                         <input
@@ -148,14 +149,13 @@ export const StoryboardShotSettings = observer(function StoryboardShotSettings()
                         onClick={() => void handleSyncContextWithConceptAI()}
                         disabled={references.length === 0 || shotPrompts.length === 0}
                         className="rounded-md border border-gray-700 bg-gray-900 px-3 py-1 text-xs font-semibold text-gray-200 hover:bg-gray-800 disabled:opacity-40"
-                        title="Let AI re-read every shot and attach the matching characters, location and props from Concept"
                     >
-                        Re-match references with AI
+                        Re-match refs (text only)
                     </button>
                     <span className="text-[10px] text-gray-400">
                         {isGeminiEmbedding2Configured()
-                            ? 'Uses Gemini Embedding 2 to pull the most relevant project images and references into each shot. Optional self-refine retries drifted storyboard frames up to two extra passes.'
-                            : 'Add a Gemini API key in Settings to enable image + text context matching.'}
+                            ? 'Gemini adds the project images that fit each shot. Auto-retry makes a frame again when it drifts. Re-match reads every shot again and attaches its characters, place and props.'
+                            : 'Add a Gemini API key in Settings to match the project images to each shot.'}
                     </span>
                 </div>
             </div>

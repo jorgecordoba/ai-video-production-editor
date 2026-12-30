@@ -1,5 +1,6 @@
 import { FilmingContinuityOptions } from './FilmingContinuityOptions.tsx';
 import { FilmingModelOptions } from './FilmingModelOptions.tsx';
+import { HelpTip } from '../../../components/HelpTip.tsx';
 import { CameraIcon, ListIcon } from '../../../components/icons';
 import { VideoModelPicker } from '../../../components/filming/VideoModelPicker';
 import { liveVideoHostEnv } from '../../../services/modelAvailability';
@@ -56,22 +57,32 @@ export const FilmingPhaseBar = observer(function FilmingPhaseBar() {
                         <CameraIcon className="w-5 h-5" /> {effectiveSceneNumber !== null ? `Film scene ${effectiveSceneNumber}` : 'Film All Remaining'}
                     </button>
                     {handleSendTakesToTimeline && (
-                        <button
+                        <span className="help-pair"><button
                             onClick={() => { void sendShotsToTimeline(filmingVisibleShots, true); }}
                             disabled={!filmingVisibleShots.some((s) => s.videoUrl && !s.isFilming)}
-                            title="Put the shown take of every filmed shot on the Edit timeline, in screen order, after what is already there. Takes already in the Library are reused."
                             data-testid="filming-send-cut-to-timeline"
                             className="app-button app-secondary"
                         >
                             <ListIcon className="w-5 h-5" /> {effectiveSceneNumber !== null ? `Scene ${effectiveSceneNumber} to timeline` : 'Send cut to timeline'}
                         </button>
+                            <HelpTip about="Send cut to timeline">
+                                <p>Puts the take you see of each filmed shot on the Edit timeline, in screen order, after what is already there.</p>
+                                <p>Nothing on the timeline is replaced, and no file is copied twice.</p>
+                            </HelpTip>
+                        </span>
                     )}
                     {timelineNotice && <span data-testid="filming-timeline-notice" className="text-xs text-emerald-300 self-center">{timelineNotice}</span>}
                 </div>
             </div>
             <div className="phase-bar__tools">
-                <div className="flex items-center gap-2 bg-gray-800 p-1 rounded-lg border border-gray-700">
-                    <span className="text-xs font-bold text-gray-400 px-2">Video Model:</span>
+                <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 max-w-full min-w-0 bg-gray-800 p-1 rounded-lg border border-gray-700">
+                    <span className="help-pair px-2 text-xs font-bold text-gray-400">
+                        <span className="whitespace-nowrap">Video Model</span>
+                        <HelpTip about="Auto video model">
+                            <p><strong>Auto</strong> picks a model for each shot, among those you have a key for, by its motion, dialogue, frames and references.</p>
+                            <p>For one shot, Review shows the model and its price first, unless you turned Review off. When you film several at once the model is picked at each shot, so there is no price before.</p>
+                        </HelpTip>
+                    </span>
                     <VideoModelPicker options={FILMING_VIDEO_MODEL_OPTIONS} value={videoModel} onChange={setVideoModel} getEnv={liveVideoHostEnv} />
                     {followsVideo === 'required' && (
                         <span className="text-[10px] text-amber-300 font-semibold px-2">Motion ref required</span>

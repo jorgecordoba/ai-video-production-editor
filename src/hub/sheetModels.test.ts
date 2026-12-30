@@ -120,6 +120,20 @@ test('the price of the tab is the one of the review', () => {
   setClayImageModel('project');
 });
 
+test('every paid step of the workshop says the price of its review (#239)', () => {
+  only('gemini_api_key', 'fal_api_key');
+  const material = { id: 'm', part: 'horn', material: 'bone', url: MOOD };
+  const creature = { concept: 'a demon', clayUrl: PIXEL, faceUrl: `${MOOD}#face`, materials: [material] };
+  const monster = ivo({ isCreature: true, creature });
+  const { photo, combine } = app.models.creaturePrices(monster);
+  for (const [step, price] of [['face', photo], ['material', photo], ['combine', combine]] as const) {
+    const { request } = sheets.planCreatureStep(monster, creature, step, { materialId: 'm' });
+    assert.ok(price?.label, step);
+    assert.equal(request.costPerTake, price.label, step);
+  }
+  assert.ok(app.models.creaturePrices(ivo()).combine?.label, 'a new character has no workshop yet');
+});
+
 test('a chosen model is kept; the fal one that older versions saved by themselves is not a choice', () => {
   const read = () => app.prefs.savedSheetModel('character_sheet_model', 'seedream-v55-edit-fal');
   const save = (before: string | null, now: string | null) => { for (const [key, value] of [['v1', before], ['v2', now]]) { if (value === null) localStorage.removeItem(`character_sheet_model_${key}`); else localStorage.setItem(`character_sheet_model_${key}`, value!); } };

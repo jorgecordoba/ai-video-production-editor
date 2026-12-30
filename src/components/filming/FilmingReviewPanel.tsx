@@ -114,7 +114,7 @@ export const FilmingReviewPanel: React.FC<{
           ? <div><div className={LABEL}>Output</div><div data-testid="filming-review.output">{request.outputFor ? request.outputFor(excluded) : request.output}</div></div>
           : <div><div className={LABEL}>Duration</div><div>{request.durationSeconds} s</div></div>}
         <div><div className={LABEL}>{isImage ? 'Cost per image' : 'Cost per take'}</div><div data-testid="filming-review.cost" title={cost ? request.costTitle : undefined}>{cost || 'No price in the app; the provider bills it'}</div></div>
-        <div><div className={LABEL}>{isImage ? 'Paid images' : 'Paid takes'}</div><div data-testid="filming-review.passes">{request.extraPasses > 0 ? `1, up to ${1 + request.extraPasses} with continuity self-refine` : '1'}</div></div>
+        <div><div className={LABEL}>{isImage ? 'Paid images' : 'Paid takes'}</div><div data-testid="filming-review.passes">{request.extraPasses > 0 ? `1, up to ${1 + request.extraPasses} if it drifts` : '1'}</div></div>
       </div>
 
       <div className="space-y-1">
@@ -133,8 +133,8 @@ export const FilmingReviewPanel: React.FC<{
             ? request.editedNote
             : edited
             ? (isImage
-              ? 'Your edited text is sent as written, for this image only, and continuity self-refine is off for it. Unticking a reference no longer changes it: check the lines that mention it.'
-              : 'Your edited text is sent exactly as written, for this take only, and continuity self-refine is off for it. Unticking a reference no longer changes it: check the line that lists its images.')
+              ? 'Your edited text is sent as written, for this image only, and auto-retry on drift is off for it. Unticking a reference no longer changes it: check the lines that mention it.'
+              : 'Your edited text is sent exactly as written, for this take only, and auto re-film on drift is off for it. Unticking a reference no longer changes it: check the line that lists its images.')
             : request.editNote
             ? request.editNote
             : isImage
@@ -267,7 +267,7 @@ export const TakeSentDetails: React.FC<{
   return (
     <details className="rounded border border-gray-700 bg-gray-950/60 px-2 py-1 text-[11px] text-gray-300" data-testid={testId}>
       <summary className="cursor-pointer text-gray-400">
-        What was sent for the shown {record.variant === 'image' ? 'image' : 'take'} · {record.modelLabel}{record.variant === 'image' ? '' : ` · ${record.durationSeconds} s`}{record.pass > 1 ? ` · self-refine pass ${record.pass}` : ''}
+        What was sent for the shown {record.variant === 'image' ? 'image' : 'take'} · {record.modelLabel}{record.variant === 'image' ? '' : ` · ${record.durationSeconds} s`}{record.pass > 1 ? ` · retry on drift, pass ${record.pass}` : ''}
       </summary>
       <div className="mt-1 space-y-1">
         <div className={LABEL}>Text the model read{record.exactText ? ' (edited in the review, sent as written)' : ''}</div>

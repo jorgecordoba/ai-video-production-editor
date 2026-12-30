@@ -1,6 +1,7 @@
 import type { ReferenceItem } from '../types';
 import { liveImageModelEnv } from '../services/modelAvailability';
-import { buildCharacterSheetPrompt } from '../utils/characterSheet';
+import { hasHiggsfieldApiKey } from '../services/higgsfieldService';
+import { buildCharacterSheetPrompt, creatureCombineInputs } from '../utils/characterSheet';
 import { baseOutfitForMinor, isKnownAdult } from '../utils/characterAge';
 import { needsAnImage } from '../utils/conceptImageInputs';
 import { imageModelBlockReason } from '../utils/imageModelHosts';
@@ -78,5 +79,19 @@ export const describeSheetModel = (model: ReferenceImageModel, base: string | un
         problem,
         warning: !problem && base && !sent.includes(base) ? `${label} reads only the text: the person will not be the one of the main image.` : '',
         priceOf: (aspectRatio: AspectRatioOption) => (problem ? null : projectImagePrice(model, aspectRatio, sent.length)),
+    };
+};
+
+/** The model of a photo in the Creature Workshop: a face, a material. */
+export const creaturePhotoModel = () => (hasHiggsfieldApiKey() ? 'soul-2-hf' : 'seedream-v55-fal') as ReferenceImageModel;
+export const CREATURE_COMBINE_MODEL = 'seedream-v55-edit-fal';
+
+/** What the paid steps after the clay cost, with the images each one sends (#239). */
+export const creaturePrices = ({ creature }: ReferenceItem) => {
+    const photo = creaturePhotoModel();
+    const { imagesFor } = creatureCombineInputs(creature || {}, '');
+    return {
+        photo: projectImagePrice(photo, '1:1', sheetInputs(photo, undefined).length),
+        combine: projectImagePrice(CREATURE_COMBINE_MODEL, creature?.claySheetUrl ? '16:9' : '3:4', imagesFor([]).length),
     };
 };

@@ -63,7 +63,7 @@ export const handleSuggestGeminiContextForShot = async (shotNumber: number, opti
     }
 
     if (!isGeminiEmbedding2Configured()) {
-        throw new Error('Add a Gemini API key in Settings to enable Gemini Context Memory.');
+        throw new Error('Add a Gemini API key in Settings to use Smart reference matching.');
     }
 
     const previousShot = previousInScreenOrder(shotPrompts, shotNumber);
@@ -81,7 +81,7 @@ export const handleSuggestGeminiContextForShot = async (shotNumber: number, opti
         });
 
         if (!result.ok) {
-            throw new Error(result.error || 'Gemini Context Memory failed.');
+            throw new Error(result.error || 'Smart reference matching failed.');
         }
 
         const mergedReferences = mergeShotContextReferences(shot.contextReferences, result.suggestions);

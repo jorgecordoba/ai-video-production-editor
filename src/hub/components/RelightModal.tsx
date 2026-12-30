@@ -1,7 +1,15 @@
 import type { RelightModel } from '../models.ts';
 import React from 'react';
 import { buildRelightPrompt, RELIGHT_DIRECTIONS, RELIGHT_PRESETS } from '../../utils/relight';
+import { observer } from '../../state/observer.ts';
+import { projectImagePrice } from '../referenceModels.ts';
+import { hub } from '../state.ts';
 import { HubWindow } from './HubWindow.tsx';
+import { NO_PRICE, PriceTag } from './PriceTag.tsx';
+
+const RelightPrice = observer(function RelightPrice({ model }: { model: RelightModel }) {
+    return <PriceTag price={projectImagePrice(model === 'gemini' ? 'gemini-pro' : 'qwen', hub.get().referenceAspectRatio, 1)} per="image" unknown={NO_PRICE} />;
+});
 
 export const RelightModal: React.FC<{
 isOpen: boolean;
@@ -198,7 +206,7 @@ onViewFull,
                     <div className="text-[10px] text-gray-500">
                         {promptPreview.slice(0, 160)}{promptPreview.length > 160 ? '...' : ''}
                     </div>
-                    <div className="flex items-center justify-between gap-3">
+                    <div className="flex flex-wrap items-center gap-3">
                         <button
                             onClick={onApply}
                             disabled={isRunning}
@@ -206,6 +214,8 @@ onViewFull,
                         >
                             {isRunning ? 'Relighting...' : 'Relight Image'}
                         </button>
+                        <RelightPrice model={model} />
+                        <span className="pk-hint">Saves as a new version; your original stays in History.</span>
                         {status && <span className="text-xs text-gray-400">{status}</span>}
                     </div>
                 </div>

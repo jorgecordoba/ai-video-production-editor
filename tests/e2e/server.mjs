@@ -315,7 +315,7 @@ const checks = {
       assert.deepEqual(agy.read().find(({ session }) => session).session.mcpServers, []);
 
       // Connect: what the button gives Claude Code is what is started here.
-      const openSettings = async (where) => { await where.keyboard.press('Control+,'); await where.locator('.settings').waitFor(); await where.locator('.settings__item', { hasText: 'Claude & Codex' }).click(); };
+      const openSettings = async (where) => { await where.keyboard.press('Control+,'); await where.locator('.settings').waitFor(); await where.locator('.settings__item', { hasText: 'From Claude or Codex' }).click(); };
       await openSettings(page);
       await page.locator('.settings-provider', { hasText: 'Claude Code' }).getByRole('button', { name: 'Connect' }).click();
       await page.getByText('Start a new Claude Code session').waitFor();
@@ -435,7 +435,7 @@ const checks = {
       assert.match(await page.locator('option[value="codex"]').first().innerText(), /off in this server/);
       assert.equal(await page.locator('option[value="codex"]').first().isDisabled(), true);
       await page.keyboard.press('Control+,');
-      for (const name of ['Claude & Codex', 'Local agents']) {
+      for (const name of ['From Claude or Codex', 'Inside this app']) {
         await page.locator('.settings__item', { hasText: name }).click();
         await page.getByText('Local agents are off in this server.').waitFor();
         assert.equal(await page.locator('.settings-provider').count(), 0);

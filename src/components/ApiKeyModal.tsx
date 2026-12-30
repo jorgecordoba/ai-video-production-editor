@@ -17,6 +17,7 @@ import { buildRedirectUri, clearCloudAuth, getCloudAuth, getCloudClientId, setCl
 import { getGoogleModelProvider, setGoogleModelProvider, GoogleModelProvider } from '../services/googleModelProvider';
 import { UNSPLASH_ACCESS_KEY_STORAGE_KEY } from '../services/unsplashService';
 import { NO_LOCAL_AGENTS, isLocalAgentsAvailable, listLocalAgents, openLocalAgentLogin, stopLocalAgent, type LocalAgentInfo } from '../services/localAgentsService';
+import { AgentPlaces } from './AgentPlaces';
 import StudioConnectPanel from './StudioConnectPanel';
 import SplashSettingsSection from '../splash/SplashSettingsSection';
 import ModelTogglesSettingsSection from './ModelTogglesSettingsSection';
@@ -467,8 +468,8 @@ const ApiKeyModal: React.FC<ApiKeyModalProps> = ({
         { id: 'providers', label: 'AI providers', hint: `${connectedCount} of ${providers.length} connected`, icon: SparklesIcon },
         { id: 'models', label: 'Models', hint: modelTogglesHint(), icon: SettingsIcon },
         ...(onOpenLocalAi ? [{ id: 'local-ai' as const, label: 'Local AI', hint: 'models on this computer', icon: BrainCircuitIcon }] : []),
-        { id: 'agents', label: 'Local agents', hint: localAgents.some((a) => a.installed) ? localAgents.filter((a) => a.installed).map((a) => a.label).join(', ') : 'Claude Code, Codex', icon: KeyboardIcon },
-        { id: 'connect', label: 'Claude & Codex', hint: 'control this project from outside', icon: SparklesIcon },
+        { id: 'agents', label: 'Inside this app', hint: 'in the Assistant panel', icon: KeyboardIcon },
+        { id: 'connect', label: 'From Claude or Codex', hint: 'terminal or Claude Desktop', icon: SparklesIcon },
         ...(offered.cloudSync ? [{ id: 'cloud' as const, label: 'Cloud', hint: dropboxConnected || googleDriveConnected ? 'connected' : 'Dropbox, Google Drive', icon: FolderIcon }] : []),
         { id: 'shortcuts', label: 'Shortcuts', hint: 'keyboard', icon: KeyboardIcon },
         { id: 'startup', label: 'Startup', hint: 'workspace, assistant', icon: SettingsIcon },
@@ -542,11 +543,12 @@ const ApiKeyModal: React.FC<ApiKeyModalProps> = ({
                             <div className="pk-stack">
                                 <div className="settings__head settings__head--row">
                                     <div>
-                                        <h3>Local agents</h3>
+                                        <h3>Inside this app</h3>
                                         <p className="pk-hint">Claude Code and Codex run as agents inside the editor, signed in with their own CLI login — no API key, no token copied. They get the editor's tools and can operate the timeline, the project hub and generation for you.</p>
                                     </div>
                                     <button type="button" className="edit-text-btn edit-text-btn--outline" onClick={refreshLocalAgents}>Refresh</button>
                                 </div>
+                                <AgentPlaces now="agents" onGo={setSection} hasLocalAi={Boolean(onOpenLocalAi)} />
                                 {!isLocalAgentsAvailable() && <div className="pk-alert pk-alert--info">{NO_LOCAL_AGENTS}</div>}
                                 <div className="settings__providers">
                                     {localAgents.map((agent) => (
@@ -575,7 +577,7 @@ const ApiKeyModal: React.FC<ApiKeyModalProps> = ({
                         )}
 
 
-                        {section === 'connect' && <StudioConnectPanel />}
+                        {section === 'connect' && <StudioConnectPanel places={<AgentPlaces now="connect" onGo={setSection} hasLocalAi={Boolean(onOpenLocalAi)} />} />}
 
                         {section === 'cloud' && (
                             <div className="pk-stack">

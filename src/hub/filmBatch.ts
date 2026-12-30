@@ -138,7 +138,7 @@ export const filmShotsInTurnNow = async (candidates: ShotPrompt[], loadingMessag
             warnings: omniWarnings,
             note: omniMixed.length ? `Shot${omniMixed.length === 1 ? '' : 's'} ${omniMixed.map(formatShotLabel).join(', ')}: ${GEMINI_OMNI_MIX_NOTE} Each shot's Advanced window shows its images and Final prompt.` : undefined,
         };
-        if (useGeminiContextMemory && isGeminiEmbedding2Configured()) summary.cost += ' Context memory may add reference images at film time (Runway models that bill per image cost more then).';
+        if (useGeminiContextMemory && isGeminiEmbedding2Configured()) summary.cost += ' Smart reference matching may add reference images at film time (Runway models that bill per image cost more then).';
         if (!await reviewGate.askBatch(summary)) {
             pushUiStatus('Filming cancelled, no video was rendered.');
             return { generatedCount: 0, error: 'Filming cancelled, no video was rendered.' };

@@ -15,6 +15,7 @@ import { getScriptPanelScene, getScriptPanelShots, getSyncByScene, getUnitsBySce
 import { handleDirectScene } from '../../director.ts';
 import { handleExportStoryboardPdf } from '../../storyboardExport.ts';
 import { projectImagePrice } from '../../referenceModels.ts';
+import { HelpTip } from '../../../components/HelpTip.tsx';
 import { renderSceneStrip } from '../../components/SceneStrip.tsx';
 import { REFERENCE_MODEL_OPTIONS } from '../../models.ts';
 import { AspectRatioPicker } from '../../components/AspectRatioPicker.tsx';
@@ -106,7 +107,6 @@ export const StoryboardPhaseBar = observer(function StoryboardPhaseBar() {
                         <button
                             onClick={() => setBurstSceneNumber(effectiveSceneNumber !== null && burstScenes.some((scene) => scene.sceneNumber === effectiveSceneNumber) ? effectiveSceneNumber : burstScenes[0].sceneNumber)}
                             className="app-button app-secondary"
-                            title="Makes one video with 20 camera angles of an image of the scene (Burst Frame), and you pick which stills fill the shots. You pay for one video."
                             data-automation-id="storyboard.burst-scene"
                         >
                             <FilmIcon className="w-5 h-5" /> {effectiveSceneNumber !== null ? `Fill scene ${effectiveSceneNumber} from one image` : 'Fill scene from one image'}
@@ -116,30 +116,39 @@ export const StoryboardPhaseBar = observer(function StoryboardPhaseBar() {
                         const sceneScoped = effectiveSceneNumber !== null && directorSceneScope.isScoped && directorSceneScope.selectedSceneNumbers.includes(effectiveSceneNumber);
                         const running = directingScene !== null;
                         return (
-                            <button
+                            <span className="help-pair"><button
                                 onClick={handleDirectScene}
                                 disabled={running}
                                 className="app-button app-secondary"
                                 title={sceneScoped
-                                    ? `The Director reads only scene ${effectiveSceneNumber}, proposes its shots and merges them into the storyboard`
+                                    ? `The Director reads only scene ${effectiveSceneNumber}, and puts new shots in place of the ones it has`
                                     : effectiveSceneNumber !== null
                                         ? `Scene ${effectiveSceneNumber} has no matching heading in the script, so AI Shot Director opens for the whole script`
                                         : 'Let the Director propose a shot list with camera, lighting and pacing notes'}
                             >
                                 <ClapperboardIcon className="w-4 h-4" /> {running ? `Directing scene ${directingScene}…` : sceneScoped ? `Direct scene ${effectiveSceneNumber}` : 'AI Shot Director'}
                             </button>
+                                <HelpTip about="AI Shot Director">
+                                    <p>Your text AI reads the script and proposes shots with camera, light and pace. No image or video is paid.</p>
+                                    <p>With one scene chosen, its shots are replaced by the new ones; it asks first if they have frames or takes. Otherwise it opens the Director, and you decide there.</p>
+                                </HelpTip>
+                            </span>
                         );
                     })()}
                     {shotPrompts.length > 0 && (
-                        <button
+                        <span className="help-pair"><button
                             type="button"
                             onClick={() => setBurstShotNumber(focusedStoryboardShot?.shot ?? storyboardVisibleShots[0]?.shot ?? shotPrompts[0].shot)}
                             className="app-button app-secondary"
-                            title={`Films the selected shot as ${BURST_FRAME_SETTINGS.shotCount} camera angles of its image, in one silent clip of about ${BURST_FRAME_SETTINGS.durationSeconds} seconds with hard cuts.`}
                             data-automation-id="storyboard.burst-frame"
                         >
                             <ClapperboardIcon className="w-4 h-4" /> Burst Frame{focusedStoryboardShot?.burstFrame ? ' ✓' : ''}
                         </button>
+                            <HelpTip about="Burst Frame and Fill scene from one image">
+                                <p><strong>Burst Frame</strong> prepares one shot: a silent clip of {BURST_FRAME_SETTINGS.shotCount} camera angles in about {BURST_FRAME_SETTINGS.durationSeconds} seconds. Only text until you film the shot.</p>
+                                <p><strong>Fill scene from one image</strong> makes that video now, and you pay for it. Then you pick which stills fill the shots.</p>
+                            </HelpTip>
+                        </span>
                     )}
                     {shotPrompts.length > 0 && (
                         <button

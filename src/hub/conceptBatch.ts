@@ -42,6 +42,11 @@ export const priceInBatch = (reference: ReferenceItem): ImagePrice | null => {
     const { referenceImageModel, referenceAspectRatio } = hub.get();
     return projectImagePrice(referenceImageModel, referenceAspectRatio, sentWith(reference).length);
 };
+/** Another version of its image: the one of now goes with it, as `regenerateReferenceImage` sends it. */
+export const priceOfVariant = ({ imageUrl }: ReferenceItem): ImagePrice | null => {
+    const { referenceImageModel, referenceAspectRatio } = hub.get();
+    return projectImagePrice(referenceImageModel, referenceAspectRatio, conceptInputs(referenceImageModel, imageUrl, getMoodboardItems().map(({ url }) => url).filter((url) => url !== imageUrl)).length);
+};
 const sentWith = (reference: ReferenceItem) => {
     const { referenceImageModel } = hub.get();
     return conceptInputs(referenceImageModel, conceptBase(reference, referenceImageModel), getMoodboardItems().map(({ url }) => url));

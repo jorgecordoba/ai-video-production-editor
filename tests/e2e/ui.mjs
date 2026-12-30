@@ -958,5 +958,151 @@ const moodboard = async (theme) => {
     console.log(`ok: ${theme}, one moodboard`);
   } finally { await studio.close(); }
 };
+/** The "?" beside what is not evident, where each thing is used, and prices in sight (#239). */
+const help = async (theme) => {
+  const studio = await startApp({ env: { PROVIDER_MODE: 'mock' }, localStorage: { ui_theme_v1: theme, ui_mode_v1: 'pro', gemini_api_key: 'AIza-not-a-real-key', fal_api_key: 'not-a-real-key' }, size: { width: 1440, height: 900 } });
+  const { page } = studio;
+  const see = async (name) => { if (shots) { await page.waitForTimeout(250); await page.screenshot({ path: join(shots, `${theme}-help-${name}.png`) }); } };
+  const tip = (about) => page.getByRole('button', { name: `Help: ${about}`, exact: true });
+  const box = (about) => page.getByRole('region', { name: `Help: ${about}`, exact: true });
+  /** Opens it, looks at it and leaves it open. */
+  const read = async (about, name) => {
+    await tip(about).scrollIntoViewIfNeeded();
+    await tip(about).click();
+    await box(about).waitFor();
+    await page.locator(`[aria-label="Help: ${about}"][aria-expanded="true"]`).waitFor();
+    await isInside(box(about), `the help of ${about}`);
+    const own = await boxOf(box(about));
+    const around = await boxOf(tip(about).locator('xpath=ancestor::*[@role="dialog" or contains(concat(" ", @class, " "), " phase-bar ")][1]'));
+    assert.ok(own.width <= 640 || (own.left >= around.left && own.right <= around.right), `the help of ${about} is out of its window`);
+    assert.doesNotMatch(await box(about).innerText(), /\$\d/, 'a price is hidden in a help');
+    assert.ok((await box(about).innerText()).split(/\s+/).length <= 75, `the help of ${about} is long`);
+    await see(name);
+  };
+  try {
+    // A browser with no popover has no help; a question must still open and take its answer.
+    await page.addInitScript(() => {
+      if (!sessionStorage.getItem('no-popover')) return;
+      delete HTMLElement.prototype.popover;
+      const all = Document.prototype.querySelectorAll;
+      Document.prototype.querySelectorAll = function (selector) { if (selector.includes(':popover-open')) throw new SyntaxError(selector); return all.call(this, selector); };
+    });
+    await page.evaluate(() => sessionStorage.setItem('no-popover', '1'));
+    await page.reload();
+    await page.getByTestId('project-gate.open').click();
+    await page.getByTestId('backend-question.cancel').click();
+    await page.getByTestId('backend-question').waitFor({ state: 'detached' });
+    await page.waitForTimeout(200);
+    assert.ok(await page.getByTestId('project-gate').isVisible(), 'answering a question broke the page of an older browser');
+    await page.evaluate(() => sessionStorage.removeItem('no-popover'));
+    await page.reload();
+
+    await openProject(studio, makeProject('legacy', join(work, `help-${theme}`)));
+    await goToWorkspace(page, 'project');
+    await goToPhase(page, 'concept');
+    await page.locator('.ref-card').first().getByRole('button', { name: /^(Open|Edit)/ }).first().click();
+    const sheet = page.locator('.char-sheet');
+    await sheet.waitFor();
+    const part = (name) => sheet.getByRole('group', { name: 'Parts of the character' }).getByRole('button', { name: new RegExp(`^${name}`) });
+
+    // Escape closes the help and not the window it is in; the focus is back at its button.
+    await part('Portrait').click();
+    await read('Base wardrobe', 'wardrobe');
+    await page.keyboard.press('Escape');
+    await box('Base wardrobe').waitFor({ state: 'hidden' });
+    assert.ok(await sheet.isVisible(), 'Escape closed the window of the character too');
+    assert.ok(await tip('Base wardrobe').evaluate((element) => element === document.activeElement));
+    // By the keyboard; "?" again and a click outside close it.
+    await page.keyboard.press('Enter');
+    await box('Base wardrobe').waitFor();
+    await tip('Base wardrobe').click();
+    await box('Base wardrobe').waitFor({ state: 'hidden' });
+    await tip('Base wardrobe').click();
+    await box('Base wardrobe').waitFor();
+    await sheet.getByRole('heading').first().click();
+    await box('Base wardrobe').waitFor({ state: 'hidden' });
+
+    await part('3-View Sheet').click();
+    await sheet.getByText('Optional: generate it if shots drift').waitFor();
+    await see('sheet');
+    await read('When to use this instead of Angles', 'sheet-open');
+    await page.keyboard.press('Escape');
+    // On a phone it is a sheet at the bottom, with its Close.
+    await page.setViewportSize({ width: 400, height: 844 });
+    await read('When to use this instead of Angles', 'phone');
+    const low = await boxOf(box('When to use this instead of Angles'));
+    assert.ok(low.bottom > low.height - 20 && low.left < 20 && low.right > low.width - 20, `not at the bottom: ${JSON.stringify(low)}`);
+    await box('When to use this instead of Angles').getByRole('button', { name: 'Close help' }).click();
+    await box('When to use this instead of Angles').waitFor({ state: 'hidden' });
+    // A tap on the dark part closes it and presses nothing behind.
+    await tip('When to use this instead of Angles').click();
+    await box('When to use this instead of Angles').waitFor();
+    const under = await boxOf(part('Profile'));
+    await page.mouse.click((under.left + under.right) / 2, (under.top + under.bottom) / 2);
+    await box('When to use this instead of Angles').waitFor({ state: 'hidden' });
+    await page.waitForTimeout(100);
+    assert.equal(await part('3-View Sheet').getAttribute('aria-pressed'), 'true', 'the tap pressed what is behind the help');
+    await page.setViewportSize({ width: 1440, height: 900 });
+
+    await part('Profile').click();
+    assert.deepEqual(await sheet.locator('.char-form__group > h3').allTextContents(), ['Used in Filming video prompts', 'Used in Outfits planning', 'Notes for you (no prompt uses them)']);
+    await see('profile');
+    await part('Portrait').click();
+    await sheet.getByRole('button', { name: 'Creature', exact: true }).click();
+    await part('Creature Workshop').click();
+    await see('creature');
+    assert.ok(await sheet.locator('.char-price').count() >= 3, 'a step of the workshop has no price');
+    await part('Portrait').click();
+    await sheet.getByRole('button', { name: 'Relight…' }).click();
+    const relight = page.getByRole('dialog', { name: /^Relight/ });
+    assert.match(await relight.locator('.char-price').innerText(), /\$\d.* per image/);
+    await see('relight');
+    await page.keyboard.press('Escape');
+    await relight.waitFor({ state: 'detached' });
+    await page.keyboard.press('Escape');
+    await sheet.waitFor({ state: 'detached' });
+
+    await goToPhase(page, 'storyboard');
+    await read('Burst Frame and Fill scene from one image', 'burst');
+    await tip('AI Shot Director').click(); // one at a time
+    await box('AI Shot Director').waitFor();
+    await box('Burst Frame and Fill scene from one image').waitFor({ state: 'hidden' });
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: /^Fill scene .*from one image$/ }).click();
+    assert.match(await page.locator('[data-automation-id="burst-scene.generate"]').innerText(), /about \$\d|price not known/);
+    await page.keyboard.press('Escape');
+    await page.locator('details.phase-settings summary').first().click();
+    await page.getByText(/^Auto-retry on drift \(up to 4× image cost\)$/).waitFor();
+    await see('storyboard');
+
+    await goToPhase(page, 'filming');
+    await read('Auto video model', 'auto');
+    await read('Send cut to timeline', 'timeline');
+    await page.keyboard.press('Escape');
+    await page.locator('details.phase-settings summary', { hasText: 'reference matching' }).click();
+    await page.getByText('Auto re-film on drift · up to 3× video cost').waitFor();
+    await page.getByRole('button', { name: /^Re-film flagged shots \(\d+\)$/ }).waitFor();
+    await see('filming');
+
+    await page.setViewportSize({ width: 400, height: 844 });
+    await tip('Auto video model').scrollIntoViewIfNeeded();
+    await isInside(tip('Auto video model'), 'the help of Auto on a phone');
+    await see('filming-phone');
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await goToPhase(page, 'review');
+    assert.ok((await boxOf(page.getByRole('button', { name: 'Check shots for drift' }))).bottom - (await boxOf(page.getByRole('button', { name: 'Check shots for drift' }))).top < 60, 'the button is a column of words');
+    await see('review');
+    await goToPhase(page, 'concept');
+
+    await page.keyboard.press('Control+,');
+    await page.locator('.settings__item', { hasText: 'Inside this app' }).click();
+    const places = page.getByRole('group', { name: 'Where you use Claude and Codex' });
+    await see('settings');
+    await places.getByRole('button', { name: /^From Claude or Codex/ }).click();
+    await page.getByRole('heading', { name: 'From Claude or Codex' }).waitFor();
+    assert.equal(await places.locator('[aria-current]').innerText().then((text) => text.split('\n')[0]), 'From Claude or Codex');
+    console.log(`ok: ${theme}, help`);
+  } finally { await studio.close(); }
+};
 // Each theme has its own app: both at the same time.
-try { await Promise.all(['dark', 'light'].map(async (theme) => { await Promise.all([phone(theme).then(() => checks(theme)), simple(theme).then(() => batch(theme)).then(() => characters(theme)).then(() => moodboard(theme))]); })); } finally { clean(work); }
+try { await Promise.all(['dark', 'light'].map(async (theme) => { await Promise.all([phone(theme).then(() => checks(theme)), simple(theme).then(() => batch(theme)).then(() => characters(theme)).then(() => moodboard(theme)).then(() => help(theme))]); })); } finally { clean(work); }

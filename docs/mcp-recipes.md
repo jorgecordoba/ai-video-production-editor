@@ -5,7 +5,7 @@ open editor through its MCP server, and you watch the result appear in the app.
 
 **Before you start**
 
-- Connect a client first: Settings → **Claude & Codex** → *Connect*. See
+- Connect a client first: Settings → **From Claude or Codex** → *Connect*. See
   [agent-connect.md](agent-connect.md).
 - Keep the editor open. Every change autosaves into the open project and shows up at once.
 - **Costs:** steps marked 💳 render with your provider keys and spend credits. Steps

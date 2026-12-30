@@ -25,25 +25,25 @@ export const ReviewPhase = observer(function ReviewPhase() {
     const continuityPriorityRankMap = getContinuityPriorityRankMap();
     return (
         <div className="space-y-6">
-            <div className="phase-bar flex justify-between items-center">
+            <div className="phase-bar flex flex-wrap justify-between items-center gap-3">
                 <div>
                     <h2 className="text-2xl font-bold text-white">Continuity Check & Analysis</h2>
-                    <p className="text-gray-400 text-sm mt-1">AI-powered continuity checks and quality assurance.</p>
+                    <p className="text-gray-400 text-sm mt-1">Finds the shots where a face, a costume or a place does not match the ones around it, before you edit and export.</p>
                 </div>
-                <div className="flex gap-3">
+                <div className="flex flex-wrap gap-2">
                     <button
                         onClick={() => handleRunGeminiContinuityReview()}
                         disabled={geminiContinuityReviewRunning || shotPrompts.every((shot) => !shot.videoUrl && !shot.imageUrl && !shot.startFrameUrl)}
                         className="app-button app-secondary"
                     >
-                        <BrainIcon className="w-5 h-5" /> {geminiContinuityReviewRunning ? 'Reviewing...' : 'Gemini Continuity Review'}
+                        <BrainIcon className="w-5 h-5" /> {geminiContinuityReviewRunning ? 'Checking…' : 'Check shots for drift'}
                     </button>
                     <button
                         onClick={() => handleRefilmContinuityPriorityShots(undefined, { review: true })}
                         disabled={continuityPriorityQueue.length === 0}
                         className="app-button app-secondary"
                     >
-                        <PlayIcon className="w-5 h-5" /> Re-Film Drift Queue
+                        <PlayIcon className="w-5 h-5" /> Re-film flagged shots ({continuityPriorityQueue.length})
                     </button>
                     {/* Without an analysis its button is in the middle of the page (#221). */}
                     {reviewFeedback && (
@@ -80,10 +80,10 @@ export const ReviewPhase = observer(function ReviewPhase() {
                     <div className="max-w-2xl">
                         <div className="flex items-center gap-2 text-cyan-100">
                             <BrainIcon className="w-5 h-5 text-cyan-300" />
-                            <h3 className="text-lg font-bold">Gemini Continuity Review</h3>
+                            <h3 className="text-lg font-bold">Drift between shots</h3>
                         </div>
                         <p className="mt-2 text-sm text-gray-300">
-                            Uses Gemini Embedding 2 after render to compare each filmed shot against start frames, prior shots, motion refs, concept anchors and moodboard.
+                            Gemini looks at the frame of each shot beside the frames before and after it, its cast and its place. It reads the takes only if no frame can be checked. No image or video is paid until you re-film.
                         </p>
                         {continuityReviewedShots.length > 0 ? (
                             <p className="mt-2 text-xs text-cyan-100/80">
@@ -92,7 +92,7 @@ export const ReviewPhase = observer(function ReviewPhase() {
                             </p>
                         ) : (
                             <p className="mt-2 text-xs text-gray-400">
-                                Run the continuity review once you have rendered shots to surface drift and create a re-film priority queue.
+                                Nothing checked yet. The shots that drift will be listed here, the worst first.
                             </p>
                         )}
                     </div>

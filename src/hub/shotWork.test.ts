@@ -7,7 +7,7 @@ import type { ShotPrompt } from '../types.ts';
 import type { OpenReview } from './reviewGate.ts';
 
 const app = await startHeadlessApp({
-  session: 'project/session.ts', writers: 'project/lifecycle/sessionWriters.ts', state: 'hub/state.ts', automation: 'hub/automation.ts', filmShot: 'hub/filmShot.ts', jobs: 'services/providerTasks.ts', pending: 'utils/runwayPendingTasks.ts', journal: 'utils/runwayTaskJournal.ts', tiles: 'hub/shotTiles.ts', batch: 'hub/filmBatch.ts', gate: 'hub/reviewGate.ts', shotImage: 'hub/shotImage.ts', appState: 'app/appState.ts',
+  session: 'project/session.ts', writers: 'project/lifecycle/sessionWriters.ts', state: 'hub/state.ts', automation: 'hub/automation.ts', filmShot: 'hub/filmShot.ts', jobs: 'services/providerTasks.ts', pending: 'utils/runwayPendingTasks.ts', journal: 'utils/runwayTaskJournal.ts', tiles: 'hub/shotTiles.ts', batch: 'hub/filmBatch.ts', render: 'hub/referenceRender.ts', conceptBatch: 'hub/conceptBatch.ts', gate: 'hub/reviewGate.ts', shotImage: 'hub/shotImage.ts', appState: 'app/appState.ts',
 });
 const { hub } = app.state;
 const { projectStore } = app.session;
@@ -196,6 +196,22 @@ test('the shot with the same number of another project can be filmed; back in th
   takes[2]({ error: 'broken' });
   await again;
   app.appState.setProjectPath(null);
+});
+
+test('the price beside a new version of an image is the one of its review: the image of now goes too (#239)', async () => {
+  app.writers.startProjectSession('/p');
+  const place = { id: 'e1', type: 'environment', name: 'Dock', prompt: 'A dock', description: 'A dock', imageUrl: PIXEL } as never;
+  const asked = () => hub.now().openReview as OpenReview & { kind: 'one' };
+  for (const model of ['seedream-v55-edit-fal', 'krea-3-edit-fal', 'nano-banana-2-fal']) {
+    app.state.setReferenceImageModel(model as never);
+    app.session.resetReferences([place]);
+    const run = app.render.regenerateReferenceImage('e1', { includeCamera: false, promptSuffix: 'at dusk' });
+    await until(asked, `${model}: no review`);
+    assert.equal(app.conceptBatch.priceOfVariant(place)?.label, asked().request.costPerTake, model);
+    asked().resolve({ approved: false } as never);
+    await run;
+  }
+  app.state.setReferenceImageModel('nano-banana-2-fal');
 });
 
 test('the review gate: one at a time from any phase, and "Don\'t ask again" is of what was asked and of its project (#113)', async () => {

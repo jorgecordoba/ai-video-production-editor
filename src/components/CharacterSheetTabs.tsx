@@ -1,7 +1,8 @@
 import React from 'react';
 import type { CreatureMaterial, CreatureWorkshop, ReferenceItem } from '../types';
 import { imageDataUrl } from '../hub/imageFiles.ts';
-import { buildCreatureLocationNote } from '../utils/characterSheet';
+import { buildCreatureLocationNote, materialsOf } from '../utils/characterSheet';
+import { HelpLead, HelpTip } from './HelpTip';
 
 export type CreatureStep = 'clay' | 'claySheet' | 'face' | 'material' | 'combine';
 
@@ -57,12 +58,10 @@ export const ReferenceSheetTab: React.FC<{
   const versions = (character.characterSheetVersions || []).filter(Boolean);
   return (
     <div className="space-y-4">
+      <HelpLead usedIn={['Storyboard (replaces Portrait & Angles)', 'Filming refs']}>
+        <strong>One 16:9 turnaround sheet</strong> (front body, back body, sharp face close-up) for stronger facial likeness.
+      </HelpLead>
       <div className={card}>
-        <div className="text-xs text-gray-300 leading-relaxed">
-          One 16:9 picture on white: <strong>full-body front</strong> with the face hidden, <strong>full-body back</strong>, and a <strong>front close-up</strong>.
-          The face appears only once, large and sharp, so storyboard and video models copy it instead of a small one; the full-body views carry outfit and proportions.
-          When there is one, storyboard frames use it as this character&apos;s reference.
-        </div>
         <div className="flex flex-wrap items-center gap-2">
           {picker}
           <button type="button" className={primary} disabled={character.isGeneratingSheet || !canGenerate} onClick={onGenerate}>
@@ -72,14 +71,32 @@ export const ReferenceSheetTab: React.FC<{
           {character.characterSheetUrl && (
             <button type="button" className={secondary} onClick={() => onUpdate({ characterSheetUrl: undefined })}>Don&apos;t use it</button>
           )}
+          <span className="help-pair ml-auto text-xs text-gray-400">
+            When to use this instead of Angles
+            <HelpTip about="When to use this instead of Angles" title="3-View Sheet or Angles">
+              <p>The front body hides the face, so the models copy the one large close-up and not a tiny face.</p>
+              <p>With a sheet, Storyboard sends it <strong>instead of</strong> the portrait and the angles. A shot with another age chosen still uses the picture of that age.</p>
+              <p>“Don&apos;t use it” goes back to them. The sheet stays below.</p>
+            </HelpTip>
+          </span>
         </div>
         {note}
         {!character.imageUrl && (
           <div className="text-[10px] text-amber-300/80">No main image yet: it is made from the description. With a main image it keeps that exact person.</div>
         )}
       </div>
-      <Thumb url={character.characterSheetUrl} alt={`${character.name} sheet`} aspect="aspect-video" onView={onViewFull} empty="No 3-View Sheet yet" />
-      {versions.length > 1 && (
+      {character.characterSheetUrl ? <Thumb url={character.characterSheetUrl} alt={`${character.name} sheet`} aspect="aspect-video" onView={onViewFull} empty="" /> : (
+        <div className="sheet-empty">
+          <div className="sheet-empty__views" aria-hidden="true">
+            <span><strong>Full-body front</strong>outfit, face hidden</span>
+            <span><strong>Full-body back</strong>hair and back</span>
+            <span><strong>Large face</strong>the likeness</span>
+          </div>
+          <p><strong>Optional: generate it if shots drift from {character.name || 'the character'}&apos;s face.</strong></p>
+          <p>Skip it if the main portrait and Angles already hold their look.</p>
+        </div>
+      )}
+      {(versions.length > 1 || (versions.length > 0 && !character.characterSheetUrl)) && (
         <details className="pk-details">
           <summary>Earlier ones<small>{versions.length}</small></summary>
           <div className="pk-details__body grid grid-cols-3 gap-2">
@@ -109,13 +126,16 @@ export const CreatureWorkshopTab: React.FC<{
   clayNote: React.ReactNode;
   canSculpt: boolean;
   hasHiggsfield: boolean;
+  /** What a photo (the face, a material) and the combined picture cost. */
+  photoPrice: (per: string) => React.ReactNode;
+  combinePrice: React.ReactNode;
   onRunStep: (step: CreatureStep, opts?: { materialId?: string }) => void;
   onUpdateCreature: (updates: Partial<CreatureWorkshop>) => void;
   onUseResult: (url: string, asSheet: boolean) => void;
   onViewFull: (url: string, title?: string) => void;
-}> = ({ character, clayPicker, clayNote, canSculpt, hasHiggsfield, onRunStep, onUpdateCreature, onUseResult, onViewFull }) => {
+}> = ({ character, clayPicker, clayNote, canSculpt, hasHiggsfield, photoPrice, combinePrice, onRunStep, onUpdateCreature, onUseResult, onViewFull }) => {
   const creature = character.creature || {};
-  const materials = creature.materials || [];
+  const materials = materialsOf(creature);
   const busy = character.creatureBusyStep || null;
   const isBusy = (step: string) => busy === step;
   const anyBusy = Boolean(busy);
@@ -126,10 +146,9 @@ export const CreatureWorkshopTab: React.FC<{
 
   return (
     <div className="space-y-4">
-      <div className="text-xs text-gray-400 leading-relaxed">
-        Creatures are built like in a creature shop: sculpt the shape in grey clay, borrow a real face, pick real materials, then photograph
-        it all as a plain flash makeup test. Clay gives the right shape, real photos give real skin, and the plain photo keeps it from looking CG.
-      </div>
+      <HelpLead usedIn={['Nothing until step 4: then Main image or 3-View Sheet, as you choose']}>
+        <strong>Four steps:</strong> sculpt the shape in clay, add a real face and real materials, then combine them into one photo.
+      </HelpLead>
 
       <div className={card}>
         <div className={label}>1 · Clay sculpt (shape only)</div>
@@ -153,7 +172,7 @@ export const CreatureWorkshopTab: React.FC<{
           <UploadButton title="Upload clay" onImage={(url) => onUpdateCreature({ clayUrl: url })} />
         </div>
         {clayNote}
-        <div className="text-[10px] text-gray-500">Seedream 5.5 for complex anatomy and giants, Soul 2 when the face matters most. The turnaround (face close-up, front, back) is what video models need later.</div>
+        <div className="text-[10px] text-gray-500">Seedream 5.5 for complex anatomy and giants, Soul 2 when the face matters most. With a turnaround (face close-up, front, back), step 4 starts from it instead of the bust.</div>
         <div className="grid grid-cols-3 gap-2">
           <Thumb url={creature.clayUrl} alt="Clay bust" aspect="aspect-[3/4]" onView={onViewFull} empty="Clay bust" />
           <div className="col-span-2"><Thumb url={creature.claySheetUrl} alt="Clay turnaround" aspect="aspect-video" onView={onViewFull} empty="Clay turnaround" /></div>
@@ -170,6 +189,7 @@ export const CreatureWorkshopTab: React.FC<{
         />
         <div className="flex flex-wrap items-center gap-2">
           <button type="button" className={primary} disabled={anyBusy} onClick={() => onRunStep('face')}>{isBusy('face') ? 'Shooting…' : `Photograph face (${hasHiggsfield ? 'Soul 2' : 'Seedream 5.5'})`}</button>
+          {photoPrice('image')}
           {!hasHiggsfield && <span className="text-[10px] text-gray-500">Add a Higgsfield key for Soul 2.</span>}
           <UploadButton title="Upload a real photo" onImage={(url) => onUpdateCreature({ faceUrl: url })} />
           {creature.faceUrl && <button type="button" className={secondary} onClick={() => onUpdateCreature({ faceUrl: undefined })}>No face reference</button>}
@@ -180,7 +200,10 @@ export const CreatureWorkshopTab: React.FC<{
       <div className={card}>
         <div className="flex items-center justify-between">
           <div className={label}>3 · Real materials · one per part ({swatchModel})</div>
-          <button type="button" className={secondary} onClick={() => onUpdateCreature({ materials: [...materials, { id: newId(), part: '', material: '' }] })}>+ Material</button>
+          <span className="flex items-center gap-2">
+            {materials.length > 0 && photoPrice('macro')}
+            <button type="button" className={secondary} onClick={() => onUpdateCreature({ materials: [...materials, { id: newId(), part: '', material: '' }] })}>+ Material</button>
+          </span>
         </div>
         {materials.length === 0 && <div className="text-[10px] text-gray-500">E.g. part “shoulder skulls” → material “weathered cattle skull bone”; “armour plates” → “sea urchin shell”. Every bone, shell or metal part gets its own swatch so the model copies it instead of guessing.</div>}
         {materials.map((item) => (
@@ -211,6 +234,7 @@ export const CreatureWorkshopTab: React.FC<{
             <option value="phone-flash">Phone snapshot · flash in a dim room</option>
           </select>
           <button type="button" className={primary} disabled={anyBusy || !shapeUrl} onClick={() => onRunStep('combine')}>{isBusy('combine') ? 'Combining…' : 'Combine'}</button>
+          {combinePrice}
         </div>
         <div className="text-[10px] text-gray-500">
           Image 1 is the clay{creature.claySheetUrl ? ' turnaround' : ''}, then the face, then each material. The stranger the creature, the plainer the photo.
@@ -219,8 +243,8 @@ export const CreatureWorkshopTab: React.FC<{
         <Thumb url={creature.finalUrl} alt={`${character.name} creature`} aspect={creature.claySheetUrl ? 'aspect-video' : 'aspect-[3/4]'} onView={onViewFull} empty="Result" />
         {creature.finalUrl && (
           <div className="flex flex-wrap gap-2">
-            <button type="button" className={primary} onClick={() => onUseResult(creature.finalUrl!, false)}>Use as main reference</button>
-            <button type="button" className={secondary} onClick={() => onUseResult(creature.finalUrl!, true)}>Use as reference sheet</button>
+            <button type="button" className={primary} onClick={() => onUseResult(creature.finalUrl!, false)}>Use as main image</button>
+            <button type="button" className={secondary} onClick={() => onUseResult(creature.finalUrl!, true)}>Use as 3-View Sheet</button>
           </div>
         )}
       </div>

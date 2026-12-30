@@ -1,4 +1,5 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { closeHelp } from './HelpTip';
 import { setPaidAsker } from '../services/paidConsent.ts';
 import type { BackendQuestion, BrowsedFolders, StudioBackendClient } from '../backend/client.ts';
 
@@ -59,7 +60,9 @@ export const BackendQuestions: React.FC<{ backend: Pick<StudioBackendClient, 'co
   return <Asked key={question.questionId} question={question} backend={backend} onDone={() => setQuestions((open) => open.filter((entry) => entry !== question))} />;
 };
 
-const Frame: React.FC<{ title: string; children: React.ReactNode }> = ({ title, children }) => (
+const Frame: React.FC<{ title: string; children: React.ReactNode }> = ({ title, children }) => {
+  useLayoutEffect(closeHelp, []);
+  return (
     <div style={{ zIndex: 2147483002 }} // above all, also the start animation: nobody answers what they cannot see
       className="fixed inset-0 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
       <div role="dialog" aria-modal="true" aria-label={title} data-testid="backend-question" className="app-modal flex max-h-[90vh] w-full max-w-xl flex-col gap-3 overflow-hidden p-5 text-sm">
@@ -67,7 +70,8 @@ const Frame: React.FC<{ title: string; children: React.ReactNode }> = ({ title, 
         {children}
       </div>
     </div>
-);
+  );
+};
 
 const Asked: React.FC<{ question: OpenQuestion; backend: Pick<StudioBackendClient, 'consent' | 'folders'>; onDone: () => void }> = ({ question, backend, onDone }) => {
   const { questionId, title, message, detail, footer, accept, cancel = 'Cancel', checkbox, pick, settle } = question;

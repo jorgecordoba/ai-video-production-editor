@@ -8,6 +8,7 @@ import { openRelightForReference } from '../../relight.ts';
 import { currentReference, updateReferenceItem } from '../../references.ts';
 import { getAngleSameLabel, handleGenerateAllReferenceAngles, handleGenerateReferenceAngles, setAngleImageModel } from '../../angles.ts';
 import { ReferenceCard } from '../../components/ReferenceCard.tsx';
+import { VariantPrice } from '../../components/VariantPrice.tsx';
 import { aspectRatioToCss, isPortraitAspect } from '../../prompts/style.ts';
 import { AngleModelSelect } from '../../components/ModelSelects.tsx';
 import { projectStore } from '../../../project/session.ts';
@@ -105,7 +106,7 @@ export const ConceptProps = observer(function ConceptProps() {
                                             placeholder="State prompt (e.g. scratched and weathered metal, partially broken handle)"
                                             className="w-full bg-gray-900 text-white text-xs p-2 rounded border border-gray-700 focus:border-amber-500"
                                         />
-                                        <button
+                                        <div className="flex flex-wrap items-center gap-2"><button
                                             type="button"
                                             onClick={() => {
                                                 const { propStatePrompt } = currentReference(ref);
@@ -116,8 +117,9 @@ export const ConceptProps = observer(function ConceptProps() {
                                             }}
                                             className="text-xs px-3 py-1.5 rounded bg-amber-700 text-white hover:bg-amber-600"
                                         >
-                                            {ref.isGenerating ? 'Generating...' : 'Generate State Variant'}
+                                            {ref.isGenerating ? 'Generating...' : 'Replace image with this state'}
                                         </button>
+                                        <VariantPrice reference={ref} /></div>
                                     </div>
                                 </div>
                             </div>

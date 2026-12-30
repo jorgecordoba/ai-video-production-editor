@@ -29,8 +29,8 @@ const timeAgo = (iso: string) => {
   return `${Math.round(seconds / 3600)} h ago`;
 };
 
-/** Settings → Claude & Codex: let external agents read and write this project. */
-const StudioConnectPanel: React.FC = () => {
+/** Settings → From Claude or Codex: let external agents read and write this project. */
+const StudioConnectPanel: React.FC<{ places?: React.ReactNode }> = ({ places }) => {
   const [status, setStatus] = useState<StudioConnectStatus | null>(null);
   const [busy, setBusy] = useState<StudioConnectClientId | null>(null);
   const [notice, setNotice] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null);
@@ -73,9 +73,10 @@ const StudioConnectPanel: React.FC = () => {
   return (
     <div className="pk-stack">
       <div className="settings__head">
-        <h3>Claude & Codex</h3>
+        <h3>From Claude or Codex</h3>
         <p className="pk-hint">Work on this project from Claude Code, Codex or Claude Desktop. They read and write the script, cast, locations and storyboard and can start generations — every change shows up here while you watch.</p>
       </div>
+      {places}
 
       <p className="pk-hint">
         {server?.running

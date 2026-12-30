@@ -32,7 +32,7 @@ import { projectStore } from '../project/session.ts';
 import { assertImageModelCanRun } from './models.ts';
 import { pushUiStatus } from './status.ts';
 import { reviewAngles } from './angles.ts';
-import { assertSheetModel, clayModelOf, sheetModelOf, sheetPrompt } from './sheetModels.ts';
+import { assertSheetModel, clayModelOf, CREATURE_COMBINE_MODEL, creaturePhotoModel, sheetModelOf, sheetPrompt } from './sheetModels.ts';
 import { withNewAngles } from './characterAngles.ts';
 import { getSessionWriters } from '../project/lifecycle/sessionWriters.ts';
 import { getReferenceModelLabel } from './referenceModels.ts';
@@ -149,19 +149,13 @@ export const handleGenerateCharacterSheet = async (characterId: string) => {
     });
 };
 
-/**
- * One creature-workshop step on an explicit creature state (so an agent can chain
- * steps without waiting for React state). Returns the fields that changed.
- */
-export const creaturePhotoModel = () => (hasHiggsfieldApiKey() ? 'soul-2-hf' : 'seedream-v55-fal') as ReferenceImageModel;
-
 const clayModel = () => { const model = assertSheetModel(clayModelOf(), false); return creatureClayModel(model, model, hasHiggsfieldApiKey()); };
 
 /** The model of each creature step. No clay when its model cannot run: the other steps still can, and are paid. */
 export const chosenCreatureModels = () => {
     let clay: string | null = null;
     try { clay = clayModel(); } catch { /* the step says why */ }
-    return { clay, photo: creaturePhotoModel(), combine: 'seedream-v55-edit-fal' };
+    return { clay, photo: creaturePhotoModel(), combine: CREATURE_COMBINE_MODEL };
 };
 
 /** The model of each creature step, for agents; throws when the clay model cannot run (#9 of the fork). */
@@ -224,8 +218,8 @@ export const planCreatureStep = (
     const aspectRatio: AspectRatioOption = creature.claySheetUrl ? '16:9' : '3:4';
     const request = asStarted(() => editImageReview({
         subject: `${name} · Combine`,
-        requestedModel: 'seedream-v55-edit-fal',
-        model: 'seedream-v55-edit-fal',
+        requestedModel: CREATURE_COMBINE_MODEL,
+        model: CREATURE_COMBINE_MODEL,
         aspectRatio,
         images: images.map((image) => ({
             url: image.url,
@@ -243,7 +237,7 @@ export const planCreatureStep = (
         render: async (approved) => {
             const refused = refuse(approved.text);
             if (refused) throw new Error(refused);
-            assertImageModelCanRun('seedream-v55-edit-fal', 'Seedream 5.5 Edit');
+            assertImageModelCanRun(CREATURE_COMBINE_MODEL, 'Seedream 5.5 Edit');
             const refs = await Promise.all(imagesFor(approved.excluded).map((image) => image.url).map(asStarted(() => imageLoader())));
             const [image] = await editImageWithFalSeedreamV5Pro(approved.text, refs, { version: '5.5', aspectRatio, numOutputs: 1, outputFormat: 'png' });
             if (!image) throw new Error('Seedream 5.5 returned no image.');

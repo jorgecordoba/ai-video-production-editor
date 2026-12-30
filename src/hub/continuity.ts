@@ -282,7 +282,7 @@ export const handleRunGeminiContinuityReview = async (
     const setShotPrompts = getSessionWriters().setShotPrompts;
     const asStarted = rememberStart();
     if (!isGeminiEmbedding2Configured()) {
-        throw new Error('Add a Gemini API key in Settings to enable Gemini Continuity Review.');
+        throw new Error('Add a Gemini API key in Settings to check for drift.');
     }
 
     // Saved Context References naming a character outside a shot's cast are not continuity
@@ -300,7 +300,7 @@ export const handleRunGeminiContinuityReview = async (
     if (reviewableShots.length === 0) {
         return {
             reviewedCount: 0,
-            summary: 'No rendered shots available for Gemini Continuity Review.',
+            summary: 'No filmed shots to check for drift.',
             shotReviews: [],
             model: 'gemini-embedding-2-preview',
         };
@@ -308,7 +308,7 @@ export const handleRunGeminiContinuityReview = async (
 
     setGeminiContinuityReviewRunning(true);
     if (!options?.silent) {
-        setIsLoading('Running Gemini Continuity Review...');
+        setIsLoading('Checking the shots for drift…');
     }
 
     try {
@@ -347,7 +347,7 @@ export const handleRunGeminiContinuityReview = async (
         }
 
         if (!result.ok) {
-            throw new Error(result.error || 'Gemini Continuity Review failed.');
+            throw new Error(result.error || 'The check for drift failed.');
         }
 
         if (!options?.nextShots) {

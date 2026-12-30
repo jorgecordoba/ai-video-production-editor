@@ -48,7 +48,7 @@ export type StoryboardBatchLine = { shotLabel: string; modelLabel: string; price
 /** "Generate all": one confirmation listing every shot and the paid images it may cost. */
 export const storyboardBatchSummary = (lines: StoryboardBatchLine[], extraPasses: number, geminiHelpers: boolean) => {
   const count = lines.length;
-  const headline = `${count} shot${count === 1 ? '' : 's'} will get a new image, one paid image each${extraPasses > 0 ? `, plus up to ${extraPasses} extra paid image${extraPasses === 1 ? '' : 's'} per shot for continuity self-refine` : ''}.`;
+  const headline = `${count} shot${count === 1 ? '' : 's'} will get a new image, one paid image each${extraPasses > 0 ? `, plus up to ${extraPasses} extra paid image${extraPasses === 1 ? '' : 's'} per shot if one drifts` : ''}.`;
   const billed = lines.filter((line) => line.price?.source).length;
   const unknown = lines.filter((line) => !line.price).length;
   const total = imagesTotal(lines.map((line) => line.price));
@@ -56,7 +56,7 @@ export const storyboardBatchSummary = (lines: StoryboardBatchLine[], extraPasses
     total ? `From ${total} in all.` : '',
     billed > 0 ? 'Prices are the provider\'s list price per image without references; references can add to it.' : '',
     unknown > 0 ? 'The app has no price for this model here; the provider bills each image.' : '',
-    geminiHelpers ? 'Gemini also checks each shot first (previous-shot continuity, context memory): small text and embedding calls on your Gemini key.' : '',
+    geminiHelpers ? 'Gemini also checks each shot first (previous-shot continuity, Smart reference matching): small text and embedding calls on your Gemini key.' : '',
   ].filter(Boolean).join(' ');
   return {
     headline,

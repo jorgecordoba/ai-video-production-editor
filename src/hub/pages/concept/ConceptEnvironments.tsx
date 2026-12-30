@@ -8,6 +8,7 @@ import { openRelightForReference } from '../../relight.ts';
 import { updateReferenceItem } from '../../references.ts';
 import { addCustomEnvironmentCoverageZone, getAngleSameLabel, handleGenerateAllReferenceAngles, handleGenerateReferenceAngles, normalizeCoverageZoneLabel, setAngleImageModel, toggleEnvironmentCoverageZone } from '../../angles.ts';
 import { ReferenceCard } from '../../components/ReferenceCard.tsx';
+import { VariantPrice } from '../../components/VariantPrice.tsx';
 import { aspectRatioToCss, isPortraitAspect } from '../../prompts/style.ts';
 import { ENVIRONMENT_TIME_OPTIONS, ENVIRONMENT_ZONE_SUGGESTIONS } from '../../prompts/presets.ts';
 import { AngleModelSelect } from '../../components/ModelSelects.tsx';
@@ -181,7 +182,7 @@ export const ConceptEnvironments = observer(function ConceptEnvironments() {
                                                 <option key={option.value} value={option.value}>{option.label}</option>
                                             ))}
                                         </select>
-                                        <div className="flex flex-wrap gap-2">
+                                        <div className="flex flex-wrap items-center gap-2">
                                             <button
                                                 type="button"
                                                 onClick={() => regenerateReferenceImage(ref.id, {
@@ -190,8 +191,9 @@ export const ConceptEnvironments = observer(function ConceptEnvironments() {
                                                 })}
                                                 className="text-xs px-3 py-1.5 rounded bg-teal-700 text-white hover:bg-teal-600"
                                             >
-                                                {ref.isGenerating ? 'Generating...' : 'Regenerate Time of Day'}
+                                                {ref.isGenerating ? 'Generating...' : 'Replace image with this time of day'}
                                             </button>
+                                            <VariantPrice reference={ref} />
                                         </div>
                                     </div>
                                 </div>

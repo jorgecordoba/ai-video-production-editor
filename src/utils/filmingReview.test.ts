@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  CONTEXT_MEMORY,
   contextMemoryNote,
   createReviewQueue,
   sanitizeTakeRecord,
@@ -230,6 +231,6 @@ test('Film all names the reference images of a shot (#71)', () => {
 test('the review counts only the images of context memory that go with the take (#200)', () => {
   const suggested = [{ imageUrl: 'pier' }, { imageUrl: 'dock' }];
   assert.deepEqual(contextMemoryNote([], [{ source: undefined }]), []);
-  assert.deepEqual(contextMemoryNote(suggested, [{ source: undefined }, { source: 'context memory' }]), ['Context memory added 1 image for this take (marked "context memory").']);
-  assert.deepEqual(contextMemoryNote(suggested, [{ source: undefined }]), ['Context memory found 2 images, but this take sends none of them.']);
+  assert.deepEqual(contextMemoryNote(suggested, [{ source: undefined }, { source: CONTEXT_MEMORY }]), ['Smart reference matching added 1 image for this take (marked "reference matching").']);
+  assert.deepEqual(contextMemoryNote(suggested, [{ source: undefined }]), ['Smart reference matching found 2 images, but this take sends none of them.']);
 });

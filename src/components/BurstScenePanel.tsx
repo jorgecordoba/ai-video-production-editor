@@ -275,8 +275,8 @@ const BurstScenePanel: React.FC<Props> = ({ sceneNumber, scenes, onChangeScene, 
             </details>
 
             <div className="flex flex-wrap items-center gap-2">
-              <button type="button" className="app-button app-primary" disabled={!source || running || !keyStatus.ready} onClick={start} data-automation-id="burst-scene.generate">
-                {running ? 'Running…' : 'Generate burst (spends credits)'}
+              <button type="button" className="app-button app-primary" disabled={!source || running || !keyStatus.ready} onClick={start} title={preview?.params.estimatedUsd ? rateTitle({ priceDate: preview.params.priceDate }) : undefined} data-automation-id="burst-scene.generate">
+                {running ? 'Running…' : `Generate burst (${preview?.params.estimatedUsd ? `about $${preview.params.estimatedUsd.toFixed(2)}` : '1 paid video, price not known'})`}
               </button>
               {running && job && <button type="button" className="app-button app-secondary" onClick={() => cancelBurstJob(job.id)} data-automation-id="burst-scene.cancel">Cancel</button>}
             </div>

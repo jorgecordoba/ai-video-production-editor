@@ -3933,3 +3933,13 @@ The user said yes to the redesign of Personal - UX Designer, with four decisions
 - **Reviews:** Neon and Security (Alt), MEDIUM only, fixed: damaged boards (null items, connectors, layouts) and very large ones. UX: the bar of the selection is outside the canvas that zooms, and at the bottom under 1100 px.
 - Undo does not cover the moodboard, as before: it covers the timeline, references, shots and Library.
 - **QA:** passed. It found that a file with its categories lost showed no image: they go to the first category now.
+
+## 2026-12-30: Help beside what is not evident, and every price in sight (#239, first part)
+
+- **Problem:** controls whose effect nobody could guess, some paying ones with no price beside them, and names that did not say what they do.
+- **Help** (`src/components/HelpTip.tsx`): one line under a title (`HelpLead`), and a "?" (`HelpTip`) only where one line is not enough. It is the browser's own popover. There are six: 3-View Sheet, Base wardrobe, AI Shot Director, Burst Frame, Video Model and Send cut to timeline. A question about money or files closes it. An older browser shows no "?".
+- **Prices beside the button:** Relight, each step of the Creature Workshop, variants, scene bursts. They are worked out with what the review uses, and tests compare the two. An unknown price is said.
+- **Names:** Smart reference matching (was Context memory), Check shots for drift, Re-film flagged shots, Auto-retry on drift (up to 4x image cost), Auto re-film on drift (up to 3x video cost). Settings has two groups: "Inside this app" and "From Claude or Codex".
+- **Texts of the proposal that the code did not back, corrected:** consistency notes go to the portrait and the 3-View Sheet, not to Angles; the retry of Storyboard is up to 4 images, not 3; the check of drift sends the frames of the storyboard to Gemini, so it is not "text only"; AI Shot Director for one scene replaces its shots.
+- **Reviews:** Neon (4 HIGH), Security (Claude), Security (Alt) (1 HIGH), UX (7 changes), two rounds: all fixed. Among them, a price of variants that left out the current image, a tap on a phone that pressed what was behind the help, and the help painted over the question about money.
+- **QA:** one HIGH, fixed: in a browser without popovers, answering any question broke the page (`closeHelp` gave React a value that is not a function). `tests/e2e/ui.mjs` (help) covers it. The rest passed: mouse and keyboard, three widths, both themes, prices of the workshop and of the variants of Environments equal to their review. Not tried by hand: a real touch screen, and the variants of Props and Branding (a unit test compares them).

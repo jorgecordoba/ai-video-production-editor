@@ -155,6 +155,9 @@ export const buildCreatureCombinePrompt = (input: CreatureCombineInput): string 
 
 export type CreatureCombineImage = { role: 'shape' | 'face' | 'material'; url: string; label: string };
 
+/** The parts of a creature; a project file may have anything there. */
+export const materialsOf = ({ materials }: CreatureWorkshop): CreatureMaterial[] => (Array.isArray(materials) ? materials.filter((item) => item && typeof item === 'object') : []);
+
 /**
  * The images Combine sends, in order, and its text for them: with one unticked the rest are numbered
  * again, so "image 3" is always the third one sent. The shape always goes.
@@ -162,7 +165,7 @@ export type CreatureCombineImage = { role: 'shape' | 'face' | 'material'; url: s
 export const creatureCombineInputs = (creature: CreatureWorkshop, concept: string) => {
   const shapeUrl = creature.claySheetUrl || creature.clayUrl || '';
   // One swatch used for two parts goes once, and the text names both. A swatch without a name has no job in the text.
-  const named = [...(creature.materials || []).filter((item) => item.url && (clean(item.part) || clean(item.material)))
+  const named = [...materialsOf(creature).filter((item) => item.url && (clean(item.part) || clean(item.material)))
     .reduce((byUrl, item) => {
       const same = byUrl.get(item.url!);
       const join = (a?: string, b?: string) => [...new Set([clean(a), clean(b)].filter(Boolean))].join(' and ');

@@ -172,7 +172,7 @@ export const filmingBatchSummary = (lines: FilmingBatchLine[], extraPasses: numb
   const credits = withCredits.reduce((sum, line) => sum + (line.credits || 0), 0);
   const usd = withUsd.reduce((sum, line) => sum + (line.usd || 0), 0);
   const unknown = lines.length - withCredits.length - withUsd.length;
-  const headline = `${lines.length} shot${lines.length === 1 ? '' : 's'} will be filmed, one paid take each${extraPasses > 0 ? `, plus up to ${extraPasses} extra paid take${extraPasses === 1 ? '' : 's'} per shot for continuity self-refine` : ''}.`;
+  const headline = `${lines.length} shot${lines.length === 1 ? '' : 's'} will be filmed, one paid take each${extraPasses > 0 ? `, plus up to ${extraPasses} extra paid take${extraPasses === 1 ? '' : 's'} per shot if one drifts` : ''}.`;
   const plural = (count: number) => `${count} shot${count === 1 ? '' : 's'}`;
   const parts = [
     ...(withCredits.length ? [`${credits} Runway credit${credits === 1 ? '' : 's'} for ${plural(withCredits.length)}`] : []),
@@ -329,7 +329,7 @@ export const shotsStillReady = <S extends { shot: number; videoUrl?: string }>(
 });
 
 /** The source of an image that is sent only because context memory picked it. */
-export const CONTEXT_MEMORY = 'context memory';
+export const CONTEXT_MEMORY = 'reference matching';
 
 /** What the review says about the images of context memory: only those that go with the take were added (#200). */
 export const contextMemoryNote = (suggested: Array<{ imageUrl?: string }>, sent: Array<{ source?: string }>): string[] => {
@@ -337,6 +337,6 @@ export const contextMemoryNote = (suggested: Array<{ imageUrl?: string }>, sent:
   const added = sent.filter((image) => image.source === CONTEXT_MEMORY).length;
   const images = (count: number) => `${count} image${count === 1 ? '' : 's'}`;
   return [added
-    ? `Context memory added ${images(added)} for this take (marked "${CONTEXT_MEMORY}").`
-    : `Context memory found ${images(suggested.length)}, but this take sends none of them.`];
+    ? `Smart reference matching added ${images(added)} for this take (marked "${CONTEXT_MEMORY}").`
+    : `Smart reference matching found ${images(suggested.length)}, but this take sends none of them.`];
 };

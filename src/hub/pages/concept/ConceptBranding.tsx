@@ -7,6 +7,7 @@ import { handleReferenceUpload, openLibraryPicker } from '../../libraryPicker.ts
 import { openRelightForReference } from '../../relight.ts';
 import { currentReference, updateReferenceItem } from '../../references.ts';
 import { ReferenceCard } from '../../components/ReferenceCard.tsx';
+import { VariantPrice } from '../../components/VariantPrice.tsx';
 import { aspectRatioToCss, isPortraitAspect } from '../../prompts/style.ts';
 import { projectStore } from '../../../project/session.ts';
 import { getSessionWriters } from '../../../project/lifecycle/sessionWriters.ts';
@@ -95,7 +96,7 @@ export const ConceptBranding = observer(function ConceptBranding() {
                                             className="w-full bg-gray-900 text-white text-xs p-2 rounded border border-gray-700 focus:border-pink-500"
                                         />
                                     </div>
-                                    <div className="flex flex-wrap gap-2">
+                                    <div className="flex flex-wrap items-center gap-2">
                                         <button
                                             type="button"
                                             onClick={() => {
@@ -113,6 +114,7 @@ export const ConceptBranding = observer(function ConceptBranding() {
                                         >
                                             {ref.isGenerating ? 'Generating...' : 'Generate Variant'}
                                         </button>
+                                        <VariantPrice reference={ref} note="Earlier versions stay below." />
                                     </div>
                                     {versions.length > 0 && (
                                         <div className="space-y-1">

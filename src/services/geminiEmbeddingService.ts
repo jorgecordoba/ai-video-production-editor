@@ -142,7 +142,7 @@ const cosineSimilarity = (a: number[], b: number[]) => {
 const getApiKey = () => {
   const apiKey = process.env.API_KEY || localStorage.getItem('gemini_api_key');
   if (!apiKey) {
-    throw new Error('Gemini API Key is missing. Add it in Settings to enable multimodal context memory.');
+    throw new Error('Gemini API Key is missing. Add it in Settings to use Smart reference matching.');
   }
   return apiKey;
 };
@@ -831,19 +831,19 @@ const summarizeContinuityReview = (
 
 const mergeContinuityReviewSummary = (shotReviews: Array<{ shot: number; review: ShotContinuityReview }>) => {
   if (shotReviews.length === 0) {
-    return 'No rendered shots were available for Gemini Continuity Review.';
+    return 'No filmed shots to check for drift.';
   }
   const drift = shotReviews.filter((entry) => entry.review.status === 'drift');
   const watch = shotReviews.filter((entry) => entry.review.status === 'watch');
   if (drift.length === 0 && watch.length === 0) {
-    return `Gemini Continuity Review found ${shotReviews.length} aligned rendered shots.`;
+    return `No drift in ${shotReviews.length} shots.`;
   }
   const priorityList = [...drift, ...watch]
     .sort((a, b) => b.review.priority - a.review.priority || a.shot - b.shot)
     .slice(0, 3)
     .map((entry) => `Shot ${entry.shot} (${entry.review.score}%)`)
     .join(', ');
-  return `Gemini Continuity Review flagged ${drift.length} drift shots and ${watch.length} watch shots. Priority queue: ${priorityList}.`;
+  return `Checked for drift: ${drift.length} drift, ${watch.length} to watch. Re-film first: ${priorityList}.`;
 };
 
 export const suggestGeminiContextForShot = async (
@@ -1132,7 +1132,7 @@ export const reviewGeminiContinuityForRenderedShots = async (
       ok: true,
       model: GEMINI_EMBEDDING_2_MODEL,
       reviewedCount: 0,
-      summary: 'No rendered shots were available for Gemini Continuity Review.',
+      summary: 'No filmed shots to check for drift.',
       shotReviews: [],
     };
   }
