@@ -32,6 +32,9 @@ const ONE = new Set(['qwen-2512', 'flux-klein', 'flux-2-turbo']);
 /** Edit models: the base is required and is the only image. */
 export const BASE_REQUIRED = new Set(['qwen', 'qwen-multiangle', 'qwen-multiangle-fal']);
 
+/** It draws nothing from words alone. */
+export const needsAnImage = (model: ConceptInputModel) => NEEDS_AN_IMAGE.has(model) || BASE_REQUIRED.has(model);
+
 export type ConceptInputOptions = {
   /** Runway image models: their reference limit. */
   runwayMax?: number | null;

@@ -5165,6 +5165,7 @@ button.pk-chip:hover { color: var(--app-text); }
 .char-bar__tools { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; }
 .char-form__bar:has(> .char-bar__tools) { align-items: center; }
 .char-bar__model { width: auto; max-width: min(23rem, 100%); }
+.char-bar__note { flex-basis: 100%; margin: 0; color: var(--app-text); }
 .char-bar__alert { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.6rem; }
 button.pk-chip.char-pick { height: 1.7rem; padding: 0 0.7rem; border: 1px solid transparent; }
 button.pk-chip.char-pick[aria-pressed="true"] { border-color: var(--app-accent); background: var(--edit-accent-soft); color: var(--app-text); }

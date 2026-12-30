@@ -179,6 +179,13 @@ const characters = async (theme) => {
     await part('Creature Workshop').click();
     await see('sheet-creature');
     for (const name of ['Angles', '3-View Sheet', 'Outfits', 'Ages', 'Profile']) { await part(name).click(); await see(`sheet-${name.toLowerCase()}`); }
+    // The sheet is made with the models of the project, of any provider, and says its price (#238).
+    await part('3-View Sheet').click();
+    const models = inside.getByTitle('Model of the 3-View Sheet');
+    assert.match(await models.locator('option').first().innerText(), /^Same as image model \(.+\)$/);
+    assert.ok(await models.locator('optgroup').count() > 1, 'the models of one provider only');
+    await row.getByText(/per image$/).waitFor();
+    await part('Profile').click();
     assert.equal(await inside.locator('textarea').evaluateAll((all) => all.filter((field) => !field.labels?.length).length), 0, 'a field has no name');
     // The profile is filled in the background, and what was written stays.
     await inside.getByLabel('Personality').fill('Calm under pressure');

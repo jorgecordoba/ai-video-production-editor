@@ -8,6 +8,8 @@ import { resolveAngleModel } from '../hub/angles.ts';
 import { chosenCreatureModels } from '../hub/characterSheets.ts';
 import { ANGLE_MODEL_OPTIONS, OUTFIT_MODEL_OPTIONS, outfitModelForImageModel, REFERENCE_MODEL_LABELS } from '../hub/models.ts';
 import { resolveOutfitModel } from '../hub/outfits.ts';
+import type { AspectRatioOption } from '../hub/types.ts';
+import { assertSheetModel, sheetInputs, sheetModelOf } from '../hub/sheetModels.ts';
 import { getAgentConceptFallbackModel, isReferenceModelBaseImageOnly, projectImagePrice } from '../hub/referenceModels.ts';
 import { hub } from '../hub/state.ts';
 import { getProjectSession, projectStore } from '../project/session.ts';
@@ -99,7 +101,7 @@ const assertModelIsKnown = (name: string, args: Record<string, unknown>) => {
     if (!known.includes(asked)) throw new Error(`${name}: there is no model "${asked.slice(0, 60)}". Nothing was paid. See project_list_models.`);
 };
 const CANNOT_RUN = 'a model that cannot run now';
-type ImageWork = { what: string; model: string; /** Unknown when the work itself decides how many. */ count?: number };
+type ImageWork = { what: string; model: string; /** Unknown when the work itself decides how many. */ count?: number; /** When it is not the one of the project. */ aspect?: AspectRatioOption; references?: number };
 /**
  * The images of a tool that draws no shots, each with the model that really makes it: outfits, angles, sheets and
  * creatures have their own, not the one of the concepts (#156). Undefined for any other tool.
@@ -122,8 +124,12 @@ const imagesToMake = (name: string, args: Record<string, unknown>): ImageWork[] 
         return [{ what: `Several views of ${places.length} location${places.length === 1 ? '' : 's'}${places.length ? `: ${places.join(', ')}` : ''}`, model: resolveAngleModel() }];
     }
     if (name === 'project_generate_character_sheet') {
+        const character = named('character');
         const chosen = text(args.model) ?? sheetImageModel;
-        return [{ what: '1 character sheet', model: chosen === 'project' ? referenceImageModel : chosen, count: 1 }];
+        if (!character) return [{ what: '1 character sheet', model: chosen === 'project' ? referenceImageModel : chosen, count: 1 }];
+        const base = character.imageUrl || undefined;
+        const model = assertSheetModel(sheetModelOf(character, chosen), Boolean(base));
+        return [{ what: '1 character sheet', model, count: 1, aspect: '16:9', references: sheetInputs(model, base).length }];
     }
     if (name === 'project_creature_workshop') {
         const models = chosenCreatureModels();
@@ -132,7 +138,9 @@ const imagesToMake = (name: string, args: Record<string, unknown>): ImageWork[] 
         return steps.flatMap((step): ImageWork[] => {
             if (step === 'materials') return materials ? [{ what: `${materials} material${materials === 1 ? '' : 's'}`, model: models.photo, count: materials }] : [];
             const what = new Map([['clay', 'Clay bust'], ['claySheet', 'Clay turnaround'], ['face', 'Face'], ['combine', 'Combined picture']]).get(step);
-            return what ? [{ what, model: step === 'face' ? models.photo : step === 'combine' ? models.combine : models.clay ?? CANNOT_RUN, count: 1 }] : [];
+            const isClay = step === 'clay' || step === 'claySheet';
+            const model = step === 'face' ? models.photo : step === 'combine' ? models.combine : models.clay ?? CANNOT_RUN;
+            return what ? [{ what, model, count: 1, ...(isClay && models.clay ? { aspect: step === 'clay' ? '3:4' : '16:9' } : {}) }] : [];
         });
     }
     if (name === 'studioAgentGenerateProjectConcepts' || args.task === 'concepts') {
@@ -145,7 +153,7 @@ const imagesToMake = (name: string, args: Record<string, unknown>): ImageWork[] 
 };
 const imagesQuote = (args: Record<string, unknown>, images: ImageWork[]): PaidQuote => {
     const aspect = getModelsTool().aspectRatio?.current ?? '16:9';
-    const each = images.map(({ model }) => projectImagePrice(model, aspect as never, 0)?.usd);
+    const each = images.map((image) => projectImagePrice(image.model, image.aspect ?? aspect as never, image.references ?? 0)?.usd);
     const isCounted = images.length > 0 && images.every(({ count }, index) => count !== undefined && typeof each[index] === 'number');
     const total = images.reduce((sum, { count = 0 }, index) => sum + count * (each[index] ?? 0), 0);
     return {

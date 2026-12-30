@@ -28,7 +28,7 @@ import { getPreferredImageModel } from '../services/localSetupService';
 import { removedReason } from '../utils/removedModels';
 import { LIGHTING_PRESETS } from '../data/lightingData';
 import { RELIGHT_DIRECTIONS, RELIGHT_PRESETS } from '../utils/relight';
-import { isReferenceImageModel } from './uiPrefs.ts';
+import { CLAY_MODEL_PREF, isReferenceImageModel, savedSheetModel, SHEET_MODEL_PREF } from './uiPrefs.ts';
 import { ANGLE_MODEL_OPTIONS, ANGLE_MODEL_STORAGE_KEY, OUTFIT_MODEL_OPTIONS, OUTFIT_MODEL_STORAGE_KEY } from './models.ts';
 import { createStore } from '../state/store.ts';
 import type { KlingShotType } from '../services/klingRequest.ts';
@@ -231,8 +231,8 @@ export const hub = createStore({
             return 'same';
         }
     })() as AngleImageModel,
-    sheetImageModel: globalThis.localStorage?.getItem('character_sheet_model_v1') || 'seedream-v55-edit-fal',
-    clayImageModel: globalThis.localStorage?.getItem('creature_clay_model_v1') || 'seedream-v55-fal',
+    sheetImageModel: savedSheetModel(...SHEET_MODEL_PREF),
+    clayImageModel: savedSheetModel(...CLAY_MODEL_PREF),
     /** The Storyboard shot whose context-reference "From library" picker is open, if any. */
     contextRefPicker: null as number | null,
     /** The shot card's Start/End frame "Library" picker that is open, if any. */

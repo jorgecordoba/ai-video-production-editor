@@ -7,9 +7,8 @@ import type { ReferenceImageModel } from './models.ts';
 import type { AspectRatioOption } from './types.ts';
 import { buildAngleEditPrompt } from '../utils/anglePrompt';
 import { getBase64FromUrl } from '../utils/helpers';
-import { baseOutfitForMinor, isKnownAdult, isLikelyChildReference, swimwearProblem } from '../utils/characterAge';
+import { isLikelyChildReference, swimwearProblem } from '../utils/characterAge';
 import {
-    buildCharacterSheetPrompt,
     buildClaySculptPrompt,
     buildClaySheetPrompt,
     buildCreatureFacePrompt,
@@ -20,7 +19,7 @@ import {
 import { hasHiggsfieldApiKey } from '../services/higgsfieldService';
 import { cleanReviewText } from '../utils/directImageReview';
 import { editImageWithFalSeedreamV5Pro } from '../services/falAiService';
-import { formatCameraAngleHintFromAngles, resolveBaseReferenceMode } from './prompts/references.ts';
+import { formatCameraAngleHintFromAngles } from './prompts/references.ts';
 import { buildAngleMetaFromPresets, CHARACTER_ANGLE_PRESETS, DEFAULT_CHARACTER_ANGLE_IDS } from './prompts/presets.ts';
 import { rememberStart } from '../state/store.ts';
 import { applyCinemascopeCropToImages, conceptSessionGuard, editImageReview, finalizeReferenceImage, planReferenceRender } from './referenceRender.ts';
@@ -33,6 +32,7 @@ import { projectStore } from '../project/session.ts';
 import { assertImageModelCanRun } from './models.ts';
 import { pushUiStatus } from './status.ts';
 import { reviewAngles } from './angles.ts';
+import { assertSheetModel, clayModelOf, sheetModelOf, sheetPrompt } from './sheetModels.ts';
 import { withNewAngles } from './characterAngles.ts';
 import { getSessionWriters } from '../project/lifecycle/sessionWriters.ts';
 import { getReferenceModelLabel } from './referenceModels.ts';
@@ -70,7 +70,7 @@ export const planCharacterAngles = (character: ReferenceItem, angles?: AnglePres
 export const generateAnglesForCharacter = async (character: ReferenceItem, jobs: AngleJob[]) => {
     const { referenceAspectRatio } = hub.get();
     const asStarted = rememberStart();
-    const refused = jobs.map(({ prompt }) => swimwearProblem(character, prompt)).find(Boolean);
+    const refused = jobs.map(({ prompt }) => ownSwimwearProblem(character, prompt)).find(Boolean);
     if (refused) throw new Error(refused);
     const sameProject = conceptSessionGuard();
     const baseImage = await getBase64FromUrl(character.imageUrl!);
@@ -99,19 +99,17 @@ export const generateAnglesForCharacter = async (character: ReferenceItem, jobs:
     return { finalImage, angleUrls, angleMeta };
 };
 
+/** With the character as it is now: its age may change while the review is open. */
+const ownSwimwearProblem = (reference: ReferenceItem, text: string) => {
+    const now = projectStore.now().references.find(({ id }) => id === reference.id) ?? reference;
+    return swimwearProblem(now, [text, now.prompt, now.description].filter((words) => typeof words === 'string').join('\n'));
+};
+
 /** Three-view sheet: full-body front (face hidden), full-body back, front close-up. Returns the stored URL. */
 export const planCharacterSheet = (reference: ReferenceItem, modelChoice: string = hub.get().sheetImageModel) => {
-    const { referenceImageModel } = hub.get();
-    const firstOutfit = !isKnownAdult(reference) ? baseOutfitForMinor(reference.outfits) : reference.outfits?.[0];
     const baseUrl = reference.imageUrl || undefined;
-    const prompt = (sent: readonly string[]) => buildCharacterSheetPrompt({
-        name: reference.name,
-        identity: [reference.prompt || reference.description, reference.consistencyNotes].filter(Boolean).join('. '),
-        outfit: resolveBaseReferenceMode(reference) === 'outfit' ? (firstOutfit?.description || firstOutfit?.prompt || '') : '',
-        locks: reference.consistencyLocks,
-        hasBaseImage: Boolean(baseUrl && sent.includes(baseUrl)),
-    });
-    const model = (modelChoice === 'project' ? referenceImageModel : modelChoice) as ReferenceImageModel;
+    const prompt = (sent: readonly string[]) => sheetPrompt(reference, Boolean(baseUrl && sent.includes(baseUrl)));
+    const model = assertSheetModel(sheetModelOf(reference, modelChoice), Boolean(baseUrl));
     return planReferenceRender({
         subject: `${reference.name || 'Character'} · Character sheet`,
         prompt,
@@ -119,7 +117,8 @@ export const planCharacterSheet = (reference: ReferenceItem, modelChoice: string
         model,
         base: baseUrl ? { url: baseUrl, label: 'Base reference', purpose: 'Identity' } : undefined,
         ownText: 'The character\'s own prompt',
-        refuse: (text) => swimwearProblem(reference, text),
+        // The main image shows what its own text says, also when the text of the sheet leaves it out. The age is the one of now.
+        refuse: (text) => ownSwimwearProblem(reference, text),
     });
 };
 
@@ -156,7 +155,7 @@ export const handleGenerateCharacterSheet = async (characterId: string) => {
  */
 export const creaturePhotoModel = () => (hasHiggsfieldApiKey() ? 'soul-2-hf' : 'seedream-v55-fal') as ReferenceImageModel;
 
-const clayModel = () => { const { clayImageModel, referenceImageModel } = hub.get(); return creatureClayModel(clayImageModel, referenceImageModel, hasHiggsfieldApiKey()); };
+const clayModel = () => { const model = assertSheetModel(clayModelOf(), false); return creatureClayModel(model, model, hasHiggsfieldApiKey()); };
 
 /** The model of each creature step. No clay when its model cannot run: the other steps still can, and are paid. */
 export const chosenCreatureModels = () => {
@@ -183,7 +182,6 @@ export const planCreatureStep = (
     request: FilmingReviewRequest;
     render: (approved: { text: string; excluded: string[] }) => Promise<Partial<NonNullable<ReferenceItem['creature']>>>;
 } => {
-    const { clayImageModel, referenceImageModel } = hub.get();
     const asStarted = rememberStart();
     const concept = (creature.concept || reference.prompt || reference.description || reference.name).trim();
     const name = reference.name || 'Creature';
@@ -191,7 +189,7 @@ export const planCreatureStep = (
     // A monster may be called naked; a child marked as a creature may not.
     const refuse = (text: string) => (isLikelyChildReference(reference) ? swimwearProblem(reference, text) : '');
     const fromText = (label: string, prompt: string, aspectRatio: AspectRatioOption, model: ReferenceImageModel, store: (url: string) => Partial<NonNullable<ReferenceItem['creature']>>) => {
-        const plan = asStarted(() => planReferenceRender({ subject: `${name} · ${label}`, prompt: () => prompt, aspectRatio, model, ownText, refuse }));
+        const plan = asStarted(() => planReferenceRender({ subject: `${name} · ${label}`, prompt: () => prompt, aspectRatio, model, ownText, refuse, withoutMoodboard: step === 'clay' || step === 'claySheet' }));
         return {
             request: plan.request,
             render: async (approved: { text: string; excluded: string[] }) => {
@@ -202,10 +200,10 @@ export const planCreatureStep = (
     };
     if (step === 'clay' || step === 'claySheet') {
         // The picked model or an error, never a silent swap (#9 of the fork).
-        const clayModel = creatureClayModel(clayImageModel, referenceImageModel, hasHiggsfieldApiKey()) as ReferenceImageModel;
+        const model = clayModel() as ReferenceImageModel;
         return step === 'clay'
-            ? fromText('Clay bust', buildClaySculptPrompt(concept, creature.shapeDetails), '3:4', clayModel, (url) => ({ clayUrl: url }))
-            : fromText('Clay turnaround', buildClaySheetPrompt(concept, creature.shapeDetails), '16:9', clayModel, (url) => ({ claySheetUrl: url }));
+            ? fromText('Clay bust', buildClaySculptPrompt(concept, creature.shapeDetails), '3:4', model, (url) => ({ clayUrl: url }))
+            : fromText('Clay turnaround', buildClaySheetPrompt(concept, creature.shapeDetails), '16:9', model, (url) => ({ claySheetUrl: url }));
     }
     // Soul 2 is the real-photo model; without a Higgsfield key Seedream 5.5 stands in (the buttons say so).
     const photoModel = creaturePhotoModel();
@@ -315,7 +313,7 @@ export const handleGenerateCharacterAngles = async (
                 name: character.name,
                 baseUrl: character.imageUrl || '',
                 jobs: planCharacterAngles(character, options?.angles),
-            }], (text) => swimwearProblem(character, text)));
+            }], (text) => ownSwimwearProblem(character, text)));
             if (!approved) {
                 setReferences(prev => prev.map(ref => ref.id === characterId ? { ...ref, isGeneratingAngles: false } : ref));
                 return;

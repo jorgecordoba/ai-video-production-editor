@@ -749,7 +749,7 @@ export const PROJECT_AGENT_TOOL_DECLARATIONS = [
   {
     name: 'project_generate_character_sheet',
     description: 'Render a three-view reference sheet for a cast member: full-body front with the face hidden, full-body back, and a front close-up, on seamless grey. Uses the base image as identity when there is one. Storyboard frames then use the sheet as this character\'s reference.',
-    parameters: { type: 'object', properties: { referenceName: str('Character name.'), referenceId: str('Character id.'), model: str('Optional: seedream-v55-edit-fal (default), nano-banana-2-fal, gpt-image-2-fal, or "project" for the project reference model.') } },
+    parameters: { type: 'object', properties: { referenceName: str('Character name.'), referenceId: str('Character id.'), model: str('Optional: an image model id from project_list_models that takes images, or "project" for the image model of the project. Default: the one chosen in the character\'s window.') } },
   },
   {
     name: 'project_creature_workshop',

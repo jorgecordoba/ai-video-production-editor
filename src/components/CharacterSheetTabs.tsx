@@ -1,17 +1,9 @@
 import React from 'react';
-import { HostGroupedSelect } from './HostGroupedSelect';
-import { groupImageModelsByHost } from '../utils/imageModelHosts';
-import { liveImageModelEnv } from '../services/modelAvailability';
 import type { CreatureMaterial, CreatureWorkshop, ReferenceItem } from '../types';
 import { imageDataUrl } from '../hub/imageFiles.ts';
 import { buildCreatureLocationNote } from '../utils/characterSheet';
 
-/** Sheet and clay model selects: grouped by the provider that runs each model, providers without a key hidden. */
-const groupByHost = <T extends { id: string; label: string; provider: string }>(list: readonly T[], selected: string) =>
-  groupImageModelsByHost(list, selected, liveImageModelEnv());
-
 export type CreatureStep = 'clay' | 'claySheet' | 'face' | 'material' | 'combine';
-export type SheetModelOption = { id: string; label: string };
 
 const card = 'bg-gray-900/60 border border-gray-800 rounded-xl p-4 space-y-3';
 const label = 'text-[10px] uppercase tracking-wide text-gray-500';
@@ -54,13 +46,14 @@ const UploadButton: React.FC<{ onImage: (dataUrl: string) => void; title?: strin
 
 export const ReferenceSheetTab: React.FC<{
   character: ReferenceItem;
-  model: string;
-  modelOptions: SheetModelOption[];
-  onModelChange: (model: string) => void;
+  /** The model and its price. */
+  picker: React.ReactNode;
+  note: React.ReactNode;
+  canGenerate: boolean;
   onGenerate: () => void;
   onUpdate: (updates: Partial<ReferenceItem>) => void;
   onViewFull: (url: string, title?: string) => void;
-}> = ({ character, model, modelOptions, onModelChange, onGenerate, onUpdate, onViewFull }) => {
+}> = ({ character, picker, note, canGenerate, onGenerate, onUpdate, onViewFull }) => {
   const versions = (character.characterSheetVersions || []).filter(Boolean);
   return (
     <div className="space-y-4">
@@ -71,15 +64,8 @@ export const ReferenceSheetTab: React.FC<{
           When there is one, storyboard frames use it as this character&apos;s reference.
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <HostGroupedSelect
-            options={modelOptions}
-            value={model}
-            onChange={onModelChange}
-            group={groupByHost}
-            leading={modelOptions.filter((option) => option.id === 'project')}
-            className="bg-gray-950 border border-gray-800 rounded px-2 py-1.5 text-xs text-gray-200"
-          />
-          <button type="button" className={primary} disabled={character.isGeneratingSheet} onClick={onGenerate}>
+          {picker}
+          <button type="button" className={primary} disabled={character.isGeneratingSheet || !canGenerate} onClick={onGenerate}>
             {character.isGeneratingSheet ? 'Generating…' : character.characterSheetUrl ? 'Generate again' : 'Generate'}
           </button>
           <UploadButton title="Upload" onImage={(url) => onUpdate({ characterSheetUrl: url, characterSheetVersions: [...versions, url] })} />
@@ -87,6 +73,7 @@ export const ReferenceSheetTab: React.FC<{
             <button type="button" className={secondary} onClick={() => onUpdate({ characterSheetUrl: undefined })}>Don&apos;t use it</button>
           )}
         </div>
+        {note}
         {!character.imageUrl && (
           <div className="text-[10px] text-amber-300/80">No main image yet: it is made from the description. With a main image it keeps that exact person.</div>
         )}
@@ -118,15 +105,15 @@ export const ReferenceSheetTab: React.FC<{
 
 export const CreatureWorkshopTab: React.FC<{
   character: ReferenceItem;
-  clayModel: string;
-  clayModelOptions: SheetModelOption[];
-  onClayModelChange: (model: string) => void;
+  clayPicker: React.ReactNode;
+  clayNote: React.ReactNode;
+  canSculpt: boolean;
   hasHiggsfield: boolean;
   onRunStep: (step: CreatureStep, opts?: { materialId?: string }) => void;
   onUpdateCreature: (updates: Partial<CreatureWorkshop>) => void;
   onUseResult: (url: string, asSheet: boolean) => void;
   onViewFull: (url: string, title?: string) => void;
-}> = ({ character, clayModel, clayModelOptions, onClayModelChange, hasHiggsfield, onRunStep, onUpdateCreature, onUseResult, onViewFull }) => {
+}> = ({ character, clayPicker, clayNote, canSculpt, hasHiggsfield, onRunStep, onUpdateCreature, onUseResult, onViewFull }) => {
   const creature = character.creature || {};
   const materials = creature.materials || [];
   const busy = character.creatureBusyStep || null;
@@ -160,18 +147,12 @@ export const CreatureWorkshopTab: React.FC<{
           onChange={(event) => onUpdateCreature({ shapeDetails: event.target.value })}
         />
         <div className="flex flex-wrap items-center gap-2">
-          <HostGroupedSelect
-            options={clayModelOptions}
-            value={clayModel}
-            onChange={onClayModelChange}
-            group={groupByHost}
-            leading={clayModelOptions.filter((option) => option.id === 'project')}
-            className="bg-gray-950 border border-gray-800 rounded px-2 py-1.5 text-xs text-gray-200"
-          />
-          <button type="button" className={primary} disabled={anyBusy} onClick={() => onRunStep('clay')}>{isBusy('clay') ? 'Sculpting…' : 'Sculpt clay bust'}</button>
-          <button type="button" className={secondary} disabled={anyBusy} onClick={() => onRunStep('claySheet')}>{isBusy('claySheet') ? 'Sculpting…' : 'Clay turnaround (3 views)'}</button>
+          {clayPicker}
+          <button type="button" className={primary} disabled={anyBusy || !canSculpt} onClick={() => onRunStep('clay')}>{isBusy('clay') ? 'Sculpting…' : 'Sculpt clay bust'}</button>
+          <button type="button" className={secondary} disabled={anyBusy || !canSculpt} onClick={() => onRunStep('claySheet')}>{isBusy('claySheet') ? 'Sculpting…' : 'Clay turnaround (3 views)'}</button>
           <UploadButton title="Upload clay" onImage={(url) => onUpdateCreature({ clayUrl: url })} />
         </div>
+        {clayNote}
         <div className="text-[10px] text-gray-500">Seedream 5.5 for complex anatomy and giants, Soul 2 when the face matters most. The turnaround (face close-up, front, back) is what video models need later.</div>
         <div className="grid grid-cols-3 gap-2">
           <Thumb url={creature.clayUrl} alt="Clay bust" aspect="aspect-[3/4]" onView={onViewFull} empty="Clay bust" />

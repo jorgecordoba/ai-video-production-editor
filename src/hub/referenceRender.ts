@@ -156,6 +156,8 @@ export const planReferenceRender = (input: {
     aspectRatio: AspectRatioOption;
     model?: ReferenceImageModel;
     base?: { url: string; label: string; purpose: string; /** Always sent: the image is made from it. */ fixed?: boolean };
+    /** The moodboard has nothing to say in it: only a shape is wanted. */
+    withoutMoodboard?: boolean;
     ownText: string;
     lockedText?: string;
     /** Why a text is not sent, or ''. Also asked for the text edited in the review. */
@@ -163,7 +165,7 @@ export const planReferenceRender = (input: {
 }) => {
     const { referenceImageModel, imageSize } = hub.get();
     const check = (text: string) => { const refused = input.refuse?.(text); if (refused) throw new Error(refused); };
-    const moodboardItems = getMoodboardItems();
+    const moodboardItems = input.withoutMoodboard ? [] : getMoodboardItems();
     const asStarted = rememberStart();
     const requested = input.model || referenceImageModel;
     assertImageModelCanRun(requested, REFERENCE_MODEL_LABELS[requested]);

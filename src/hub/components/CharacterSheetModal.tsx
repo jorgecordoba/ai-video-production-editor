@@ -4,9 +4,9 @@ import { hasHiggsfieldApiKey } from '../../services/higgsfieldService';
 import { observer } from '../../state/observer.ts';
 import { sheetParts } from '../castParts.ts';
 import { handleCreatureStep, handleGenerateCharacterSheet } from '../characterSheets.ts';
-import { CLAY_MODEL_OPTIONS, SHEET_MODEL_OPTIONS } from '../models.ts';
 import { getActiveCharacter, patchReference, type ReferenceChange } from '../references.ts';
 import { hub, setActiveCharacterSheetId, setCharacterSheetTab, setClayImageModel, setFullResView, setSheetImageModel } from '../state.ts';
+import { clayModelOf, describeSheetModel, sheetModelOf } from '../sheetModels.ts';
 import { setError } from '../status.ts';
 import { buildVersionList, getMainImageChange } from '../versions.ts';
 import { CharacterAgesPanel } from './characterSheet/CharacterAgesPanel.tsx';
@@ -16,6 +16,7 @@ import { CharacterProfileTab } from './characterSheet/CharacterProfileTab.tsx';
 import { CharacterRail } from './characterSheet/CharacterRail.tsx';
 import { CharacterOutfitsPanel, OutfitModelBar } from './characterSheet/CharacterOutfitsPanel.tsx';
 import { LookReferences } from './characterSheet/LookReferences.tsx';
+import { SheetModelNote, SheetModelPicker } from './characterSheet/SheetModelPicker.tsx';
 import { HubWindow } from './HubWindow.tsx';
 
 const onViewFull = (url: string, title?: string) => setFullResView({ url, title });
@@ -28,6 +29,8 @@ const Sheet = observer(function Sheet({ character }: { character: ReferenceItem 
     const tabs = sheetParts(character, characterSheetTab);
     // The workshop may leave while it is open.
     const open = tabs.some(({ tab }) => tab === characterSheetTab) ? characterSheetTab : 'portrait';
+    const sheetNow = describeSheetModel(sheetModelOf(character), character.imageUrl);
+    const clayNow = describeSheetModel(clayModelOf(), undefined, true);
     return (
         <HubWindow label={name || 'Character'} className="char-sheet" onEscape={close}>
             <div className="app-modal-header p-4 flex items-center justify-between">
@@ -56,9 +59,9 @@ const Sheet = observer(function Sheet({ character }: { character: ReferenceItem 
                             <>
                                 <ReferenceSheetTab
                                     character={character}
-                                    model={sheetImageModel}
-                                    modelOptions={SHEET_MODEL_OPTIONS}
-                                    onModelChange={setSheetImageModel}
+                                    picker={<SheetModelPicker name="Model of the 3-View Sheet" value={sheetImageModel} onChange={setSheetImageModel} fromImage={Boolean(character.imageUrl)} same={describeSheetModel(sheetModelOf(character, 'project'), character.imageUrl).label} prices={[{ per: 'image', price: sheetNow.priceOf('16:9') }]} />}
+                                    note={<SheetModelNote now={sheetNow} />}
+                                    canGenerate={!sheetNow.problem}
                                     onGenerate={() => void handleGenerateCharacterSheet(id)}
                                     onUpdate={update}
                                     onViewFull={onViewFull}
@@ -82,9 +85,9 @@ const Sheet = observer(function Sheet({ character }: { character: ReferenceItem 
                         {open === 'creature' && (
                             <CreatureWorkshopTab
                                 character={character}
-                                clayModel={clayImageModel}
-                                clayModelOptions={CLAY_MODEL_OPTIONS}
-                                onClayModelChange={setClayImageModel}
+                                clayPicker={<SheetModelPicker name="Model of the clay" value={clayImageModel} onChange={setClayImageModel} fromImage={false} same={describeSheetModel(clayModelOf('project'), undefined, true).label} prices={[{ per: 'bust', price: clayNow.priceOf('3:4') }, { per: 'turnaround', price: clayNow.priceOf('16:9') }]} />}
+                                clayNote={<SheetModelNote now={clayNow} />}
+                                canSculpt={!clayNow.problem}
                                 hasHiggsfield={hasHiggsfieldApiKey()}
                                 onRunStep={(step, options) => void handleCreatureStep(id, step, options)}
                                 onUpdateCreature={(updates) => update((now) => ({ creature: { ...now.creature, ...updates } }))}

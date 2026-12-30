@@ -3886,3 +3886,13 @@ The user said yes to the redesign of Personal - UX Designer, with four decisions
 - **Limit:** the main image of a character made from an earlier text with swimwear is not known (as in #234).
 - **Personal - QA:** passed, nothing above LOW. Left as they are: possible duplicates start ticked (with a warning and *Leave out*); "Add missing angles to Batch" adds them to what is already ticked; the box of a group ticks also what was left out; at 400 px the detail is small.
 - **Checks:** 1876 unit tests pass (2 only for Windows), the ten browser suites, types and the public release check. A browser check measured the bar and the tabs at two moments while the page still moved: it asks for both in one go now.
+
+## 2026-12-30: The 3-View Sheet and the clay use the image models of the project (#238)
+
+- **Asked by the user:** the 3-View Sheet only took fal. It had a list of its own with three fal models, and a fal model as default whatever keys there were. The clay of creatures had the same.
+- **Now** (`src/hub/sheetModels.ts`): "Same as image model" by default, which is the edit version when there is a main image to keep, and Auto worked out so that its price is known. The list has every model that can do it, by provider, with the price beside the button and the reason when one cannot run.
+- **The old choice:** older versions saved their fal default at every start, so that value counts as not chosen. Another one is kept. From now on only a choice is saved (`savedSheetModel`, `saveSheetModel`).
+- **From the reviews (fixed):** an agent could ask for Auto, or for a model that the window does not offer, and the question did not say what was paid; the question left the images out of the price; the sheet and the single angles did not see that the main image of a minor was made from a text with swimwear, nor an age changed while the review was open; the clay sent the moodboard; a number where a project file should have words closed the window.
+- **Left for later:** the face, the materials and *Combine* of the Creature Workshop still run only on fal or Higgsfield (#240).
+- **Personal - QA:** passed on its nine points, with one key of each provider and none, in both themes and at 400 px. A double click asks once and makes one request. Nothing was paid.
+- **Checks:** 1885 unit tests pass (2 only for Windows), the ten browser suites, types and the public release check.

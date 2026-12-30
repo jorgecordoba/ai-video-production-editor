@@ -22,8 +22,9 @@ import type { CreatureMaterial, CreatureWorkshop } from '../types';
 export type { CreatureMaterial, CreatureWorkshop };
 export type CreaturePhotoStyle = NonNullable<CreatureWorkshop['photoStyle']>;
 
-const clean = (value?: string | null) => (value || '').replace(/\s+/g, ' ').trim();
-const sentence = (value?: string | null) => {
+/** A project file may bring anything here. */
+const clean = (value?: unknown) => (typeof value === 'string' ? value : '').replace(/\s+/g, ' ').trim();
+const sentence = (value?: unknown) => {
   const text = clean(value);
   return text ? (/[.!?]$/.test(text) ? text : `${text}.`) : '';
 };
@@ -51,7 +52,7 @@ export type CharacterSheetInput = {
 export const buildCharacterSheetPrompt = (input: CharacterSheetInput): string => {
   const who = clean(input.identity) || clean(input.name);
   const outfit = clean(input.outfit);
-  const locks = (input.locks || []).map(clean).filter(Boolean);
+  const locks = (Array.isArray(input.locks) ? input.locks : []).map(clean).filter(Boolean);
   return [
     input.hasBaseImage
       ? `Character reference sheet of the exact person in the reference image (${clean(input.name)}). Keep their face, hair, body proportions and skin exactly as shown.`

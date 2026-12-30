@@ -167,3 +167,27 @@ export const writeProjectHubUiPrefs = (scope: string, patch: ProjectHubUiPrefs) 
         // ignore storage errors
     }
 };
+
+/** The name it is saved with, and the default of older versions. */
+export const SHEET_MODEL_PREF = ['character_sheet_model', 'seedream-v55-edit-fal'] as const;
+export const CLAY_MODEL_PREF = ['creature_clay_model', 'seedream-v55-fal'] as const;
+
+/**
+ * The model of the 3-View Sheet or of the clay; 'project' is the image model of the project (#238). Older versions
+ * saved their own default at every start, a fal model, chosen or not: that one counts as not chosen.
+ */
+export const savedSheetModel = (key: string, oldDefault: string): string => {
+    try {
+        const [now, before] = [localStorage.getItem(`${key}_v2`), localStorage.getItem(`${key}_v1`)];
+        const chosen = now ?? (before === oldDefault ? null : before);
+        return chosen && isReferenceImageModel(chosen) && chosen !== 'auto' ? chosen : 'project';
+    } catch {
+        return 'project';
+    }
+};
+
+/** Only when it is not what would be read anyway: a start is not a choice. */
+export const saveSheetModel = (key: string, oldDefault: string, model: string) => {
+    if (savedSheetModel(key, oldDefault) === model) return;
+    try { localStorage.setItem(`${key}_v2`, model); } catch { /* storage unavailable */ }
+};

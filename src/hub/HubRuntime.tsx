@@ -59,7 +59,7 @@ import {
     setVisualStyle,
 } from './state.ts';
 import { getActiveShotActivity, getAllowedPhaseIds, getInitialPhaseValue, getUiPrefsScope, lastAppliedRequestedPhaseRef, openedPhaseRef } from './phase.ts';
-import { readProjectHubUiPrefs, writeProjectHubUiPrefs } from './uiPrefs.ts';
+import { CLAY_MODEL_PREF, readProjectHubUiPrefs, saveSheetModel, SHEET_MODEL_PREF, writeProjectHubUiPrefs } from './uiPrefs.ts';
 import { HubReviews } from './components/HubWindows.tsx';
 import { refreshAgents } from './scriptWriter.ts';
 import { observer } from '../state/observer.ts';
@@ -540,9 +540,9 @@ const LibraryAssets = observer(function LibraryAssets() {
 
 const Notices = observer(function Notices() {
     const { sheetImageModel, clayImageModel, timelineNotice } = hub.get();
-    useEffect(() => { try { localStorage.setItem('character_sheet_model_v1', sheetImageModel); } catch { /* ignore */ } }, [sheetImageModel]);
+    useEffect(() => saveSheetModel(...SHEET_MODEL_PREF, sheetImageModel), [sheetImageModel]);
 
-    useEffect(() => { try { localStorage.setItem('creature_clay_model_v1', clayImageModel); } catch { /* ignore */ } }, [clayImageModel]);
+    useEffect(() => saveSheetModel(...CLAY_MODEL_PREF, clayImageModel), [clayImageModel]);
 
     useEffect(() => {
         if (!timelineNotice) return undefined;

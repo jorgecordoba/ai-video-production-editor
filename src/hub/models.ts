@@ -19,20 +19,6 @@ import { liveImageModelEnv } from '../services/modelAvailability';
 import { pickImageModel } from '../utils/modelAutoSelect';
 import { isCinemascopeRatio } from './prompts/style.ts';
 
-export const SHEET_MODEL_OPTIONS = [
-    { id: 'seedream-v55-edit-fal', label: 'Seedream 5.5 Edit (keeps the base image)' },
-    { id: 'nano-banana-2-fal', label: 'Nano Banana 2 Edit (keeps the base image)' },
-    { id: 'gpt-image-2-fal', label: 'GPT Image 2 Edit (keeps the base image)' },
-    { id: 'project', label: 'Project reference model' },
-];
-
-// Settings → Models lists it
-export const CLAY_MODEL_OPTIONS = [
-    { id: 'seedream-v55-fal', label: 'Seedream 5.5 (anatomy, giants)' },
-    { id: 'soul-2-hf', label: 'Soul 2 (when the face matters)' },
-    { id: 'project', label: 'Project reference model' },
-];
-
 export const ASPECT_RATIO_VALUES: AspectRatioOption[] = ['16:9', '9:16', '4:3', '3:4', '1:1', '21:9', '235:100', '2.39:1'];
 
 export type ModelAspectRatio = '16:9' | '9:16' | '4:3' | '3:4' | '1:1';
@@ -409,8 +395,6 @@ export const resolveModelAspectRatio = (ratio: AspectRatioOption): ModelAspectRa
 );
 
 // Settings → Models lists them.
-registerModelList('Character sheet', 'image', SHEET_MODEL_OPTIONS);
-registerModelList('Clay figures', 'image', CLAY_MODEL_OPTIONS);
 registerModelList('Outfits', 'image', OUTFIT_MODEL_OPTIONS);
 registerModelList('Angles', 'image', ANGLE_MODEL_OPTIONS);
 registerModelList('Concept & Storyboard', 'image', REFERENCE_MODEL_OPTIONS);
