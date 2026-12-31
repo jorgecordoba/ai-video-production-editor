@@ -32,6 +32,14 @@ const hostOfPath = (value) => {
   return match ? name(match[1]) : '';
 };
 
+/**
+ * The text of a link, as an address. Windows keeps some as "\??\GLOBALROOT\Device\Mup\server\share", which would read as
+ * a folder of this disk, and leads to another computer (#264).
+ */
+const linkTarget = (text) => String(text).replace(/^[\\/]\?\?[\\/]/, '\\\\?\\').replace(/^[\\/](?=(?:global\?\?|device|dosdevices)[\\/])/i, '\\\\?\\GLOBALROOT\\');
+/** Where a link in `folder` says it leads, without following it. */
+const resolveLink = (folder, text, platform = process.platform) => (platform === 'win32' ? win32.resolve(folder, linkTarget(text)) : posix.resolve(folder, text));
+
 /** Decodes each valid %XX run, like Chromium: one bad "%" does not leave the others hidden. */
 const decode = (text) => text.replace(/(?:%[0-9a-f]{2})+/gi, (run) => {
   try { return decodeURIComponent(run); } catch { return run.replace(/%([0-9a-f]{2})/gi, (_match, hex) => String.fromCharCode(parseInt(hex, 16))); }
@@ -192,8 +200,8 @@ const createFileAccess = ({ storePath, openRoots = [], ownFolders = [], fs = nod
         at = nativePath.join(at, name);
         let target;
         try { target = fs.readlinkSync(at); } catch { continue; } // not a link, or not there
-        if (/^\\\\\?\\Volume\{/i.test(target)) continue; // a disk of this computer, mounted in a folder
-        const next = nativePath.resolve(nativePath.dirname(at), target);
+        if (/^\\\\\?\\Volume\{[0-9a-f-]+\}\\?$/i.test(linkTarget(target))) continue; // a disk of this computer, mounted in a folder
+        const next = resolveLink(nativePath.dirname(at), target, platform);
         const host = hostOfPath(next);
         if (!isTrusted(host)) return host;
         left = nativePath.join(next, ...names.slice(index + 1));
@@ -246,6 +254,13 @@ const createFileAccess = ({ storePath, openRoots = [], ownFolders = [], fs = nod
       trust([hostOfPath(folder)]);
       addRoot(folder, true);
     },
+    /** A folder the user picked only as a place (where a new project goes): its computer is known, and nothing in it is opened to agents (#257). */
+    knowFolder: (folder) => {
+      if (typeof folder !== 'string' || !folder) return;
+      trust([hostOfPath(folder)]);
+    },
+    /** The computer that a link on this path leads to, when the user has not allowed it, or ''. No link is followed. */
+    unknownLinkOf: unknownOnTheWay,
     /** A file of a folder the user opened or picked, also after following its links (#80). */
     isOpened: (path, { isFolder = false } = {}) => {
       const isInside = (name) => !hasOddLetter(name) && isBelow(`${canonicalPath(name, platform)}${isFolder ? '/' : ''}`, opened);
@@ -280,4 +295,4 @@ const createFileAccess = ({ storePath, openRoots = [], ownFolders = [], fs = nod
   };
 };
 
-module.exports = { createFileAccess, fold, realPathOf, decode, parseFileUrl, filePathOfUrl, hostOfPath, isLocalWebUrl, isLoopback, hostNameOf };
+module.exports = { createFileAccess, linkTarget, resolveLink, fold, realPathOf, decode, parseFileUrl, filePathOfUrl, hostOfPath, isLocalWebUrl, isLoopback, hostNameOf };

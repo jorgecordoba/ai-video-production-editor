@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import './upscaleTools.ts';
-import { applySettingsArgs, estimateFor } from './upscaleTools.ts';
+import { applySettingsArgs, askedRange, estimateFor } from './upscaleTools.ts';
 import { createMcpHarness, createTestContext } from '../mcpHarness.ts';
 import { registerLiveCommands } from '../liveCommands.ts';
 import { DEFAULT_SETTINGS } from '../../workspaces/upscale-pro/upscaleOps.ts';
@@ -136,4 +136,13 @@ test('page tools open the Upscale workspace when the page is not mounted', async
   } finally {
     mcp.dispose();
   }
+});
+
+test('what is priced is the In and Out that the agent asks for (#256)', () => {
+  const video = { kind: 'video', duration: 60, fps: 24 };
+  const page = () => ({ start: 0, end: 2 });
+  assert.equal(askedRange({}, video, page), null, 'those of the page');
+  assert.deepEqual(askedRange({ in: 0, out: 60 }, video, page), { start: 0, end: 60 });
+  assert.deepEqual(askedRange({ out: 600 }, video, page), { start: 0, end: 60 });
+  assert.equal(askedRange({ in: 1 }, { kind: 'image', duration: 0 }, page), null);
 });

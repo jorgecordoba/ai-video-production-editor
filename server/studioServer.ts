@@ -166,12 +166,12 @@ export const startStudioServer = async ({ dataFolder, roots: rootFolders, port =
   const ownFolders = ['voice-samples', 'media-cache'].map((name) => join(dataFolder, name));
   await Promise.all(ownFolders.map((folder) => mkdir(folder, { recursive: true })));
 
-  type PickOptions = { kind: 'folder' | 'file' | 'save'; title?: string; defaultPath?: string; filters?: Array<{ extensions: string[] }> };
-  const pick = async (page: Page, { kind, title, defaultPath, filters }: PickOptions) => {
+  type PickOptions = { kind: 'folder' | 'file' | 'save'; title?: string; message?: string; defaultPath?: string; filters?: Array<{ extensions: string[] }> };
+  const pick = async (page: Page, { kind, title, message = '', defaultPath, filters }: PickOptions) => {
     const extensions = (filters ?? []).flatMap((filter) => filter.extensions).filter((extension) => extension !== '*');
     let chosen = '';
     const answer = await questions.ask(page, {
-      title: title ?? (kind === 'folder' ? 'Choose a folder' : 'Choose a file'), message: '', accept: kind === 'save' ? 'Save' : 'Choose', pick: kind, extensions,
+      title: title ?? (kind === 'folder' ? 'Choose a folder' : 'Choose a file'), message, accept: kind === 'save' ? 'Save' : 'Choose', pick: kind, extensions,
       ...(defaultPath ? { startFolder: dirname(defaultPath), fileName: basename(defaultPath) } : {}),
     }, async ({ path }) => {
       const full = await roots.assertInside(path);
@@ -217,7 +217,7 @@ export const startStudioServer = async ({ dataFolder, roots: rootFolders, port =
   });
   const printPdf = createPdfPrinter({ assertReadable: services.assertReadable });
   const media = createMedia({ assertReadable: services.assertReadable, secret: await mediaSecret(dataFolder) });
-  const roots = await createRoots({ roots: rootFolders, own: ownFolders, isPrivate: (path) => { try { services.fileAccess.assertWritable(path); return false; } catch { return true; } } });
+  const roots = await createRoots({ roots: rootFolders, own: ownFolders, isPrivate: (path) => { try { services.fileAccess.assertWritable(path); return false; } catch { return true; } }, linkHost: (path) => services.fileAccess.unknownLinkOf(path) });
 
   let guards = createGuards('');
   let mediaRoot = '';

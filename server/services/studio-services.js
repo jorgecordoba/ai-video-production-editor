@@ -463,11 +463,15 @@ const createStudioServices = ({ ipc, dataFolder, openRoots, documents, providerM
     }
   });
 
-  /** `isOutput`: picked to save files in, so the app remembers it for that. */
-  ipc.handle('project:selectFolder', async (event, { isOutput = false } = {}) => {
-    const folder = await pick(event.sender, { kind: 'folder' });
+  /**
+   * `isOutput`: picked to save files in, so the app remembers it for that. `isLibrary`: the page shows what is in it. Both open the
+   * folder, also to agents, and the picker says so. Any other pick is only a place: opening or making the project there opens that one (#257).
+   */
+  ipc.handle('project:selectFolder', async (event, { isOutput = false, isLibrary = false } = {}) => {
+    const isOpening = isOutput || isLibrary;
+    const folder = await pick(event.sender, { kind: 'folder', ...(isOpening ? { message: 'Until the app closes, agents can also read the files in this folder, and save new ones in it, without asking.' } : {}) });
     if (!folder) return null;
-    fileAccess.allowFolder(folder);
+    fileAccess[isOpening ? 'allowFolder' : 'knowFolder'](folder);
     if (isOutput) await outputFolders.remember(folder).catch(() => undefined);
     return folder;
   });
@@ -481,7 +485,7 @@ const createStudioServices = ({ ipc, dataFolder, openRoots, documents, providerM
   ipc.handle('project:selectFile', async (event) => {
     const file = await pick(event.sender, { kind: 'file', filters: [{ name: 'Project Files', extensions: ['json'] }, { name: 'All Files', extensions: ['*'] }] });
     if (!file) return null;
-    fileAccess.allowFolder(path.dirname(file));
+    fileAccess.knowFolder(path.dirname(file));
     return file;
   });
 

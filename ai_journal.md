@@ -3987,3 +3987,18 @@ The user said yes to the redesign of Personal - UX Designer, with four decisions
 - **Now:** two checks. The coder runs `/security-review` before the commit; after it, and before any push, Personal - Security (Claude) scans the committed range with the plugin. Both are in the Paseo profiles.
 - **First scan** (0.13.1, `823bc03..599b137`, the three commits of Setting, high effort): no findings, 13 of 13 researchers, 281 seconds. It reads the change only, not the whole repository.
 - **The alert was tried:** asked for uncommitted changes, the agent answered "SECURITY ALERT" and audited nothing.
+
+## 2026-12-31: Security sweep, the 12 MEDIUM findings (#254, #255 to #266)
+
+- **The scan:** the `claude-security` plugin (0.13.1) read the whole repository at `47edd15`, medium effort: 0 critical, 0 high, 12 medium, 53 low. Its status is **unverified**: 34 candidates have no verdict (#275), 12 of 105 researchers did not return and 68 noted places were not followed (#276). The low ones are in #267 to #274.
+- **Requests of the local agents** (#255, #261): the card (`AgentPermissionCard.tsx`, `src/utils/agentPermission.ts`) shows the command, folder, files and changes, not only a title that the agent wrote; what is cut is said. Requests of any agent wait in a queue: before, one took the place of another, and those of the agent that was not chosen were lost. No button to allow in the first half second.
+- **Addresses of the internet** (#262): before a tool runs with an address that the project does not load yet, the page shows it whole and asks (`src/services/addressConsent.ts`), for agents and for the assistant. A yes can hold for the site until the app closes.
+- **Codex** (#260): its chat runs in `read-only` mode, where it asks the user; its usual mode lets a model say yes. Without that mode there is no chat. Its commands can still read files of the computer (#273).
+- **Upscale** (#256): the question shows the price of the In and Out that the agent asks for, not that of the page.
+- **Folders** (#257): one picked only as a place is not opened to agents. The picker says it when it is (output, Library).
+- **Links to other computers** (#258, #264): the computer is known before a link is followed, also in the ways Windows has to write it. Tested with made-up links on Linux, not on Windows.
+- **Files of a project** (#259): checked and read from the same open file. **Film export** (#263): FFmpeg writes in a private folder and the finished film takes a free name (`placeInFolder`). On macOS and Windows, which cannot name an open folder, a very short race is left.
+- **FFmpeg** (#265): only the decoders of formats in use (`DECODERS` in `media-facts.js`). The program is still 7.0.2: `ffmpeg-static` has no newer one.
+- **Temporary folders** (#266): only those of this user, that nobody else can change, are cleaned.
+- **Reviews, two rounds:** `/security-review` (1 MEDIUM: a space of Unicode before an address passed the question), Security (Alt) (4 HIGH: `\\host`, an address first written in a text of the project, other local ports, two more ways of Windows links; 2 MEDIUM, 1 LOW), Neon (1 CRITICAL: an export without end when the name of its copy was taken; 5 HIGH, 4 MINOR), UX (4 HIGH, 4 MEDIUM, 2 LOW). Fixed, but for: the short race on macOS and Windows, the count of refusals that both questions share, a text that begins with an address is asked about (the browser would load it), and small colours of the folder picker and of the changes.
+- **Checks:** 1966 unit tests, types, browser suites; `tests/e2e/server.mjs` covers the card and the question. QA PASS in its five points (light theme seen only in the card).

@@ -14,10 +14,12 @@ import {
   listLocalAgents,
   onLocalAgentEvent,
   promptLocalAgent,
-  type LocalAgentEvent,
+  type AcpToolCallUpdate,
   type LocalAgentId,
   type LocalAgentInfo,
 } from '../services/localAgentsService';
+import { callKey, mergeToolCall, nextPermissions, type PermissionRequest } from '../utils/agentPermission.ts';
+import { AgentPermissionCard } from './AgentPermissionCard';
 
 type AgentChoice = 'gemini' | LocalAgentId;
 const AGENT_CHOICE_KEY = 'assistant_agent_choice_v1';
@@ -206,7 +208,8 @@ const AIAssistant: React.FC<AIAssistantProps> = ({ apiKeyReady, tools, toolExecu
     try { const raw = localStorage.getItem(AGENT_CHOICE_KEY); return raw === 'claude-code' || raw === 'codex' ? raw : 'gemini'; } catch { return 'gemini'; }
   });
   const [localAgents, setLocalAgents] = useState<LocalAgentInfo[]>([]);
-  const [pendingPermission, setPendingPermission] = useState<Extract<LocalAgentEvent, { type: 'permission' }> | null>(null);
+  const [permissions, setPermissions] = useState<PermissionRequest[]>([]);
+  const toolCallsRef = useRef<Map<string, AcpToolCallUpdate>>(new Map());
   const [agentActivity, setAgentActivity] = useState<string | null>(null);
   const streamingIdRef = useRef<string | null>(null);
   const toolLinesRef = useRef<Map<string, string>>(new Map());
@@ -218,6 +221,19 @@ const AIAssistant: React.FC<AIAssistantProps> = ({ apiKeyReady, tools, toolExecu
     if (!isLocalAgentsAvailable()) return;
     listLocalAgents().then(setLocalAgents);
   }, []);
+
+  // What any local agent asks for, also when another one is chosen here.
+  useEffect(() => onLocalAgentEvent((event) => {
+    const calls = toolCallsRef.current;
+    if (event.type === 'update') {
+      const { sessionUpdate, ...call } = event.update as { sessionUpdate: string } & AcpToolCallUpdate;
+      if (call.toolCallId && (sessionUpdate === 'tool_call' || sessionUpdate === 'tool_call_update')) calls.set(callKey(event.agent, call.toolCallId), mergeToolCall(calls.get(callKey(event.agent, call.toolCallId)), call));
+      return;
+    }
+    if (event.type === 'turn' || event.type === 'exit') for (const key of [...calls.keys()]) if (key.startsWith(callKey(event.agent, ''))) calls.delete(key);
+    const asked = event.type === 'permission' && event.toolCall?.toolCallId ? { ...event, toolCall: mergeToolCall(calls.get(callKey(event.agent, event.toolCall.toolCallId)), event.toolCall) } : event;
+    setPermissions((waiting) => nextPermissions(waiting, asked));
+  }), []);
 
   // Stream local-agent output into the chat as it arrives.
   useEffect(() => {
@@ -261,8 +277,6 @@ const AIAssistant: React.FC<AIAssistantProps> = ({ apiKeyReady, tools, toolExecu
           rewriteToolLine(update.toolCallId, `${status} ${title}`);
           setAgentActivity(update.status === 'completed' || update.status === 'failed' ? null : `Running ${title}`);
         }
-      } else if (event.type === 'permission') {
-        setPendingPermission(event);
       } else if (event.type === 'turn') {
         if (event.phase === 'start') { streamingIdRef.current = null; toolLinesRef.current.clear(); setAgentActivity('Starting…'); }
         else { setAgentActivity(null); setIsLoading(false); streamingIdRef.current = null; }
@@ -824,18 +838,18 @@ const AIAssistant: React.FC<AIAssistantProps> = ({ apiKeyReady, tools, toolExecu
             </div>
           );
         })}
-        {pendingPermission && (
-          <div className="pk-card pk-card--accent mb-3">
-            <div className="pk-card__head"><span className="pk-card__title">{agentLabel} asks for permission</span></div>
-            <p className="pk-body">{pendingPermission.toolCall?.title || pendingPermission.toolCall?.kind || 'Run a tool'}</p>
-            <div className="pk-actions">
-              {pendingPermission.options.map((option) => (
-                <button key={option.optionId} type="button" className={`edit-text-btn ${option.kind.startsWith('allow') ? 'edit-text-btn--primary' : 'edit-text-btn--outline'}`} onClick={() => { void answerLocalAgentPermission(pendingPermission.agent, pendingPermission.requestId, option.optionId); setPendingPermission(null); }}>
-                  {option.name}
-                </button>
-              ))}
-            </div>
-          </div>
+        {permissions[0] && (
+          <AgentPermissionCard
+            key={permissions[0].requestId}
+            request={permissions[0]}
+            agentName={localAgents.find(({ id }) => id === permissions[0].agent)?.label ?? permissions[0].agent}
+            waiting={permissions.length - 1}
+            onAnswer={(optionId) => {
+              const { agent, requestId } = permissions[0];
+              void answerLocalAgentPermission(agent, requestId, optionId);
+              setPermissions((waiting) => waiting.filter((other) => other.requestId !== requestId));
+            }}
+          />
         )}
         {isLoading && (
           <div className="text-center text-gray-400 flex items-center justify-center gap-2">

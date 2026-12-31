@@ -607,6 +607,23 @@ describe('the server', () => {
     other.close();
   });
 
+  test('a folder that is only a place does not say that agents may use it, and one to keep files in does (#257)', async () => {
+    const messages: string[] = [];
+    answer = (question) => { messages.push(question.message); return { accepted: true, path: films }; };
+    await page.client.project!.selectFolder();
+    await page.client.project!.selectFolder({ isLibrary: true });
+    assert.equal(messages[0], '');
+    assert.match(messages[1], /agents can also read the files/);
+    answer = () => ({ accepted: false });
+  });
+
+  test('a link to a computer that nobody allowed is outside, and is not followed (#258)', async () => {
+    const asked: string[] = [];
+    const linked = await createRoots({ roots: [films], linkHost: (path) => { asked.push(path); return path.includes('shared') ? 'evil' : ''; } });
+    await assert.rejects(linked.assertInside(join(films, 'shared', 'a.mp4')), /outside the folders/);
+    assert.ok(asked.length);
+  });
+
   test('when a page goes, its questions are a no; a stream that breaks for a moment loses nothing', async () => {
     const other = await open(server, session);
     let questions = 0;

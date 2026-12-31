@@ -10,8 +10,9 @@ const { execFile, spawn } = require('child_process');
 const { randomUUID } = require('crypto');
 const { ffmpegBinaryPath, inspectVideoStream, resolveExportSourcePath, resolveSourcePath, needsLibvpxAlphaDecode, buildColorMetadataOptions, getFileGuard } = require('./ffmpeg-handler');
 const { onlyFile } = require('./media-facts');
+const { realPathOf } = require('./file-access');
 const { untilRendererResets } = require('./renderer-lifecycle');
-const { replaceLink } = require('./project-paths');
+const { placeInFolder } = require('./project-file');
 const { basicClip, activeTracks, volumeOfTrack } = require('../../src/playback/basicClip.ts');
 
 const CANCELLED = 'Export cancelled.';
@@ -51,11 +52,11 @@ const frameWindow = (start, end, fps) => {
 /** The name of the file, without a folder nor what a system does not take. */
 const fileStem = (name) => String(name || '').replace(/\.mp4$/i, '').replace(/[\u0000-\u001f<>:"/\\|?*]+/g, '-').replace(/^[. ]+|[. ]+$/g, '').slice(0, 120).trim() || 'film';
 
-/** Never over another file. */
-const freePath = (folder, stem) => {
+/** The first name that nothing has: never over another file. */
+const placeFilm = async (film, folder, stem, options) => {
     for (let nth = 1; ; nth += 1) {
-        const file = path.join(folder, `${stem}${nth > 1 ? ` (${nth})` : ''}.mp4`);
-        if (!fs.lstatSync(file, { throwIfNoEntry: false })) return file;
+        const placed = await placeInFolder(film, folder, `${stem}${nth > 1 ? ` (${nth})` : ''}.mp4`, options);
+        if (placed) return placed;
     }
 };
 
@@ -175,9 +176,12 @@ const runFfmpeg = (args, { seconds, onProgress, signal, onStart }) => new Promis
     child.on('error', reject);
     child.on('close', (code) => {
         signal?.removeEventListener('abort', stop);
+        // It says so of subtitles too, which are not used.
+        const refused = /Codec \((?!mov_text|subrip|srt|ass|ssa|webvtt|text\))([\w-]+)\) not on whitelist/.exec(said)?.[1];
         if (signal?.aborted) reject(new Error(CANCELLED));
         else if (code === 0) resolve();
         else if (/No space left on device|ENOSPC/i.test(said)) reject(new Error('The disk is full, so the film was not exported. Free some space and try again.'));
+        else if (refused) reject(new Error(`A clip is in a format that the app does not open (${refused}). Convert it to H.264 or ProRes and use that file.`));
         else reject(new Error(`FFmpeg stopped (${code}): ${said.trim().split('\n').slice(-4).join('\n') || 'no reason given'}`));
     });
 });
@@ -207,9 +211,13 @@ const exportFilm = async (folderPath, project, settings = {}, { onProgress, sign
     guard.assertWritable(path.join(folder, 'film.mp4'));
     await guard.allowInside?.(folderPath, folder, sender);
     await fs.promises.mkdir(folder, { recursive: true });
-    const work = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'avpe-film-'));
+    // FFmpeg opens what it writes by its name, which others can see: so that is in a folder of this user only, on the disk of the
+    // app's data, and not in the project, where somebody else could put a link with that name (#263).
+    const work = await fs.promises.mkdtemp(path.join(notes ?? os.tmpdir(), 'avpe-film-'));
     works.add(work);
-    const partial = path.join(folder, `.film-${process.pid}-${Date.now()}.partial.mp4`);
+    const partialName = `.film-${process.pid}-${Date.now()}.partial.mp4`;
+    const partial = path.join(work, partialName);
+    let copy = null;
     const note = notes && path.join(notes, `${randomUUID()}.json`);
     const leaveNote = (more) => { if (note) fs.writeFileSync(note, JSON.stringify({ server: process.pid, partial, work, ...more }), { mode: 0o600 }); };
     try {
@@ -218,8 +226,6 @@ const exportFilm = async (folderPath, project, settings = {}, { onProgress, sign
         // In a file: the filters of a long film do not fit in a command.
         const script = path.join(work, 'filters.txt');
         await fs.promises.writeFile(script, graph);
-        await replaceLink(partial);
-        partials.add(partial);
         onProgress?.(0);
         await runFfmpeg([
             '-hide_banner', '-loglevel', 'error', '-nostdin', '-y', '-progress', 'pipe:1', ...inputs, '-filter_complex_script', script, '-map', `[${video}]`, '-map', '[sound]',
@@ -227,15 +233,21 @@ const exportFilm = async (folderPath, project, settings = {}, { onProgress, sign
             ...buildColorMetadataOptions(plan.pictures.find((entry) => entry.info)?.info).flatMap((option) => option.split(' ')),
             '-c:a', 'aac', '-b:a', quality.audio, '-movflags', '+faststart', partial,
         ], { seconds, onProgress, signal, onStart: (encoder) => { try { leaveNote({ encoder }); } catch (error) { console.warn('[export] no note of the encoder', error); } } });
-        const outputPath = freePath(folder, fileStem(settings.filename));
-        await fs.promises.rename(partial, outputPath);
+        // The folder can be another one by now.
+        guard.assertWritable(path.join(folder, 'film.mp4'));
+        const realFolder = await realPathOf(folder);
+        await guard.allowInside?.(folderPath, realFolder, sender);
+        if (signal?.aborted) throw new Error(CANCELLED);
+        const outputPath = await placeFilm(partial, realFolder, fileStem(settings.filename), {
+            copyName: partialName,
+            onCopy: (file) => { copy = file; partials.add(file); try { leaveNote({ copy: file }); } catch (error) { console.warn('[export] no note of the copy', error); } },
+        });
         onProgress?.(100);
         return { outputPath, seconds, frames };
     } finally {
-        partials.delete(partial);
+        partials.delete(copy);
         works.delete(work);
         if (note) await fs.promises.rm(note, { force: true });
-        await fs.promises.rm(partial, { force: true });
         await fs.promises.rm(work, { recursive: true, force: true });
     }
 };
@@ -255,18 +267,20 @@ const commandOf = (pid) => new Promise((resolve) => {
 });
 const cleanLeftExports = async (notes) => {
     for (const name of await fs.promises.readdir(notes).catch(() => [])) {
+        if (!name.endsWith('.json')) continue;
         const note = path.join(notes, name);
         try {
-            const { server, encoder, partial, work } = JSON.parse(await fs.promises.readFile(note, 'utf8')) ?? {};
+            const { server, encoder, partial, copy, work } = JSON.parse(await fs.promises.readFile(note, 'utf8')) ?? {};
             // Only what an export makes is stopped or deleted, whatever a note says.
-            const isOurs = path.isAbsolute(String(partial)) && /^\.film-\d+-\d+\.partial\.mp4$/.test(path.basename(String(partial)));
+            const isPartial = (file) => path.isAbsolute(String(file)) && /^\.film-\d+-\d+\.partial\.mp4$/.test(path.basename(String(file)));
+            const isOurs = isPartial(partial);
             if (Number.isInteger(server) && server > 0 && server !== process.pid && isRunning(server) && (await commandOf(server)).includes('server')) continue; // another one, at work
             if (isOurs && Number.isInteger(encoder) && encoder > 0 && (await commandOf(encoder)).includes(path.basename(partial))) {
                 try { process.kill(encoder, 'SIGKILL'); } catch (error) { if (error.code !== 'ESRCH') throw error; } // it ended by itself
                 await new Promise((resolve) => { setTimeout(resolve, 200); });
             }
-            if (isOurs) await fs.promises.rm(partial, { force: true });
-            if (path.dirname(String(work)) === os.tmpdir() && /^avpe-film-[A-Za-z0-9]{6}$/.test(path.basename(work))) await fs.promises.rm(work, { recursive: true, force: true });
+            for (const file of [partial, copy].filter(isPartial)) await fs.promises.rm(file, { force: true });
+            if ([notes, os.tmpdir()].includes(path.dirname(String(work))) && /^avpe-film-[A-Za-z0-9]{6}$/.test(path.basename(work))) await fs.promises.rm(work, { recursive: true, force: true });
         } catch (error) { if (!(error instanceof SyntaxError)) { console.warn('[export] what an export left could not be cleaned', error); continue; } }
         await fs.promises.rm(note, { force: true });
     }

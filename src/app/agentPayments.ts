@@ -1,4 +1,5 @@
 import { getStudioAgentCapability } from '../services/studioAutomationService';
+import { allowAddresses } from '../services/addressConsent.ts';
 import { askToPay } from '../services/paidConsent.ts';
 import { describeAgentTool, findReference, outfitsToRender, PROJECT_AGENT_TOOL_DECLARATIONS } from '../services/projectAgentTools';
 import { filmingBatchSummary } from '../utils/filmingReview';
@@ -263,6 +264,9 @@ export const askBeforePaidTool = async (name: string, given: Record<string, unkn
 /** The tools of the assistant in the app. It chooses them by itself, so it asks too. */
 export const assistantToolExecutor: Record<string, Function> = Object.fromEntries(Object.entries(aiToolExecutor).map(([name, run]) => [name, async (given: Record<string, unknown> = {}) => {
     let args: Record<string, unknown>;
-    try { args = await askBeforePaidTool(name, given, { client: 'The assistant', caller: 'assistant' }); } catch (error) { return { success: false, message: (error as Error).message }; }
+    try {
+        await allowAddresses(given, 'The assistant', () => projectStore.now());
+        args = await askBeforePaidTool(name, given, { client: 'The assistant', caller: 'assistant' });
+    } catch (error) { return { success: false, message: (error as Error).message }; }
     return (run as Function)(args);
 }]));

@@ -10,8 +10,17 @@ const TIMEOUT_MS = 20_000;
 /** Formats of one file. A playlist or a list of files could lead to any file or computer. */
 const FORMATS = 'mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,avi,mpegts,mpeg,mpegvideo,m4v,h264,hevc,mxf,flv,asf,ogg,wav,w64,aiff,caf,mp3,aac,flac,ac3,eac3,'
   + 'png_pipe,jpeg_pipe,webp_pipe,bmp_pipe,tiff_pipe,exr_pipe,dpx_pipe,gif,apng,image2,svg_pipe,jpegxl_pipe';
-/** Before `-i` and the file: only that file is read, and only when it is one of those formats. */
-const onlyFile = (file) => ['-protocol_whitelist', 'file', '-format_whitelist', FORMATS, '-i', `file:${file}`];
+/**
+ * What cameras, editors, phones and the providers make. FFmpeg knows hundreds more, of old games and lost formats, and most of its
+ * known memory flaws are in those (JPEG 2000, MagicYUV, ADX, MACE): a file from someone else cannot choose them (#265).
+ */
+const DECODERS = 'h264,hevc,av1,libdav1d,libaom-av1,vp8,libvpx,vp9,libvpx-vp9,mpeg4,msmpeg4v2,msmpeg4,h263,mpeg1video,mpeg2video,mjpeg,prores,dnxhd,cfhd,dvvideo,qtrle,wmv1,wmv2,wmv3,vc1,theora,flv,'
+  + 'rawvideo,v210,ffv1,wrapped_avframe,png,apng,webp,gif,bmp,tiff,exr,dpx,'
+  + 'aac,aac_latm,mp3,mp3float,mp2,mp2float,opus,libopus,vorbis,libvorbis,flac,alac,ac3,eac3,'
+  + 'pcm_alaw,pcm_mulaw,pcm_u8,pcm_s8,pcm_s16le,pcm_s16be,pcm_s24le,pcm_s24be,pcm_s32le,pcm_s32be,pcm_f32le,pcm_f32be,pcm_f64le,pcm_f64be,pcm_s16le_planar,pcm_s16be_planar,pcm_s24le_planar,pcm_s32le_planar,pcm_bluray,pcm_dvd,'
+  + 'amrnb,amrwb,wmav1,wmav2,wmapro,adpcm_ms,adpcm_ima_wav,adpcm_ima_qt';
+/** Before `-i` and the file: only that file is read, and only when it is one of those formats, with those decoders. */
+const onlyFile = (file) => ['-protocol_whitelist', 'file', '-format_whitelist', FORMATS, '-codec_whitelist', DECODERS, '-i', `file:${file}`];
 /** Longer files are not read whole to find where their picture ends. */
 const MOST_COUNTED_S = 600;
 

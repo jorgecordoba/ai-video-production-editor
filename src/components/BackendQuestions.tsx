@@ -7,7 +7,7 @@ import type { BackendQuestion, BrowsedFolders, StudioBackendClient } from '../ba
 const SETTLE_MS = 500;
 
 /** One of this page itself has nobody else to tell the answer to. */
-type OpenQuestion = BackendQuestion & { footer?: string; settle?: (answer: { accepted: boolean; remember?: boolean }) => void };
+type OpenQuestion = BackendQuestion & { footer?: string; isRisky?: boolean; settle?: (answer: { accepted: boolean; remember?: boolean }) => void };
 
 /**
  * What the local server asks the user (#116): its questions, and its folder
@@ -31,7 +31,7 @@ export const BackendQuestions: React.FC<{ backend: Pick<StudioBackendClient, 'co
       if (!box) return;
       event.stopImmediatePropagation();
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'c') return; // copy what it says
-      const parts = [...box.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled)')];
+      const parts = [...box.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), [tabindex="0"]')];
       const isInside = box.contains(document.activeElement);
       if (event.key === 'Escape') { event.preventDefault(); box.querySelector<HTMLElement>('[data-cancel]')?.click(); return; }
       if (!isInside || (event.key === 'Tab' && document.activeElement === (event.shiftKey ? parts[0] : parts.at(-1)))) {
@@ -57,24 +57,27 @@ export const BackendQuestions: React.FC<{ backend: Pick<StudioBackendClient, 'co
   }
   const [question] = questions;
   if (!question) return null;
-  return <Asked key={question.questionId} question={question} backend={backend} onDone={() => setQuestions((open) => open.filter((entry) => entry !== question))} />;
+  return <Asked key={question.questionId} question={question} backend={backend} waiting={questions.length - 1} onDone={() => setQuestions((open) => open.filter((entry) => entry !== question))} />;
 };
 
-const Frame: React.FC<{ title: string; children: React.ReactNode }> = ({ title, children }) => {
+const Frame: React.FC<{ title: string; waiting?: number; describedBy?: string; children: React.ReactNode }> = ({ title, waiting = 0, describedBy, children }) => {
   useLayoutEffect(closeHelp, []);
   return (
     <div style={{ zIndex: 2147483002 }} // above all, also the start animation: nobody answers what they cannot see
       className="fixed inset-0 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
-      <div role="dialog" aria-modal="true" aria-label={title} data-testid="backend-question" className="app-modal flex max-h-[90vh] w-full max-w-xl flex-col gap-3 overflow-hidden p-5 text-sm">
-        <h2 className="text-base font-bold">{title}</h2>
+      <div role="dialog" aria-modal="true" aria-label={title} aria-describedby={describedBy} data-testid="backend-question" className="app-modal flex max-h-[90vh] w-full max-w-xl flex-col gap-3 overflow-hidden p-5 text-sm">
+        <div className="flex items-baseline justify-between gap-2">
+          <h2 className="text-base font-bold">{title}</h2>
+          {waiting > 0 && <span className="app-muted flex-shrink-0 text-xs">{waiting} more waiting</span>}
+        </div>
         {children}
       </div>
     </div>
   );
 };
 
-const Asked: React.FC<{ question: OpenQuestion; backend: Pick<StudioBackendClient, 'consent' | 'folders'>; onDone: () => void }> = ({ question, backend, onDone }) => {
-  const { questionId, title, message, detail, footer, accept, cancel = 'Cancel', checkbox, pick, settle } = question;
+const Asked: React.FC<{ question: OpenQuestion; backend: Pick<StudioBackendClient, 'consent' | 'folders'>; waiting: number; onDone: () => void }> = ({ question, backend, waiting, onDone }) => {
+  const { questionId, title, message, detail, footer, accept, cancel = 'Cancel', checkbox, pick, settle, isRisky } = question;
   const [isSettled, setIsSettled] = useState(false);
   const [remember, setRemember] = useState(false);
   const [chosen, setChosen] = useState<string | null>(null);
@@ -103,17 +106,17 @@ const Asked: React.FC<{ question: OpenQuestion; backend: Pick<StudioBackendClien
     }
   };
   return (
-    <Frame title={title}>
+    <Frame title={title} waiting={waiting} describedBy="question-message question-footer">
       <>
-        {message && <p className="font-semibold">{message}</p>}
-        {detail && <p className="app-muted overflow-y-auto whitespace-pre-wrap break-words" data-testid="backend-question.detail">{detail}</p>}
-        {footer && <p className="font-semibold break-words">{footer}</p>}
+        {message && <p id="question-message" className="font-semibold [overflow-wrap:anywhere]">{message}</p>}
+        {detail && <div tabIndex={0} role="region" aria-label="Details" className="min-h-0 overflow-y-auto whitespace-pre-wrap rounded-md border border-[var(--app-border)] p-2.5 text-[var(--app-text)] [overflow-wrap:anywhere]" data-testid="backend-question.detail">{detail}</div>}
+        {footer && <p id="question-footer" className="font-semibold break-words">{footer}</p>}
         {pick && <FolderPicker question={question} folders={backend.folders!} onChoose={setChosen} />}
-        {checkbox && <label className="flex items-start gap-2 text-xs"><input type="checkbox" checked={remember} onChange={(event) => setRemember(event.target.checked)} />{checkbox}</label>}
+        {checkbox && <label className="flex items-start gap-2 text-xs"><input type="checkbox" className="mt-0.5" checked={remember} onChange={(event) => setRemember(event.target.checked)} />{checkbox}</label>}
         {error && <p className="text-red-300" role="alert">{error}</p>}
-        <div className="flex justify-end gap-2">
+        <div className="flex flex-wrap justify-end gap-2">
           <button ref={cancelButton} type="button" data-cancel className="app-button app-secondary text-xs" onClick={() => { void answer(false); }} data-testid="backend-question.cancel">{cancel}</button>
-          <button type="button" className="app-button app-primary text-xs" disabled={!isSettled || isSending || (Boolean(pick) && !chosen)} onClick={() => { void answer(true); }} data-testid="backend-question.accept">{accept}</button>
+          <button type="button" className={`app-button ${isRisky ? 'app-secondary' : 'app-primary'} text-xs`} disabled={!isSettled || isSending || (Boolean(pick) && !chosen)} onClick={() => { void answer(true); }} data-testid="backend-question.accept">{accept}</button>
         </div>
       </>
     </Frame>

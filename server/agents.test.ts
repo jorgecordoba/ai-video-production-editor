@@ -270,6 +270,7 @@ describe('with agents', () => {
     [one, two].forEach((page, index) => page.client.localAgents!.onEvent((event) => { heard[index].push(event.type); }));
     assert.equal((await one.client.localAgents!.prompt({ agent: 'codex', text: 'Hello' })).stopReason, 'end_turn');
     const { session } = codex.read().find((entry) => entry.session);
+    assert.deepEqual(codex.read().filter(({ modeId }) => modeId).map(({ modeId }) => modeId).slice(-1), ['read-only'], 'it asks the user, not a model (#260)');
     assert.ok(session.cwd.startsWith(join(dataFolder, `agents/${process.pid}/chat-`)), 'an empty folder of its own, not the home');
     assert.equal(session.mcpServers[0]?.url, `${server.origin}/mcp`);
     assert.deepEqual(session.mcpServers[0].headers.slice(0, 1), [{ name: 'Authorization', value: `Bearer ${token}` }]);

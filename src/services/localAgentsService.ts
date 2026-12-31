@@ -29,7 +29,10 @@ export type AcpToolCallUpdate = {
   title?: string | null;
   kind?: string | null;
   status?: 'pending' | 'in_progress' | 'completed' | 'failed' | null;
-  content?: Array<{ type: string; content?: { type: string; text?: string }; text?: string }> | null;
+  content?: Array<{ type: string; content?: { type: string; text?: string }; text?: string; path?: string; oldText?: string | null; newText?: string }> | null;
+  /** What the tool runs with, as the agent sends it. */
+  rawInput?: unknown;
+  locations?: Array<{ path: string; line?: number | null }> | null;
 };
 
 export type LocalAgentEvent =

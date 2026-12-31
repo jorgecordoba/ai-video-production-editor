@@ -26,8 +26,19 @@ reachable through the tools). Stopping the app disposes all sessions and the MCP
 
 The editor's own tools carry no ACP permission prompt — they are the safe surface. When
 the agent wants something else (write a file, run a command), the adapter sends
-`session/request_permission`; the assistant shows the options (Allow once / Always /
-Reject) and answers. Unanswered requests time out after ten minutes as `cancelled`.
+`session/request_permission`; the assistant shows the whole request (command, folder, files, changes) with the
+agent's options (Allow once / Always / Reject) and answers. Requests wait in a queue, also those of an agent that is not the
+one chosen in the panel. Unanswered requests time out after ten minutes as `cancelled`.
+
+Codex chats run in its `read-only` mode: Codex asks you before it changes a file or uses the network. Its usual mode lets a
+model approve instead. In that mode its commands can still read files of this computer.
+
+**Internet addresses.** Before a tool of the editor runs with an address that the project does not use yet, the page shows it
+whole and asks, as an address can carry text out. You can allow a site until the app closes. Without an open page or without
+an answer, the tool does not run.
+
+**Folders.** A folder you pick for output or for the Library, and the folder of an open project, are open to agents until the
+app closes; the picker says so. A folder picked only as the place for a new project is not.
 
 ## Environment
 

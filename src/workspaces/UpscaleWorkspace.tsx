@@ -18,7 +18,7 @@ import { RUNWAY_RUBY_OUTPUT_FORMATS, hasRunwayApiKey } from '../services/runwayS
 import { useUpscaleAiLiveCommands } from './upscale-pro/useUpscaleAiLiveCommands';
 import { startTask, type TaskHandle } from '../services/taskCenter';
 import { registerLiveCommands } from '../mcp/liveCommands';
-import { applySettingsArgs } from '../mcp/modules/upscaleTools';
+import { applySettingsArgs, askedRange } from '../mcp/modules/upscaleTools';
 import ComparePreview, { type PreviewResult, type ViewState } from './upscale-pro/ComparePreview';
 import InputQueue from './upscale-pro/InputQueue';
 import SettingsPanel from './upscale-pro/SettingsPanel';
@@ -381,10 +381,10 @@ const UpscaleWorkspace: React.FC<UpscaleWorkspaceProps> = ({
     return job;
   }, [planFor, stepCost, costTitleFor, estimateStill, previewLength, mock]);
 
-  const exportInput = useCallback((input: QueueInput, s: UpscaleSettings = settingsRef.current) => {
+  const exportInput = useCallback((input: QueueInput, s: UpscaleSettings = settingsRef.current, range: Range | null = null) => {
     if (input.status !== 'ready') throw new Error('Input is not ready yet.');
     if (apiKeyReady === false && !mock) throw new Error('API keys are missing.');
-    const io = input.kind === 'video' ? ioFor(input) : null;
+    const io = input.kind === 'video' ? range ?? ioFor(input) : null;
     const partial = io && !isFullRange(io, input.duration, input.fps || 24);
     return enqueue(input, 'export', partial ? io : null, s);
   }, [settings, apiKeyReady, mock, ioFor, enqueue]);
@@ -584,7 +584,7 @@ const UpscaleWorkspace: React.FC<UpscaleWorkspaceProps> = ({
       },
       'upscale.estimate': async (args) => {
         const input = await inputFor(args);
-        return summaryOf(input, applySettingsArgs(settingsRef.current, args));
+        return summaryOf(input, applySettingsArgs(settingsRef.current, args), askedRange(args, input, () => L().ioFor(input)));
       },
       'upscale.input.add': async (args) => {
         const input = await inputFor(args);
@@ -610,11 +610,8 @@ const UpscaleWorkspace: React.FC<UpscaleWorkspaceProps> = ({
         l.setView(patch);
         const input = typeof args.inputId === 'string' ? l.inputs.find((e) => e.id === args.inputId) : l.activeInput;
         if (typeof args.time === 'number') l.setTime(Math.max(0, args.time));
-        if (input && input.kind === 'video' && (typeof args.in === 'number' || typeof args.out === 'number')) {
-          const current = l.ioFor(input);
-          const next = clampRange({ start: typeof args.in === 'number' ? args.in : current.start, end: typeof args.out === 'number' ? args.out : current.end }, input.duration, input.fps || 24);
-          l.setIoByInput((prev) => ({ ...prev, [input.id]: next }));
-        }
+        const next = input ? askedRange(args, input, () => l.ioFor(input)) : null;
+        if (input && next) l.setIoByInput((prev) => ({ ...prev, [input.id]: next }));
         return { view: { ...l.view, ...patch } };
       },
       'upscale.preview.render': async (args) => {
@@ -631,11 +628,10 @@ const UpscaleWorkspace: React.FC<UpscaleWorkspaceProps> = ({
         if (Object.keys(args).some((key) => !['mediaId', 'inputId', 'in', 'out', 'confirm'].includes(key))) {
           l.updateSettings((draft) => { Object.assign(draft, s); });
         }
-        if (input.kind === 'video' && (typeof args.in === 'number' || typeof args.out === 'number')) {
-          const current = l.ioFor(input);
-          const next = clampRange({ start: typeof args.in === 'number' ? args.in : current.start, end: typeof args.out === 'number' ? args.out : current.end }, input.duration, input.fps || 24);
+        const next = askedRange(args, input, () => l.ioFor(input));
+        if (next) {
           l.setIoByInput((prev) => ({ ...prev, [input.id]: next }));
-          const job = l.exportInput(input, s);
+          const job = l.exportInput(input, s, next);
           return { jobId: job.id, mock: job.mock === true, estimatedUsd: job.mock ? 0 : job.estimatedUsd ?? null, note: 'In/Out applied.' };
         }
         const job = l.exportInput(input, s);

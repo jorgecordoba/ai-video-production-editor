@@ -4,6 +4,7 @@
  */
 import { lstat, mkdir, readdir, realpath, stat } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path';
+import { hostOfPath } from './services/file-access.js';
 
 export type BrowsedFolder = { name: string; path: string; isProject?: boolean; isFile?: boolean };
 const MOST_ENTRIES = 5000;
@@ -19,15 +20,21 @@ const whereItLeads = async (path: string): Promise<string> => {
   }
 };
 
-/** `own`: folders of the app itself, which are never shown. `isPrivate`: never shown nor opened. */
-export const createRoots = async ({ roots, own = [], isPrivate = () => false }: { roots: string[]; own?: string[]; isPrivate?: (path: string) => boolean }) => {
+/**
+ * `own`: folders of the app itself, which are never shown. `isPrivate`: never shown nor opened. `linkHost`: the computer that a link
+ * on the path leads to when nobody allowed it, or ''. It is asked before a link is followed, as on Windows that alone signs in there (#258).
+ */
+export const createRoots = async ({ roots, own = [], isPrivate = () => false, linkHost = () => '' }: { roots: string[]; own?: string[]; isPrivate?: (path: string) => boolean; linkHost?: (path: string) => string }) => {
   const approved = await Promise.all([...new Set(roots.map((folder) => resolve(folder)))].map(async (path) => {
     const real = await realpath(path).catch(() => { throw new Error(`This folder does not exist: ${path}`); });
     if (!(await stat(real)).isDirectory()) throw new Error(`This is not a folder: ${path}`);
     return { path, real };
   }));
+  const knownHosts = new Set(approved.map(({ real }) => hostOfPath(real)));
   const isInside = async (path: string, list: Array<{ path: string; real: string }>) => {
     if (!list.some((root) => isWithin(path, root.path) || isWithin(path, root.real))) return false; // before the disk is touched
+    const host = linkHost(path);
+    if (host && !knownHosts.has(host)) return false; // nothing on another computer is inside, but on that of a root
     const real = await whereItLeads(path);
     return list.some((root) => isWithin(real, root.real));
   };

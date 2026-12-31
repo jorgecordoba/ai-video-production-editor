@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { createFileAccess, filePathOfUrl, hostOfPath } = require('./file-access');
+const { createFileAccess, filePathOfUrl, hostOfPath, resolveLink } = require('./file-access');
 
 const make = (t, options = {}) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'avs-access-'));
@@ -196,4 +196,25 @@ test('Windows: a folder that is a link to another computer is known before it is
   // Two links that make the path longer each time have an end.
   links['C:\\films\\one'] = 'C:\\films\\two\\x'; links['C:\\films\\two'] = 'C:\\films\\one\\y';
   assert.throws(() => access.assertReadable('C:\\films\\one\\a.mp4'));
+});
+
+test('Windows: the other ways to write a link to another computer (#264)', (t) => {
+  const links = { 'C:\\films\\a': '\\??\\UNC\\evil\\share', 'C:\\films\\b': '\\??\\GLOBALROOT\\Device\\Mup\\evil\\share', 'C:\\films\\c': '\\Device\\Mup\\evil\\share', 'C:\\films\\e': '\\GLOBAL??\\UNC\\evil\\share', 'C:\\films\\disk': '\\??\\Volume{1b3b}\\', 'C:\\films\\d': '\\??\\D:\\more' };
+  const { access } = make(t, { fs: { ...fs, readlinkSync: (file) => links[file] ?? (() => { throw new Error('EINVAL'); })() } });
+  for (const name of ['a', 'b', 'c', 'e']) {
+    assert.notEqual(access.unknownLinkOf(`C:\\films\\${name}\\x.mp4`), '', name);
+    assert.throws(() => access.assertReadable(`C:\\films\\${name}\\x.mp4`), /no permission/, name);
+  }
+  for (const name of ['disk', 'd']) assert.equal(access.unknownLinkOf(`C:\\films\\${name}\\x.mp4`), '', name);
+  assert.equal(hostOfPath(resolveLink('C:\\films', '\\??\\UNC\\evil\\share', 'win32')), 'evil');
+});
+
+test('a folder picked only as a place is not opened to agents (#257)', (t) => {
+  const { access } = make(t);
+  access.knowFolder('\\\\nas\\films');
+  assert.equal(access.isOpened('\\\\nas\\films\\a.mp4'), false);
+  assert.deepEqual(access.unknownComputerOf('\\\\nas\\films\\a.mp4'), [], 'its computer is known');
+  access.allowFolder('\\\\nas\\films\\one');
+  assert.equal(access.isOpened('\\\\nas\\films\\one\\a.mp4'), true);
+  assert.equal(access.isOpened('\\\\nas\\films\\a.mp4'), false);
 });

@@ -3,7 +3,7 @@ const path = require('path');
 const { randomUUID } = require('crypto');
 const { constants, realpathSync } = require('fs');
 const fsPromises = require('fs/promises');
-const { replaceLink, resolveProjectTarget } = require('./project-paths');
+const { openPlainFile, replaceLink, resolveProjectTarget } = require('./project-paths');
 const { fold, realPathOf } = require('./file-access');
 const { messageOfError } = require('./disk-errors');
 
@@ -106,19 +106,35 @@ const assertLinksStay = async (rootPath, filePath) => {
 };
 
 /**
+ * The bytes of a file whose links were followed and checked, all from one open file: what has that name can be changed for a
+ * link at any moment by whoever shares the folder (#259).
+ */
+const readChecked = async (real, name, { most = Infinity, fs = fsPromises } = {}) => {
+  // Reading a pipe never ends.
+  const { file, stats } = await openPlainFile(real, { notAFile: `${name} is not a file.` });
+  try {
+    if (stats.size > most) throw Object.assign(new Error(`${name} is too large.`), { code: 'too large' });
+    return await fs.readFile(file);
+  } finally { await file.close(); }
+};
+
+/**
  * A file the app keeps in the project folder. In a folder from someone else it can be a link to a key: its text would
  * reach the page, or be copied into the backup (#20).
  */
-const readOwnFile = async (rootPath, name, fs = fsPromises) => {
+const readOwnFile = (rootPath, name, fs = fsPromises) => untilStill(() => readOwnFileOnce(rootPath, name, fs));
+/** Another window that saves puts a new file with this name: that is not a file that is missing. */
+const untilStill = async (read) => {
+  for (let time = 1; ; time += 1) {
+    try { return await read(); } catch (error) { if (error?.code !== 'CHANGED' || time === 5) throw error; }
+  }
+};
+const readOwnFileOnce = async (rootPath, name, fs) => {
   const filePath = path.join(rootPath, name);
   await assertLinksStay(rootPath, filePath);
   const [folder, real] = await Promise.all([realPathOf(rootPath), realPathOf(filePath)]);
   if (path.dirname(real) !== folder) throw new Error(`${name} is a link to a file outside the project folder.`);
-  const stats = await fs.stat(real);
-  // Reading a pipe never ends.
-  if (!stats.isFile()) throw new Error(`${name} is not a file.`);
-  if (stats.size > MAX_OWN_FILE) throw Object.assign(new Error(`${name} is too large.`), { code: 'too large' });
-  return fs.readFile(real);
+  return readChecked(real, name, { most: MAX_OWN_FILE, fs });
 };
 
 /**
@@ -140,10 +156,10 @@ const ownFilePath = async (rootPath, relativePath, fs = fsPromises) => {
 };
 
 /** Any file of the project, or null when it is missing. */
-const readProjectFile = async (rootPath, relativePath, fs = fsPromises) => {
+const readProjectFile = (rootPath, relativePath, fs = fsPromises) => untilStill(async () => {
   const real = await ownFilePath(rootPath, relativePath, fs);
-  return real === null ? null : fs.readFile(real);
-};
+  return real === null ? null : readChecked(real, relativePath, { fs });
+});
 
 /** Bytes are for media: JSON is only written as checked text. In any folder, as one may be a link back to the project (#78). */
 const assertBinaryTarget = (normalizedPath) => {
@@ -329,7 +345,46 @@ const repairProjectFile = (folderPath, { project, recovered }) => inTurn(folderP
   return Boolean(recovered.damaged);
 });
 
-module.exports = { isFileOfApp, writeInCheckedFolder,
+/**
+ * Puts a finished file of the app (`source`, in a private folder) in a folder that others may write to: under a name that nothing
+ * has, and in that same folder, although it is changed for a link meanwhile (#263). `copyName`: the name while it is copied from
+ * another disk; `onCopy` hears its path before. Gives back the path, or null when the name is taken.
+ */
+const placeInFolder = async (source, realFolder, name, { copyName, onCopy = (_path) => undefined } = {}) => {
+  const isLinux = process.platform === 'linux';
+  const open = isLinux ? await fsPromises.open(realFolder, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW) : null;
+  const folder = open ? `/proc/self/fd/${open.fd}` : realFolder;
+  const assertSame = async () => { if (await realPathOf(folder) !== realFolder) throw new Error('This folder was changed while the file was written. Try again.'); };
+  const target = path.join(folder, name);
+  const isTaken = () => fsPromises.lstat(target).then(() => true, () => false);
+  try {
+    await assertSame();
+    if (await isTaken()) return null; // before a long copy
+    try {
+      await fsPromises.link(source, target);
+      return path.join(realFolder, name);
+    } catch (error) {
+      if (error.code === 'EEXIST') return null; // else another disk, or one without links
+    }
+    const copy = path.join(folder, copyName);
+    onCopy(path.join(realFolder, copyName));
+    await assertSame();
+    await fsPromises.copyFile(source, copy, constants.COPYFILE_EXCL); // never through a link
+    try {
+      await assertSame();
+      try { await fsPromises.link(copy, target); } catch (error) {
+        if (error.code === 'EEXIST') return null;
+        // A disk without links, such as a memory card.
+        if (await isTaken()) return null;
+        await fsPromises.rename(copy, target);
+      }
+      return path.join(realFolder, name);
+    } finally { await fsPromises.rm(copy, { force: true }); }
+  } finally { await open?.close(); }
+};
+
+module.exports = {
+  placeInFolder, isFileOfApp, writeInCheckedFolder,
   PROJECT_FILE_NAME,
   PROJECT_FILE_BACKUP_NAME,
   PRE_V3_BACKUP_NAME,

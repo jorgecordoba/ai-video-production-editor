@@ -54,7 +54,7 @@ export interface PaidJobsBackend {
 }
 
 export interface ProjectBackend {
-  selectFolder: (options?: { isOutput?: boolean }) => Promise<string | null>;
+  selectFolder: (options?: { isOutput?: boolean; isLibrary?: boolean }) => Promise<string | null>;
   selectFile: () => Promise<string | null>;
   /** The folders outside the projects where the app saves without asking; `forget` takes one out. */
   outputFolders: (payload?: { forget?: string }) => Promise<string[]>;

@@ -59,7 +59,7 @@ paths:
         required: false
         content:
           application/json:
-            schema: { type: object, required: [], properties: { isOutput: { type: boolean } } }
+            schema: { type: object, required: [], properties: { isOutput: { type: boolean }, isLibrary: { type: boolean } } }
       responses:
         '200':
           description: The answer

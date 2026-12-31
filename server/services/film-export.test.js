@@ -326,3 +326,31 @@ test('what the export of a server that crashed left is stopped and deleted (#160
     assert.deepEqual([fs.existsSync(partial), fs.existsSync(work), fs.existsSync(mine), other.exitCode ?? other.signalCode, fs.readdirSync(notes)], [false, false, true, null, []]);
     other.kill('SIGKILL');
 });
+
+test('a clip in a format that nobody films in is refused, and says which (#265)', options, async () => {
+    const folder = makeFolder();
+    const project = makeProject(folder, { 'old.mov': (file) => execFileSync(ffmpegStatic, ['-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'color=red:s=64x64:r=30:d=0.2', '-c:v', 'jpeg2000', file]) }, [['v1', 'old.mov', 0, 0.1]]);
+    await assert.rejects(exportFilm(folder, project, SETTINGS), /jpeg2000|missing or offline/);
+});
+
+test('the film is written in a private folder, and never through a link in the project (#263)', { ...options, skip: options.skip || process.platform === 'win32' }, async () => {
+    const folder = makeFolder();
+    const [elsewhere, notes] = ['elsewhere', 'notes'].map((name) => { const made = path.join(makeFolder(), name); fs.mkdirSync(made); return made; });
+    const project = makeProject(folder, { 'r.mp4': solid('red', 30, 3) }, [['v1', 'r.mp4', 0, 0.1]]);
+    const out = path.join(folder, 'exports');
+    fs.mkdirSync(out);
+    fs.symlinkSync(path.join(elsewhere, 'victim.mp4'), path.join(out, 'film.mp4'));
+    const seen = [];
+    const { outputPath } = await exportFilm(folder, project, { ...SETTINGS, filename: 'film' }, { notes, onProgress: () => { seen.push(...fs.readdirSync(out)); } });
+    assert.equal(path.basename(outputPath), 'film (2).mp4');
+    assert.deepEqual([...new Set(seen)].filter((name) => name.includes('partial')), [], 'nothing half made is in the project');
+    assert.deepEqual([fs.readdirSync(elsewhere), fs.readdirSync(notes)], [[], []]);
+    // The folder is changed for a link while FFmpeg works.
+    setFileGuard({ assertReadable: () => undefined, assertWritable: () => undefined, assertKnownComputer: () => undefined, allowInside: async (_folder, file) => { if (file === fs.realpathSync(elsewhere)) throw new Error('outside'); } });
+    await assert.rejects(exportFilm(folder, project, { ...SETTINGS, filename: 'late' }, { notes, onProgress: (percent) => {
+        if (percent !== 0 || fs.lstatSync(out).isSymbolicLink()) return;
+        fs.renameSync(out, `${out}-old`);
+        fs.symlinkSync(elsewhere, out);
+    } }), /outside/).finally(() => setFileGuard({ assertReadable: () => undefined, assertWritable: () => undefined, assertKnownComputer: () => undefined }));
+    assert.deepEqual(fs.readdirSync(elsewhere), []);
+});

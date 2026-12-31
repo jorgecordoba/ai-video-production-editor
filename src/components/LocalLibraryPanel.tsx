@@ -78,7 +78,7 @@ export const LocalLibraryPanel: React.FC<{ density: string; onAdd?: (item: Media
   }, [library, query, group, aiHits, similarTo]);
 
   const chooseFolder = async () => {
-    const folder = await backend().project?.selectFolder?.();
+    const folder = await backend().project?.selectFolder?.({ isLibrary: true });
     if (!folder) return;
     setLocalLibraryRoot(folder);
     setRoot(folder);

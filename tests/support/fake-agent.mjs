@@ -7,7 +7,7 @@ import { chmodSync, readFileSync, writeFileSync } from 'node:fs';
 /**
  * Runs in the agent. A prompt with "CALL [[name, args], …]" runs those tools and answers what they said,
  * "FILES [[read or write, params], …]" asks the editor for those files ("TOGETHER [[…]]": all at once), "WAIT" waits a
- * minute, "WAIT 500" those ms before anything else, and "STUBBORN" minds nobody who asks it to stop. With a file
+ * minute, "ASK [toolCall, …]" asks the user for those permissions at once and answers what they chose, "WAIT 500" those ms before anything else, and "STUBBORN" minds nobody who asks it to stop. With a file
  * "slow-start" in the home folder it takes a while to begin.
  */
 const agent = (LOG) => {
@@ -56,6 +56,12 @@ const agent = (LOG) => {
           said.push(text.includes('TOGETHER') ? answer : await answer);
         }
         reply = JSON.stringify(await Promise.all(said));
+      }
+      const [, wishes] = /ASK (\[\{.*\}\])/.exec(text) ?? [];
+      if (wishes) {
+        const options = [{ optionId: 'yes', name: 'Allow once', kind: 'allow_once' }, { optionId: 'always', name: 'Always allow', kind: 'allow_always' }, { optionId: 'no', name: 'Reject', kind: 'reject_once' }];
+        const said = JSON.parse(wishes).map((toolCall, index) => new Promise((resolve) => { const id = `ask-${index}`; asked.set(id, resolve); say({ id, method: 'session/request_permission', params: { sessionId: 'fake-session', toolCall: { toolCallId: id, ...toolCall }, options } }); }));
+        reply = (await Promise.all(said)).map(({ outcome }) => outcome.optionId ?? outcome.outcome).join(' then ');
       }
       if (isStubborn || /WAIT(?! \d)/.test(text)) await pause(60_000);
       say({ method: 'session/update', params: { sessionId: 'fake-session', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: reply } } } });

@@ -171,3 +171,12 @@ test('Antigravity text-only flags come only from what agy acp --help lists (R5-5
   assert.deepEqual(agentUtils.antigravityTextOnlyFlags('Flags:\n      --sandboxed-shell\n      --agent string'), [], 'a longer flag name is not a match');
   assert.deepEqual(agentUtils.antigravityTextOnlyFlags(null), [], 'no help (old agy, probe failed): no extra flags');
 });
+
+test('a chat of Codex asks the user, or does not start (#260)', () => {
+  const { chatEnv, chatModePlan } = require('./agent-utils');
+  assert.deepEqual(chatModePlan('codex', { currentModeId: 'auto', availableModes: [{ id: 'auto' }, { id: 'read-only' }] }), { switchTo: 'read-only' });
+  assert.deepEqual(chatModePlan('codex', { currentModeId: 'read-only' }), {});
+  for (const modes of [undefined, { currentModeId: 'auto', availableModes: [{ id: 'auto' }] }]) assert.match(chatModePlan('codex', modes).error, /was not started/);
+  assert.deepEqual(chatModePlan('claude-code', undefined), {});
+  assert.deepEqual([chatEnv('codex'), chatEnv('claude-code')], [{ INITIAL_AGENT_MODE: 'read-only' }, {}]);
+});

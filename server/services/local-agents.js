@@ -241,6 +241,7 @@ class AcpConnection {
     }
     // Unset, the adapter runs the Codex bundled with it; see pickCodexPath.
     if (this.id === 'codex' && this.codexPath) env.CODEX_PATH = this.codexPath;
+    if (!this.textOnly) Object.assign(env, agentUtils.chatEnv(this.id));
     if (this.textOnly) Object.assign(env, agentUtils.textOnlyEnv(this.id, { codexConfigText: this.id === 'codex' ? readCodexConfigText() : '' }));
     if (this.agent.adapterPackage) {
       this.proc = spawn(process.execPath, [this.adapterPath], { cwd, env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, ...treeSpawnOptions() });
@@ -459,7 +460,10 @@ const ensureSession = async (id, { cwd, owner = null, check = () => undefined } 
   const stopWatching = watchClosed(owner, () => { void started.stop(); });
   connection.proc.once('close', stopWatching);
   try {
-    await connection.initialize(folder, mcpUrl);
+    const session = await connection.initialize(folder, mcpUrl);
+    const plan = agentUtils.chatModePlan(id, session?.modes);
+    if (plan.error) throw new Error(plan.error);
+    if (plan.switchTo) await connection.request('session/set_mode', { sessionId: connection.sessionId, modeId: plan.switchTo });
   } catch (error) {
     connection.stop();
     throw error;

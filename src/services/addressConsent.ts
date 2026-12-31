@@ -1,0 +1,70 @@
+import { fileAddress } from '../utils/fileUrl.ts';
+import { visible } from '../utils/showable.ts';
+import { askInPage } from './paidConsent.ts';
+
+/**
+ * The question before an agent, or the assistant in the app, makes the app load an address of the internet (#262). The
+ * address itself can carry what the agent has read, so it is shown whole. Only the user answers; without a yes, nothing is loaded.
+ */
+const LONGEST = 2000;
+const MOST = 30;
+/** The sites with a yes, until the page closes. */
+const allowedSites = new Set<string>();
+
+/** As the browser reads it: it leaves out line breaks and what is before the address, as the tools do with any space of Unicode (trim). Null when it is no address of a network. */
+const networkAddress = (text: string): URL | null => {
+  if (!/^[\s\u0000-\u0020]*[h\\/]/i.test(text)) return null; // most texts, some of many MB
+  const read = text.replace(/[\t\n\r]/g, '').replace(/^[\s\u0000-\u0020]+/, '');
+  if (!/^(?:https?:|[\\/]{2})/i.test(read)) return null;
+  try { return new URL(read, 'http://localhost/'); } catch { return null; }
+};
+
+/** What the project loads from. An address in a text of the project was perhaps written there by an agent, inside other words. */
+const LOADED = /(?:url|uri|versions)s?$/i;
+/** Every text in it, however deep, and in the texts that are JSON. `isLoaded`: only of the fields that hold what is loaded. */
+const textsIn = function* (value: unknown, isLoaded = false): Generator<string> {
+  const pending: Array<[unknown, boolean]> = [[value, !isLoaded]];
+  const seen = new Set<object>();
+  while (pending.length) {
+    const [next, isWanted] = pending.pop()!;
+    if (typeof next === 'string') {
+      if (isWanted) yield next;
+      if (!isLoaded && /^\s*[[{"]/.test(next)) try { pending.push([JSON.parse(next), true]); } catch { /* not JSON */ }
+    } else if (next && typeof next === 'object' && !seen.has(next)) {
+      seen.add(next);
+      for (const [key, child] of Object.entries(next)) {
+        if (!isLoaded) pending.push([key, true]);
+        pending.push([child, !isLoaded || (Array.isArray(next) ? isWanted : LOADED.test(key))]);
+      }
+    }
+  }
+};
+
+/** Throws unless the user allows the addresses that a call names. Those that the project already uses are not asked about. */
+export const allowAddresses = async (args: unknown, agent: string, project: () => unknown) => {
+  const asked = new Map<string, URL>();
+  for (const text of textsIn(args)) {
+    const url = networkAddress(text);
+    if (url && fileAddress(text.trim()) === text.trim() && !allowedSites.has(url.origin)) asked.set(url.href, url);
+  }
+  if (!asked.size) return;
+  for (const text of textsIn(project(), true)) {
+    const url = networkAddress(text);
+    if (url && asked.delete(url.href) && !asked.size) return;
+  }
+  const all = [...asked.values()];
+  if (all.length > MOST) throw new Error(`One call can name ${MOST} new addresses at most, as the user reads each one. Nothing was loaded.`);
+  if (all.some(({ href }) => href.length > LONGEST)) throw new Error(`An address of more than ${LONGEST} characters cannot be shown to the user, so nothing was loaded. Save the file in the project and name it by its path.`);
+  const sites = [...new Set(all.map(({ origin }) => origin))];
+  const { remember } = await askInPage({
+    title: all.length === 1 ? 'Open this web address?' : `Open these ${all.length} web addresses?`,
+    message: `${visible(agent.replace(/\s+/g, ' ')).slice(0, 80)} wants the app to load ${all.length === 1 ? 'a web address' : `${all.length} web addresses`} from ${sites.length === 1 ? visible(sites[0]) : `${sites.length} sites`}`,
+    detail: all.map(({ href }) => visible(href)).join('\n\n'),
+    footer: `${sites.length === 1 ? 'This site receives the full address above.' : 'Each site receives its full address above.'} Choose “Do not open” if it has text of yours, or if you do not know the site.`,
+    accept: 'Allow',
+    cancel: 'Do not open',
+    checkbox: `Do not ask again about ${sites.length === 1 ? visible(sites[0]) : `these ${sites.length} sites`} until I close the app.`,
+    isRisky: true,
+  }, 'nothing was loaded');
+  if (remember) sites.forEach((site) => allowedSites.add(site));
+};

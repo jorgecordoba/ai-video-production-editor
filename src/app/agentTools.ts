@@ -7,6 +7,7 @@ import type { FunctionDeclaration } from '@google/genai';
 import { createProjectAgentExecutor, describeAgentTool, loadImageAsJpeg, PROJECT_AGENT_TOOL_DECLARATIONS } from '../services/projectAgentTools';
 import { filesLeftOutside, mayLeadOutside } from '../services/projectService';
 import { allowAssistantFiles, allowOutsideFiles, allowServedFiles, registerStudioTools } from '../services/localAgentsService';
+import { allowAddresses } from '../services/addressConsent.ts';
 import { tidyClip } from '../utils/basicTimeline';
 import { normalizeMarkers } from '../utils/markers';
 import { fileAddress } from '../utils/fileUrl.ts';
@@ -163,6 +164,7 @@ export const buildStudioTools = () => {
     for (const [name, run] of Object.entries(executor)) {
         executor[name] = async (args: Record<string, unknown>, meta?: ToolCaller) => {
             await allowServedFiles(args);
+            await allowAddresses(args, meta?.client || 'An agent', () => projectStore.now());
             // Again after an answer: another project may have been opened while the user decided.
             for (let asked = ''; ;) {
                 const named = mcpStateRef.current ? mediaAddressesIn(args, mcpStateRef.current).filter(mayLeadOutside) : [];

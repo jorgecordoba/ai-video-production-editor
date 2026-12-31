@@ -204,6 +204,19 @@ const textOnlyModePlan = (agentId, modes) => {
   };
 };
 
+/**
+ * The mode of a chat (#260). Codex starts in "Auto review", where a model says yes for the user: in "read-only" it asks the user
+ * before it changes a file or uses the network. Without it, no chat. The others keep the mode that the user set in them.
+ */
+const CODEX_CHAT_MODE = 'read-only';
+const chatModePlan = (agentId, modes) => {
+  if (agentId !== 'codex' || modes?.currentModeId === CODEX_CHAT_MODE) return {};
+  if (modes?.availableModes?.some?.(({ id }) => id === CODEX_CHAT_MODE)) return { switchTo: CODEX_CHAT_MODE };
+  return { error: 'Codex offers no mode in which it asks you before it acts, so the chat was not started. Update Codex and the app.' };
+};
+/** The mode from the first moment, for the adapter of Codex. */
+const chatEnv = (agentId) => (agentId === 'codex' ? { INITIAL_AGENT_MODE: CODEX_CHAT_MODE } : {});
+
 /** A TOML key or table-name part: bare, or a basic/literal quoted string. */
 const tomlKeyPart = (raw) => {
   const text = raw.trim();
@@ -255,4 +268,4 @@ const textOnlyEnv = (agentId, { codexConfigText } = {}) => {
 /** The settings of a folder can run commands (hooks), and the folder may come from someone else (#120): only the user's own. */
 const chatSessionParams = (agentId) => (agentId === 'claude-code' ? { _meta: { claudeCode: { options: { settingSources: ['user'] } } } } : {});
 
-module.exports = { chatSessionParams, antigravityTextOnlyFlags, writerActivity, mergeActivity, textOnlyModePlan, textOnlyEnv, codexMcpServerNames, textOnlySessionParams, findBinary, needsShell, cmdShimTarget, directExecutable, messageChunkText, rejectOutcome, describeAgentError, appendTail, pickRestrictedMode, isRestrictedMode };
+module.exports = { chatEnv, chatModePlan, chatSessionParams, antigravityTextOnlyFlags, writerActivity, mergeActivity, textOnlyModePlan, textOnlyEnv, codexMcpServerNames, textOnlySessionParams, findBinary, needsShell, cmdShimTarget, directExecutable, messageChunkText, rejectOutcome, describeAgentError, appendTail, pickRestrictedMode, isRestrictedMode };

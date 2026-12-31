@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { assertBinaryTarget, readOwnFile, readProjectFile, writeProjectJsonAtomic, projectFilePath, projectBackupFilePath, PRE_V3_BACKUP_NAME, SUPPORTED_PROJECT_VERSION, assertMayReplaceProject, assertFolderNotNewer, assertOwnName, inTurn, prepareProjectSave, openProjectFile, repairProjectFile, writeWhole } = require('./project-file');
+const { assertBinaryTarget, readOwnFile, readProjectFile, writeProjectJsonAtomic, projectFilePath, projectBackupFilePath, PRE_V3_BACKUP_NAME, SUPPORTED_PROJECT_VERSION, assertMayReplaceProject, assertFolderNotNewer, assertOwnName, inTurn, prepareProjectSave, openProjectFile, placeInFolder, repairProjectFile, writeWhole } = require('./project-file');
 const { messageOfError } = require('./disk-errors');
 
 const tempFolder = () => fs.mkdtempSync(path.join(os.tmpdir(), 'avpe-project-file-'));
@@ -186,7 +186,7 @@ test('the copy is made before the files of a save', async (t) => {
 
 test('a file the disk does not give now is not taken for a damaged one', async (t) => {
   const { folder, read } = folderWith(t, { 'project.json': '{"version":4}', 'project.backup.json': '{"version":3}' });
-  const busy = { ...fs.promises, readFile: async (file, ...rest) => { if (String(file).endsWith('project.json')) throw Object.assign(new Error('EIO'), { code: 'EIO' }); return fs.promises.readFile(file, ...rest); } };
+  const busy = { ...fs.promises, readFile: async () => { throw Object.assign(new Error('EIO'), { code: 'EIO' }); } };
   await assert.rejects(writeProjectJsonAtomic(folder, { version: 3 }, busy), /cannot be read now \(EIO\)/);
   assert.equal(read('project.json'), '{"version":4}');
 });
@@ -320,4 +320,37 @@ test('a disk that gets full leaves no file cut short, and says it in words (#158
   assert.deepEqual(fs.readdirSync(folder), ['take.mp4']);
   assert.match(messageOfError(Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES', syscall: 'open', path: '/films/a.png' })), /permissions of the folder\. \(\/films\/a\.png\)/);
   assert.equal(messageOfError(new Error('Something else')), 'Something else');
+});
+
+test('a file changed for a link after it was checked is not the one that is read (#259)', { skip: process.platform === 'win32' }, async (t) => {
+  const { folder } = folderWith(t, { 'project.json': '{"version":3}', 'a.txt': 'mine' });
+  const secret = path.join(folderWith(t, { key: 'secret' }).folder, 'key');
+  const changing = (name) => ({ ...fs.promises, readFile: async (file, ...rest) => {
+    fs.rmSync(path.join(folder, name));
+    fs.symlinkSync(secret, path.join(folder, name));
+    return fs.promises.readFile(file, ...rest);
+  } });
+  assert.equal(String(await readOwnFile(folder, 'project.json', changing('project.json'))), '{"version":3}');
+  assert.equal(String(await readProjectFile(folder, 'a.txt', changing('a.txt'))), 'mine');
+});
+
+test('a finished file takes a free name, in that folder and no other (#263)', { skip: process.platform === 'win32' }, async (t) => {
+  const { folder } = folderWith(t, { 'taken.mp4': 'old' });
+  const real = fs.realpathSync(folder);
+  const source = path.join(folderWith(t, { film: 'new' }).folder, 'film');
+  assert.equal(await placeInFolder(source, real, 'taken.mp4', { copyName: '.c' }), null);
+  assert.equal(await placeInFolder(source, real, 'film.mp4', { copyName: '.c' }), path.join(real, 'film.mp4'));
+  assert.deepEqual(fs.readdirSync(real).sort(), ['film.mp4', 'taken.mp4']);
+  // Another disk, where the name of the copy is taken: an error, not one more name to try without end.
+  const { link } = fs.promises;
+  t.mock.method(fs.promises, 'link', async (from, to) => { if (from === source) throw Object.assign(new Error('EXDEV'), { code: 'EXDEV' }); return link(from, to); });
+  fs.writeFileSync(path.join(real, '.c'), 'x');
+  await assert.rejects(placeInFolder(source, real, 'far.mp4', { copyName: '.c' }), { code: 'EEXIST' });
+  assert.equal(await placeInFolder(source, real, 'far.mp4', { copyName: '.d' }), path.join(real, 'far.mp4'));
+  assert.deepEqual(fs.readdirSync(real).sort(), ['.c', 'far.mp4', 'film.mp4', 'taken.mp4']);
+  const linked = `${real}-link`;
+  fs.symlinkSync(real, linked);
+  t.after(() => fs.rmSync(linked));
+  await assert.rejects(placeInFolder(source, linked, 'other.mp4', { copyName: '.c' }));
+  assert.equal(fs.readFileSync(path.join(real, 'taken.mp4'), 'utf8'), 'old');
 });

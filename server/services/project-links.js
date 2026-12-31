@@ -1,7 +1,7 @@
 /** Links in a project folder (#82, #85): the project may come from someone else, and one can lead to any file or computer. */
 const fs = require('fs/promises');
 const path = require('path');
-const { realPathOf } = require('./file-access');
+const { realPathOf, resolveLink } = require('./file-access');
 
 /** A project has far fewer files. Past it, the folder is treated as one with links that leave it. */
 const MAX_ENTRIES = 200_000;
@@ -26,7 +26,7 @@ const findLinks = async (folder, { maxEntries = MAX_ENTRIES } = {}) => {
       else if (entry.isSymbolicLink()) {
         const target = await fs.readlink(name).catch(() => null);
         if (target === null) incomplete = true;
-        else links.push({ path: name, target: path.resolve(current, target) });
+        else links.push({ path: name, target: resolveLink(current, target) });
       }
     }
   }

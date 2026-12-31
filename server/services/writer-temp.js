@@ -18,6 +18,9 @@ const removeFolder = (folder) => {
   }
 };
 
+/** Anyone can make a folder in a shared temp folder: only one of this user, that nobody else can change, is ours (#266). */
+const isOurs = (stats, uid = process.getuid?.()) => stats.isDirectory() && (uid === undefined || (stats.uid === uid && (stats.mode & 0o022) === 0));
+
 /** Folders of earlier runs that were left behind (crash, killed app): older than an hour. */
 const sweepStaleFolders = (now = Date.now(), dir = os.tmpdir()) => {
   let entries = [];
@@ -26,7 +29,8 @@ const sweepStaleFolders = (now = Date.now(), dir = os.tmpdir()) => {
     if (!entry.isDirectory() || !entry.name.startsWith(TEMP_PREFIX)) continue;
     const folder = path.join(dir, entry.name);
     try {
-      if (now - fs.statSync(folder).mtimeMs > 60 * 60 * 1000) removeFolder(folder);
+      const stats = fs.lstatSync(folder);
+      if (isOurs(stats) && now - stats.mtimeMs > 60 * 60 * 1000) removeFolder(folder);
     } catch { /* gone */ }
   }
 };
@@ -37,4 +41,4 @@ const withTimeout = (promise, ms, message) => {
   return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 };
 
-module.exports = { TEMP_PREFIX, leftoverFolders, removeFolder, sweepStaleFolders, withTimeout };
+module.exports = { TEMP_PREFIX, isOurs, leftoverFolders, removeFolder, sweepStaleFolders, withTimeout };

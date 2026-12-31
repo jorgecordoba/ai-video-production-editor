@@ -12,6 +12,7 @@ import { invokeLiveCommand } from '../liveCommands.ts';
 import { formatUsd } from '../../utils/generationPricing.ts';
 import { numArg, registerStudioToolModule, str, type JsonSchema, type PaidQuote, type StudioToolContext, type StudioToolModule } from '../toolModules.ts';
 import {
+  clampRange,
   DEFAULT_SETTINGS,
   estimateOutputBytes,
   formatBytes,
@@ -20,6 +21,7 @@ import {
   sanitizeSettings,
   stepPrice,
   sumPipelineCost,
+  type Range,
   type UpscaleSettings,
 } from '../../workspaces/upscale-pro/upscaleOps.ts';
 import {
@@ -120,11 +122,19 @@ const requireConfirm = (args: Record<string, unknown>, what: string) => {
   }
 };
 
+/** The In and Out that an agent asks for, over those of the page: what is priced is what runs (#256). Null: those of the page. */
+export const askedRange = (args: Record<string, unknown>, input: { kind: string; duration: number; fps?: number }, current: () => Range): Range | null => {
+  if (input.kind !== 'video' || (typeof args.in !== 'number' && typeof args.out !== 'number')) return null;
+  const { start, end } = current();
+  return clampRange({ start: typeof args.in === 'number' ? args.in : start, end: typeof args.out === 'number' ? args.out : end }, input.duration, input.fps || 24);
+};
+
 /** The estimate of the page for these settings and its input. */
 const upscaleQuote = async (args: Record<string, unknown>, ctx: StudioToolContext): Promise<PaidQuote> => {
   const estimate = await live(ctx, 'upscale.estimate', args);
-  const { estimatedUsd } = estimate;
-  return { basis: JSON.stringify(estimate), price: typeof estimatedUsd === 'number' ? `about ${formatUsd(estimatedUsd)} for the whole range; a preview is a part of it` : null };
+  const { estimatedUsd, seconds } = estimate;
+  const length = typeof seconds === 'number' && seconds > 0 ? `${Number(seconds.toFixed(2))} s, ` : '';
+  return { basis: JSON.stringify(estimate), price: typeof estimatedUsd === 'number' ? `about ${formatUsd(estimatedUsd)} for the whole range (${length}In to Out); a preview is a part of it` : null };
 };
 
 export const UPSCALE_TOOL_MODULE: StudioToolModule = {
