@@ -100,9 +100,10 @@ export const isAnyFolderServed = () => servedFolders.size > 0;
  * downloaded from there: it is read from its folder, or it is not one of an open project. Without a computer in front
  * ("/api/v1/…"), the browser asks this same server (#262).
  */
-export const isServedAddress = (url: string) => {
+export const isServedAddress = (text: string) => {
+  const url = text.trim(); // as the tools do: it takes away more spaces than a browser
   const isWhole = URL.canParse(url);
-  if (!isWhole && (url.length > 20_000 || !URL.canParse(url, 'http://localhost/'))) return false; // longer than a server reads
+  if (!isWhole && !URL.canParse(url, 'http://localhost/')) return false;
   const { protocol, hostname, pathname } = isWhole ? new URL(url) : new URL(url, 'http://localhost/');
   return /^https?:$/.test(protocol) && /^(127\.\d+\.\d+\.\d+|(.+\.)?localhost\.?|0\.0\.0\.0|\[::1?\]|\[::ffff:7f[0-9a-f]{2}:[0-9a-f]+\])$/i.test(hostname) && /^\/+api\/v1\//i.test(pathname);
 };

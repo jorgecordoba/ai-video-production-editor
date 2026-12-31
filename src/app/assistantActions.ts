@@ -4,6 +4,7 @@ import { UI_MODE_META } from '../config/uiModes';
 import { MOST_TRACKS } from '../utils/basicTimeline';
 import { boardOf, imagesOf } from '../utils/moodboards.ts';
 import { extractFramesFromVideoUrl, isLikelyVideoUrl, resolveImageFromWebUrl, searchWikimediaCommonsImages } from '../services/moodboardResearchService';
+import { allowAddresses } from '../services/addressConsent.ts';
 import { app, setActiveWorkspace, setIsSnappingEnabled, setShowSettings, setStudioAgentAssistantControlActive } from './appState.ts';
 import {
     approveStudioAgentAction,
@@ -468,6 +469,8 @@ export const aiToolExecutor = {
                     notes.push(`No image found at: ${sourceUrl}`);
                     continue;
                 }
+                // The page chose it: on another site, the user has not seen that address (#262).
+                if (new URL(resolved.url).origin !== new URL(sourceUrl).origin) await allowAddresses({ url: resolved.url }, 'The page you allowed', () => projectStore.now());
                 collected.push({
                     url: resolved.url,
                     title: resolved.title,

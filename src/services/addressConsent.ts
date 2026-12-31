@@ -22,22 +22,35 @@ const networkAddress = (text: string): URL | null => {
   }
 };
 
+/**
+ * The addresses to look at in a text of a call. Only the LoRA field is a list by commas (`loraWeightsOf`, which refuses
+ * what is not an address or a name). Any other field is loaded as one address, so it is always looked at whole: its parts
+ * may be known, and what they are together not. Parts are looked at too, but for text with spaces between its words.
+ */
+const addressesOf = (text: string, field: string): string[] => {
+  const isList = /loraUrl$/i.test(field);
+  if (!isList && !/,\s*https?:/i.test(text)) return [text];
+  const parts = text.split(',').map((part) => part.trim()).filter(Boolean);
+  if (isList) return parts;
+  return parts.some((part) => /\s/.test(part)) ? [text] : [text, ...parts];
+};
+
 /** What the project loads from. An address in a text of the project was perhaps written there by an agent, inside other words. */
 const LOADED = /(?:url|uri|versions)s?$/i;
-/** Every text in it, however deep, and in the texts that are JSON. `isLoaded`: only of the fields that hold what is loaded. */
-const textsIn = function* (value: unknown, isLoaded = false): Generator<string> {
-  const pending: Array<[unknown, boolean]> = [[value, !isLoaded]];
+/** Every text in it with the name of its field, however deep, and in the texts that are JSON. `isLoaded`: only of the fields that hold what is loaded. */
+const textsIn = function* (value: unknown, isLoaded = false): Generator<[text: string, field: string]> {
+  const pending: Array<[value: unknown, isWanted: boolean, field: string]> = [[value, !isLoaded, '']];
   const seen = new Set<object>();
   while (pending.length) {
-    const [next, isWanted] = pending.pop()!;
+    const [next, isWanted, field] = pending.pop()!;
     if (typeof next === 'string') {
-      if (isWanted) yield next;
-      if (!isLoaded && /^\s*[[{"]/.test(next)) try { pending.push([JSON.parse(next), true]); } catch { /* not JSON */ }
+      if (isWanted) yield [next, field];
+      if (!isLoaded && /^\s*[[{"]/.test(next)) try { pending.push([JSON.parse(next), true, '']); } catch { /* not JSON */ }
     } else if (next && typeof next === 'object' && !seen.has(next)) {
       seen.add(next);
       for (const [key, child] of Object.entries(next)) {
-        if (!isLoaded) pending.push([key, true]);
-        pending.push([child, !isLoaded || (Array.isArray(next) ? isWanted : LOADED.test(key))]);
+        if (!isLoaded) pending.push([key, true, '']);
+        pending.push([child, !isLoaded || (Array.isArray(next) ? isWanted : LOADED.test(key)), key]);
       }
     }
   }
@@ -58,12 +71,12 @@ const assertTexts = (value: unknown, declared: unknown, name = 'arguments') => {
 export const allowAddresses = async (args: unknown, agent: string, project: () => unknown, declared?: unknown) => {
   assertTexts(args, declared);
   const asked = new Map<string, URL>();
-  for (const text of textsIn(args)) {
-    const url = networkAddress(text);
-    if (url && fileAddress(text.trim()) === text.trim() && !allowedSites.has(url.origin)) asked.set(url.href, url);
+  for (const [text, field] of textsIn(args)) for (const one of addressesOf(text, field)) {
+    const url = networkAddress(one);
+    if (url && fileAddress(one.trim()) === one.trim() && !allowedSites.has(url.origin)) asked.set(url.href, url); // but for a file of an open project
   }
   if (!asked.size) return;
-  for (const text of textsIn(project(), true)) {
+  for (const [text] of textsIn(project(), true)) {
     let url: URL | null = null;
     try { url = networkAddress(text); } catch { /* a damaged one of the project is no yes */ }
     if (url && asked.delete(url.href) && !asked.size) return;

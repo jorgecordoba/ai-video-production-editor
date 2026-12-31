@@ -4,6 +4,7 @@ import { givenTaskId, paidTaskEnder, paidTaskLeft, submitPaid, uncollectableEnde
 import { buildSchemaVideoInput, schemaVideoPath, videoModelSpec, type SchemaVideoOptions } from './videoModels';
 import { soundExtension } from '../utils/audioReferences.ts';
 import { isProviderMedia } from '../utils/providerMedia.ts';
+import { loraWeightsOf } from '../utils/loraNames.ts';
 import { providerJobUrl } from '../utils/providerJobUrl.ts';
 import { MediaItem, type RunwayPendingTask } from '../types';
 import { buildNanoBananaProReplicateInput } from '../utils/nanoBananaProInput';
@@ -207,10 +208,7 @@ const normalizeAspectRatio = (aspectRatio: string, fallback: string = '16:9') =>
 };
 
 const parseLoraValues = (opts?: { loraUrl?: string; loraScale?: number }) => {
-    const urls = (opts?.loraUrl || '')
-        .split(',')
-        .map((entry) => entry.trim())
-        .filter(Boolean);
+    const urls = loraWeightsOf(opts?.loraUrl);
     if (urls.length === 0) return undefined;
     const scale = Number.isFinite(opts?.loraScale) ? Number(opts?.loraScale) : 0.75;
     return {

@@ -105,7 +105,7 @@ test('no other address is taken for a file of a project (#111)', () => {
   for (const url of ['file:///films/other/a.mp4', 'file:///films/p2/a.mp4', 'file:///films/p/../a.mp4', 'https://example.com/a.mp4', 'media/a.mp4']) assert.equal(playbackAddress(url), url);
   assert.ok(isServedAddress(`${ROOT}/of-an-earlier-start/files/a.mp4`));
   assert.ok(!isServedAddress('https://example.com/api/v1/projects/one/files/a.mp4'));
-  for (const url of ['/api/v1/projects/one/files/project.json', 'api/v1/x', ' ./a/../api/v1/x', '\\api\\v1\\x']) assert.ok(isServedAddress(url), url);
+  for (const url of ['/api/v1/projects/one/files/project.json', 'api/v1/x', ' ./a/../api/v1/x', `${'\n'.repeat(30_000)}/api/v1/x`, '\\api\\v1\\x', ...['\u00a0', '\ufeff', '\u3000', '\u2028'].map((space) => `${space}/api/v1/x`)]) assert.ok(isServedAddress(url), url);
   for (const text of ['/films/api/v1.mp4', 'A line about api/v1/x', 'C:\\api\\v1\\x', '']) assert.ok(!isServedAddress(text), text);
   assert.throws(() => serveFolder('file:///films/p', 'https://example.com/api/v1/projects', 'one'), /only played from this computer/);
   for (const id of ['..', '.', '', 'a/b', 'a?b']) assert.throws(() => serveFolder('file:///films/p', ROOT, id), undefined, id);

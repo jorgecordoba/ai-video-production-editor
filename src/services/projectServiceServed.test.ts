@@ -240,5 +240,6 @@ test('served: an agent that names a file by the address of the page is asked abo
   await allowAssistantFiles({ url: playbackAddress(secret) });
   await allowServedFiles({ item: JSON.stringify({ url: playbackAddress(secret) }) });
   assert.deepEqual(told, [{ files: [secret] }, { url: secret }, { files: [secret] }]);
+  await assert.rejects(allowServedFiles({ item: '{"url":"\\/api\\/v1\\/projects\\/other\\/files\\/a.png"}' }), /cannot be used/, 'bars written in another way');
   for (const url of [playbackAddress(secret).replace('127.0.0.1', 'localhost'), playbackAddress(secret).replace('/files/', '/./files/'), playbackAddress(secret).replace('http', 'HTTP')]) await assert.rejects(allowServedFiles({ sourceUrls: [url] }), /cannot be used/, url);
 });

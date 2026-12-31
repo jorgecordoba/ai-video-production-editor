@@ -777,6 +777,9 @@ test('no tool of an agent spends before the user says yes in the page (#153)', a
   assert.match(asked[0].footer, /^Price: /);
   assert.equal((await app.payments.assistantToolExecutor.studioAgentWriteProjectScript({ prompt: 'A film' })).success, false);
   assert.match(asked[1].message, /^The assistant wants/);
+  // Nor does it name a file of another project by an address without a computer (#262): refused before any question.
+  for (const space of ['', '\u00a0', '\ufeff']) assert.match((await app.payments.assistantToolExecutor.studioAgentAnalyzeImage({ imageUrl: `${space}/api/v1/projects/other/files/a.png` })).message, /cannot be used/);
+  assert.equal(asked.length, 2);
   // A yes is for that call, and with the box also for that agent and this project.
   answer = { accepted: true };
   await film({ shots: [99] }).catch((error: Error) => assert.doesNotMatch(error.message, /nothing was paid/));

@@ -58,7 +58,7 @@ export const allowServedFiles = async (args: Record<string, unknown> | undefined
     // The page would still show it, written in another way.
     else if (isServedAddress(text)) throw new Error('This address of a project file cannot be used. Name the file by its item, or by its path.');
     // Some tools take JSON as a text.
-    else if (/^\s*[[{]/.test(text) && /api\/v1/i.test(text)) { let inside: unknown; try { inside = JSON.parse(text); } catch { return text; } look(inside); }
+    else if (/^\s*[[{"]/.test(text)) { let inside: unknown; try { inside = JSON.parse(text); } catch { return text; } look(inside); }
     return text;
   });
   look(args);
