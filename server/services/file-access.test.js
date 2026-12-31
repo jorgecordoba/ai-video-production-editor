@@ -209,6 +209,28 @@ test('Windows: the other ways to write a link to another computer (#264)', (t) =
   assert.equal(hostOfPath(resolveLink('C:\\films', '\\??\\UNC\\evil\\share', 'win32')), 'evil');
 });
 
+test('Windows: a link to a computer without its share, or with one bar more, is known too (#258)', (t) => {
+  const odd = ['\\\\evil', '\\\\evil\\', '\\\\\\evil\\share', '//evil', '\\/evil', '\\??\\UNC\\evil'];
+  for (const folder of ['C:\\films', '\\\\nas\\films']) for (const [at, target] of odd.entries()) {
+    const link = `${folder}\\l${at}`;
+    const { access } = make(t, { fs: { ...fs, readlinkSync: (file) => { if (file === link) return target; throw new Error('EINVAL'); } } });
+    access.trust(['nas']);
+    assert.equal(hostOfPath(resolveLink(folder, target, 'win32')), 'evil', target);
+    assert.equal(access.unknownLinkOf(`${link}\\share\\x.mp4`), 'evil', `${folder} ${target}`);
+    assert.throws(() => access.assertReadable(`${link}\\share\\x.mp4`), /no permission.*evil/, target);
+    access.trust(['evil']);
+    assert.equal(access.unknownLinkOf(`${link}\\share\\x.mp4`), '', 'allowed by the user');
+  }
+  // What names no computer and no disk is a device: refused.
+  for (const target of ['\\\\', '\\\\?', '\\\\?\\', '\\\\.\\', '\\??\\', '\\??', '\\Device', '\\GLOBAL??', '/dosdevices', '\\Sessions\\0\\DosDevices\\00000000-000003e4\\Global\\UNC\\evil\\share', '\\\\?\\UNC', '\\\\?\\x', '\\\\.\\pipe\\x', '\\\\?\\UNC\\?\\x', '\\\\.\\C:\\..\\UNC\\evil\\share', '//?/C:/../UNC/evil/share', '\\\\.\\Volume{1b3b}\\..\\UNC\\evil\\share', '\\\\?\\UNC\\nas\\..\\evil\\x', '\\\\.\\C:\\.. \\UNC\\evil\\x']) assert.equal(resolveLink('C:\\films', target, 'win32'), '\\\\.\\', target);
+  for (const [folder, target, path] of [
+    ['C:\\films', '..\\a', 'C:\\a'], ['C:\\films', '\\a', 'C:\\a'], ['C:\\films', 'D:\\a', 'D:\\a'], ['C:\\films', '\\\\?\\D:\\a', 'D:\\a'], ['C:\\films', '\\??\\D:\\', 'D:\\'],
+    ['C:\\films', '\\\\nas\\films\\a', '\\\\nas\\films\\a'], ['C:\\films', '\\??\\Volume{1b3b}\\a', '\\\\?\\Volume{1b3b}\\a'],
+    ['\\\\nas\\films', 'a', '\\\\nas\\films\\a'], ['\\\\nas\\films', '\\\\nas', '\\\\nas'], ['\\\\nas\\films', '\\\\\\nas\\other', '\\\\nas\\other\\'],
+    ['C:\\films', '\\\\?\\D:\\more\\a:b', 'D:\\more\\a:b'],
+  ]) assert.equal(resolveLink(folder, target, 'win32'), path, `${folder} ${target}`);
+});
+
 test('a folder picked only as a place is not opened to agents (#257)', (t) => {
   const { access } = make(t);
   access.knowFolder('\\\\nas\\films');

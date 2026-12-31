@@ -34,11 +34,30 @@ const hostOfPath = (value) => {
 
 /**
  * The text of a link, as an address. Windows keeps some as "\??\GLOBALROOT\Device\Mup\server\share", which would read as
- * a folder of this disk, and leads to another computer (#264).
+ * a folder of this disk, and leads to another computer (#264). The other names are too the first ones of Windows' own objects.
  */
-const linkTarget = (text) => String(text).replace(/^[\\/]\?\?[\\/]/, '\\\\?\\').replace(/^[\\/](?=(?:global\?\?|device|dosdevices)[\\/])/i, '\\\\?\\GLOBALROOT\\');
-/** Where a link in `folder` says it leads, without following it. */
-const resolveLink = (folder, text, platform = process.platform) => (platform === 'win32' ? win32.resolve(folder, linkTarget(text)) : posix.resolve(folder, text));
+const linkTarget = (text) => String(text).replace(/^[\\/]\?\?(?:[\\/]|$)/, '\\\\?\\').replace(/^[\\/](?=(?:global\?\?|device|dosdevices|sessions|basenamedobjects|silos?|systemroot|arcname)(?:[\\/]|$))/i, '\\\\?\\GLOBALROOT\\');
+/**
+ * Where a link in `folder` says it leads, without following it. What starts with two bars is read here by its names: Node
+ * takes "\\server" without a share, or with one bar more, for a folder of this disk, and Windows goes to that computer (#258).
+ */
+const resolveLink = (folder, text, platform = process.platform) => {
+  if (platform !== 'win32') return posix.resolve(folder, text);
+  const target = linkTarget(text);
+  if (!/^[\\/]{2}/.test(target)) return win32.resolve(folder, target);
+  let names = target.split(/[\\/]+/).filter(Boolean);
+  if (/^[?.]$/.test(names[0])) {
+    // Windows can take ".." up to the bars: \\.\C:\..\UNC\server\share is on that computer.
+    const kind = names.some((name, at) => at && /^\.[. ]*$/.test(name)) ? '' : names[1] ?? '';
+    const rest = names.slice(2).join('\\');
+    if (/^[a-z]:$/i.test(kind)) return win32.resolve(`${kind}\\${rest}`);
+    if (/^Volume\{[0-9a-f-]+\}$/i.test(kind)) return `\\\\?\\${kind}\\${rest}`; // a disk of this computer
+    names = /^UNC$/i.test(kind) ? names.slice(2) : [];
+  }
+  if (!names.length || /^[?.]$/.test(names[0])) return '\\\\.\\'; // a device, which is refused
+  // The first two names are the computer and its share: ".." does not go above them.
+  return names.length === 1 ? `\\\\${names[0]}` : win32.resolve(`\\\\${names.join('\\')}`);
+};
 
 /** Decodes each valid %XX run, like Chromium: one bad "%" does not leave the others hidden. */
 const decode = (text) => text.replace(/(?:%[0-9a-f]{2})+/gi, (run) => {
@@ -96,7 +115,7 @@ const otherComputer = (text, platform) => {
   return LOCAL_HOSTS.has(host) || !/^(\[[\da-f:.]+\]|[\p{L}\p{N}_][\p{L}\p{N}_.-]{0,254})$/u.test(host) ? '' : host;
 };
 
-const NOT_A_COMPUTER = /^[.;]/; // a device (\\.\pipe) or a redirector that hides the computer (\\;LanmanRedirector\server)
+const NOT_A_COMPUTER = /^[.;?]/; // a device (\\.\pipe) or a redirector that hides the computer (\\;LanmanRedirector\server)
 
 const PRIVATE_FOLDERS = /\/(\.(ssh|aws|gnupg|kube|docker|azure|config|claude|codex|gemini|antigravity|mozilla|thunderbird|password-store|ai-video-production-editor|local|gcloud|cargo|m2|gradle|nuget|npm|cursor|vscode|terraform\.d|huggingface|kaggle|composer)|library\/(preferences|cookies|safari|accounts|mail|messages|containers|group containers)|keychains|keyrings|appdata|application data|local settings|application support|launchagents|launchdaemons|(windows)?powershell)\//i;
 const SYSTEM_FOLDERS = /^\/(private\/)?(proc|sys|dev|etc)\//;
