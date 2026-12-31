@@ -28,7 +28,7 @@ test('however it is written, and wherever it is in the call', async () => {
   for (const args of [
     { a: [{ b: { c: ' HTTPS://x.example/a' } }] }, { url: '//x.example/a' }, { url: 'ht\ntps://x.example/a' }, { url: 'https:/x.example/a' }, { url: '/\\x.example/a' }, { url: '\\\\x.example\\a' },
     { settings: '{"image":"https://x.example/a"}' }, { 'https://x.example/a': 1 }, { url: 'https://good.example@x.example/a' }, { url: 'https://x.example/a b' },
-    ...['\u00a0', '\ufeff', '\u3000', '\u2028', '\u0001\u00a0'].map((space) => ({ url: `${space}https://x.example/a` })),
+    ...['\u00a0', '\ufeff', '\u3000', '\u2028', '\u0001\u00a0'].flatMap((space) => [{ url: `${space}https://x.example/a` }, { url: `https://x.example${space.trim()}${space.replace('\u0001', '')}` }]),
   ]) {
     const before = asked.length;
     await ask(args);
@@ -58,4 +58,16 @@ test('a site is not asked about again when the user says so', async () => {
   await ask({ url: 'http://often.example/2.png' });
   assert.equal(asked.length, before + 2);
   stop();
+});
+
+test('a web address that cannot be read stops the call, and words do not', async () => {
+  await assert.rejects(ask({ url: 'https://a\u00a0b.example' }), /cannot be read/);
+  await ask({ script: '// a note of mine' });
+});
+
+test('a list in the place of a text is refused before anything is asked (#262)', async () => {
+  const declared = { type: 'OBJECT', properties: { url: { type: 'STRING' }, sourceUrls: { type: 'array', items: { type: 'string' } }, shots: { type: 'array', items: { type: 'object', properties: { imageUrl: { type: 'string' } } } }, any: {} } };
+  const call = (args: unknown) => allowAddresses(args, 'Claude Code', () => ({ url: 'https://used.example/a' }), declared);
+  for (const args of [{ url: ['https://used.example/a', 'secret'] }, { sourceUrls: [['https://used.example/a', 'secret']] }, { shots: [{ imageUrl: { a: 1 } }] }]) await assert.rejects(call(args), /must be a text/, JSON.stringify(args));
+  await call({ url: 'https://used.example/a', sourceUrls: ['https://used.example/a'], shots: [{ imageUrl: null }], any: [1] });
 });

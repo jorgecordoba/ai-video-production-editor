@@ -105,6 +105,8 @@ test('no other address is taken for a file of a project (#111)', () => {
   for (const url of ['file:///films/other/a.mp4', 'file:///films/p2/a.mp4', 'file:///films/p/../a.mp4', 'https://example.com/a.mp4', 'media/a.mp4']) assert.equal(playbackAddress(url), url);
   assert.ok(isServedAddress(`${ROOT}/of-an-earlier-start/files/a.mp4`));
   assert.ok(!isServedAddress('https://example.com/api/v1/projects/one/files/a.mp4'));
+  for (const url of ['/api/v1/projects/one/files/project.json', 'api/v1/x', ' ./a/../api/v1/x', '\\api\\v1\\x']) assert.ok(isServedAddress(url), url);
+  for (const text of ['/films/api/v1.mp4', 'A line about api/v1/x', 'C:\\api\\v1\\x', '']) assert.ok(!isServedAddress(text), text);
   assert.throws(() => serveFolder('file:///films/p', 'https://example.com/api/v1/projects', 'one'), /only played from this computer/);
   for (const id of ['..', '.', '', 'a/b', 'a?b']) assert.throws(() => serveFolder('file:///films/p', ROOT, id), undefined, id);
   // However it is written, it is the server of the app; a ComfyUI on this computer is not.

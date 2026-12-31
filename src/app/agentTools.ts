@@ -161,10 +161,12 @@ export const buildStudioTools = () => {
     // The MCP server calls it for its own tools about the screen, and right before it takes a picture, for the questions below.
     executor.studio_screenshot = async ({ find, list, draw }: { find?: Parameters<typeof findOnScreen>[0]; list?: Parameters<typeof listOnScreen>[0]; draw?: Parameters<typeof drawScreen>[0] } = {}) => (
         find ? { found: findOnScreen(find) } : list ? listOnScreen(list) : draw ? drawScreen(draw) : { ok: true });
+    const declarations = [...assistantTools, ...PROJECT_AGENT_TOOL_DECLARATIONS, ...moduleTools.declarations] as FunctionDeclaration[];
+    const parameters = new Map(declarations.map((tool) => [tool.name, tool.parameters]));
     for (const [name, run] of Object.entries(executor)) {
         executor[name] = async (args: Record<string, unknown>, meta?: ToolCaller) => {
             await allowServedFiles(args);
-            await allowAddresses(args, meta?.client || 'An agent', () => projectStore.now());
+            await allowAddresses(args, meta?.client || 'An agent', () => projectStore.now(), parameters.get(name));
             // Again after an answer: another project may have been opened while the user decided.
             for (let asked = ''; ;) {
                 const named = mcpStateRef.current ? mediaAddressesIn(args, mcpStateRef.current).filter(mayLeadOutside) : [];
@@ -180,7 +182,7 @@ export const buildStudioTools = () => {
             return run(args, meta);
         };
     }
-    return { declarations: [...assistantTools, ...PROJECT_AGENT_TOOL_DECLARATIONS, ...moduleTools.declarations] as FunctionDeclaration[], executor };
+    return { declarations, executor };
 };
 
 export const AgentTools = observer(function AgentTools() {

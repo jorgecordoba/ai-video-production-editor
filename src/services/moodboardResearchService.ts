@@ -97,6 +97,8 @@ export const resolveImageFromWebUrl = async (inputUrl: string): Promise<Moodboar
     };
   }
 
+  // A page written inside the address could name any other, which nobody has seen (#262).
+  if (!/^https?:/i.test(url)) throw new Error('Give the address of a page or an image on the web.');
   const response = await fetch(url, {
     headers: { Accept: 'text/html,application/xhtml+xml' },
   });

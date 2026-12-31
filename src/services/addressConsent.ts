@@ -14,9 +14,12 @@ const allowedSites = new Set<string>();
 /** As the browser reads it: it leaves out line breaks and what is before the address, as the tools do with any space of Unicode (trim). Null when it is no address of a network. */
 const networkAddress = (text: string): URL | null => {
   if (!/^[\s\u0000-\u0020]*[h\\/]/i.test(text)) return null; // most texts, some of many MB
-  const read = text.replace(/[\t\n\r]/g, '').replace(/^[\s\u0000-\u0020]+/, '');
+  const read = text.trim().replace(/[\t\n\r]/g, '').replace(/^[\s\u0000-\u0020]+/, '');
   if (!/^(?:https?:|[\\/]{2})/i.test(read)) return null;
-  try { return new URL(read, 'http://localhost/'); } catch { return null; }
+  try { return new URL(read, 'http://localhost/'); } catch {
+    if (!/^https?:/i.test(read)) return null; // words after two bars
+    throw new Error('This web address cannot be read, so nothing was loaded. Write it whole and without spaces.');
+  }
 };
 
 /** What the project loads from. An address in a text of the project was perhaps written there by an agent, inside other words. */
@@ -40,8 +43,20 @@ const textsIn = function* (value: unknown, isLoaded = false): Generator<string> 
   }
 };
 
+export type Declared = { type?: unknown; properties?: Record<string, unknown>; items?: unknown };
+/** A list where a tool expects a text would be joined into one address that nobody has seen (#262). */
+const assertTexts = (value: unknown, declared: unknown, name = 'arguments') => {
+  const { type, properties, items } = (declared ?? {}) as Declared;
+  const types = [type].flat().map((entry) => String(entry).toLowerCase());
+  if (!value || typeof value !== 'object') return;
+  if (types.includes('string') && !types.includes('array') && !types.includes('object')) throw new Error(`"${name}" must be a text. Nothing was done.`);
+  if (Array.isArray(value)) value.forEach((entry) => assertTexts(entry, items, name));
+  else for (const [key, entry] of Object.entries(value)) if (properties && Object.hasOwn(properties, key)) assertTexts(entry, properties[key], key);
+};
+
 /** Throws unless the user allows the addresses that a call names. Those that the project already uses are not asked about. */
-export const allowAddresses = async (args: unknown, agent: string, project: () => unknown) => {
+export const allowAddresses = async (args: unknown, agent: string, project: () => unknown, declared?: unknown) => {
+  assertTexts(args, declared);
   const asked = new Map<string, URL>();
   for (const text of textsIn(args)) {
     const url = networkAddress(text);
@@ -49,7 +64,8 @@ export const allowAddresses = async (args: unknown, agent: string, project: () =
   }
   if (!asked.size) return;
   for (const text of textsIn(project(), true)) {
-    const url = networkAddress(text);
+    let url: URL | null = null;
+    try { url = networkAddress(text); } catch { /* a damaged one of the project is no yes */ }
     if (url && asked.delete(url.href) && !asked.size) return;
   }
   const all = [...asked.values()];

@@ -2117,6 +2117,8 @@ export const startFastFluxLoraTraining = async (opts: {
 export const getReplicateTraining = async (trainingId: string, { isEndSeen = true } = {}): Promise<ReplicateLoraTraining> => {
     const id = (trainingId || '').trim();
     if (!id) throw new Error('Training ID is required.');
+    // An agent can write it: only a name of theirs is sent, never a text (#262).
+    if (!/^[\w-]{1,64}$/.test(id)) throw new Error('This is not the ID of a training of Replicate.');
     const url = `https://api.replicate.com/v1/trainings/${encodeURIComponent(id)}`;
     const payload = await requestReplicateTraining(url, 'GET');
     if (isEndSeen && /^(succeeded|failed|canceled)$/.test(payload?.status)) void uncollectableEnded(id); // the user has seen how it ended

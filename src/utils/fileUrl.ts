@@ -97,11 +97,13 @@ export const isAnyFolderServed = () => servedFolders.size > 0;
 
 /**
  * An address of the app's own server, however it is written, also of an earlier start. A file of a project is never
- * downloaded from there: it is read from its folder, or it is not one of an open project.
+ * downloaded from there: it is read from its folder, or it is not one of an open project. Without a computer in front
+ * ("/api/v1/…"), the browser asks this same server (#262).
  */
 export const isServedAddress = (url: string) => {
-  if (!URL.canParse(url)) return false;
-  const { protocol, hostname, pathname } = new URL(url);
+  const isWhole = URL.canParse(url);
+  if (!isWhole && (url.length > 20_000 || !URL.canParse(url, 'http://localhost/'))) return false; // longer than a server reads
+  const { protocol, hostname, pathname } = isWhole ? new URL(url) : new URL(url, 'http://localhost/');
   return /^https?:$/.test(protocol) && /^(127\.\d+\.\d+\.\d+|(.+\.)?localhost\.?|0\.0\.0\.0|\[::1?\]|\[::ffff:7f[0-9a-f]{2}:[0-9a-f]+\])$/i.test(hostname) && /^\/+api\/v1\//i.test(pathname);
 };
 

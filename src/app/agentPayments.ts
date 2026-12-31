@@ -265,7 +265,7 @@ export const askBeforePaidTool = async (name: string, given: Record<string, unkn
 export const assistantToolExecutor: Record<string, Function> = Object.fromEntries(Object.entries(aiToolExecutor).map(([name, run]) => [name, async (given: Record<string, unknown> = {}) => {
     let args: Record<string, unknown>;
     try {
-        await allowAddresses(given, 'The assistant', () => projectStore.now());
+        await allowAddresses(given, 'The assistant', () => projectStore.now(), parametersOf(name));
         args = await askBeforePaidTool(name, given, { client: 'The assistant', caller: 'assistant' });
     } catch (error) { return { success: false, message: (error as Error).message }; }
     return (run as Function)(args);
