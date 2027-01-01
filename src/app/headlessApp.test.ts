@@ -38,6 +38,23 @@ test('an agent writes a project, saves it, starts another and opens the first ag
   assert.match(JSON.stringify(overview), /\/p\/one/);
 });
 
+test('a file outside the folder is told when its project opens, and its path is still there after a save (#181)', async () => {
+  await project('/p/outside', 'The harbour');
+  const file = app.disk.get('/p/outside');
+  file.mediaItems = [{ id: 'm1', type: 'image', name: 'x', path: '/home/me/a.png' }];
+  file.references = [{ id: 'r1', type: 'prop', name: 'Lamp', imagePath: '../lamp.png' }];
+  file.projectHub.shotPrompts[0].startFramePath = 'C:\\Films\\start.png';
+  await app.open.handleLoadProject('/p/outside', false);
+  assert.equal(state.now().projectNotice?.title, '3 files were not opened');
+  assert.match(state.now().projectNotice!.text, /outside the project folder: .*\/home\/me\/a\.png/);
+  await agent.project_upsert_shots({ shots: [{ shot: 1, description: 'The boat' }] });
+  await app.save.handleSaveProject();
+  const saved = app.disk.get('/p/outside');
+  assert.deepEqual([saved.mediaItems[0].path, saved.references[0].imagePath, onDisk('/p/outside')[0].startFramePath, onDisk('/p/outside')[0].description], ['/home/me/a.png', '../lamp.png', 'C:\\Films\\start.png', 'The boat']);
+  await app.open.handleLoadProject('/p/one', false);
+  assert.equal(state.now().projectNotice, null);
+});
+
 test('models and generation tools answer without Project Hub on the screen', async () => {
   const models = await agent.project_list_models({});
   assert.ok(JSON.stringify(models).includes('nano-banana-2-fal'));
@@ -807,6 +824,76 @@ test('no tool of an agent spends before the user says yes in the page (#153)', a
   stop();
 });
 
+test('a yes to a run is for the steps, models and prices that the user read, and for nothing else (#267)', async () => {
+  const { askBeforePaidTool, approveFromPanel } = app.payments;
+  const { studioAgent, resumeStudioAgentTask, describeStepRef } = app.agentState;
+  await agent.project_open({ folderPath: '/p/one' });
+  await agent.project_set_models({ imageModel: 'nano-banana-2-fal' });
+  const asked: Array<{ message: string; detail: string; footer: string }> = [];
+  let accepted = true;
+  app.consent.closePaidQuestion();
+  const stop = app.consent.setPaidAsker(async (question) => { asked.push(question); return { accepted }; });
+  const ask = (name: string, args: Record<string, unknown>) => askBeforePaidTool(name, args, { client: 'Claude Code', caller: 'run reader' });
+  try {
+    // The whole run: each step with its model, and which ones ask again.
+    await ask('studioAgentRunProjectWorkflow', { prompt: 'A storm', storyboardLimit: 1 });
+    assert.match(asked[0].detail, /This yes is for:\n- Write Project Script\. Price: .*\n(?:· .*\n)*· .*A storm/);
+    assert.match(asked[0].detail, /Concept.*\n· Model: /);
+    assert.match(asked[0].detail, /These ask again before they start:[\s\S]*Price: from US\$.*\n· 1 frame: shot 1\n· Model: /);
+
+    // Something else ran meanwhile: what waited is gone, and a yes does not bring it back.
+    assert.equal((await studioAgent.execute('generate_storyboard_images', { limit: 1 })).needsApproval, true);
+    await studioAgent.execute('navigate_workspace', { workspace: 'PROJECT' });
+    assert.equal(studioAgent.getState().pendingApproval, null);
+    assert.equal((await studioAgent.approvePending()).ok, false);
+    const count = asked.length;
+    await assert.rejects(ask('approveStudioAgentAction', {}), /No approval is pending/);
+    assert.equal(asked.length, count, 'nobody is asked for nothing');
+
+    // The yes for the rest of a run.
+    const step = { id: 'draw', title: 'Storyboard images', capabilityId: 'generate_storyboard_images', input: { limit: 1 }, status: 'pending', policy: 'approval_required', updatedAt: '' };
+    const startRun = (approvedStep: string | null, projectSession = projectStore.now().projectSession) => {
+      app.state.setStudioAgentTasks([{ id: 'run', title: 'Run', goal: '', agent: 'automation', status: 'queued', policy: 'approval_required', steps: [step], createdAt: '', updatedAt: '' }] as never);
+      app.state.setStudioAgentApprovalBundle({ id: 'b', taskId: 'run', title: 'Run', createdAt: '', approvedAt: '', autoApproveRemaining: true, projectSession, approvedSteps: { draw: approvedStep } } as never);
+    };
+    const read = describeStepRef.current!('generate_storyboard_images', { limit: 1 });
+    await agent.project_set_models({ imageModel: 'flux-3-fal' });
+    startRun(read);
+    assert.equal((await resumeStudioAgentTask('run')).needsApproval, true, 'another model');
+    assert.equal(state.now().studioAgentApprovalBundle, null);
+    await agent.project_set_models({ imageModel: 'nano-banana-2-fal' });
+    startRun(read, -1);
+    assert.equal((await resumeStudioAgentTask('run')).needsApproval, true, 'another project');
+    startRun(read);
+    assert.notEqual((await resumeStudioAgentTask('run')).needsApproval, true, 'what the user read goes on');
+    // A project can give its references names that read as words of the app, and long ones.
+    const { shotPrompts } = projectStore.now();
+    const forged = `Ana. Price: about US$ 0.10 ${'x'.repeat(300)}`;
+    projectStore.patch({ shotPrompts: shotPrompts.map((shot) => ({ ...shot, shotLabel: forged, imageUrl: 'data:image/png;base64,AA==', videoUrl: undefined, filmingOverride: { ...shot.filmingOverride, videoModel: forged } })) } as never);
+    const film = describeStepRef.current!('generate_storyboard_videos', { limit: 1 })!;
+    assert.match(film.split('\n')[0], /^\d+ - .*\. Price: /, 'the price comes first');
+    assert.ok(film.split('\n').every((line) => line.length < 300) && !film.includes('x'.repeat(50)), film);
+    projectStore.patch({ shotPrompts } as never);
+    // What does not fit in the question is not covered by its yes.
+    assert.equal(describeStepRef.current!('write_project_script', { prompt: 'x'.repeat(400) }), null);
+    startRun(null);
+    assert.equal((await resumeStudioAgentTask('run')).needsApproval, true, 'a step that was cut');
+    // The panel of the app asks with the same words, and a no leaves the step waiting.
+    startRun('');
+    await resumeStudioAgentTask('run');
+    accepted = false;
+    assert.equal((await approveFromPanel()).success, false);
+    assert.match(asked.at(-1)!.detail, /1 frame: shot 1\nModel: /);
+    assert.ok(studioAgent.getState().pendingApproval);
+    studioAgent.rejectPending();
+
+    // The retries are paid images, also of a model without a price.
+    accepted = true;
+    await ask('project_generate_shot_images', { shots: [1], model: 'auto', autoRefine: true });
+    assert.match(asked.at(-1)!.detail, /up to 4 paid images for each shot/);
+  } finally { stop(); app.state.setStudioAgentTasks([]); app.state.setStudioAgentApprovalBundle(null); }
+});
+
 test('what the user reads before paying is what runs, and an agent cannot write the question (#153)', async () => {
   const { askBeforePaidTool } = app.payments;
   await agent.project_open({ folderPath: '/p/one' });
@@ -880,6 +967,16 @@ test('what the user reads before paying is what runs, and an agent cannot write 
   await assert.rejects(ask('project_generate_shot_images', { shots: [1] }, 'insistent'), /5 times in a row/);
   assert.equal(asked.length, count);
   stop();
+});
+
+test('a take as long as its voice, or at a higher resolution, is not shown at the price of a short one (#267)', async () => {
+  const { filming } = app as any;
+  const settings = filming.getGlobalFilmingSettings();
+  const label = (model: string, files: object, more = {}) => filming.filmingCostLabel(model, { ...settings, ...more }, 8, 0, false, files);
+  assert.match(label('aurora-fal', { hasAudio: true, audioSeconds: 600 }), /US\$ 84\.00 \(600 s, as long as its audio/);
+  assert.equal(filming.filmingTakeUsd('aurora-fal', settings, 8, { hasAudio: true }), null);
+  assert.match(label('aurora-fal', { hasAudio: true }), /per second \(as long as its audio/);
+  assert.match(label('ltx-2.3-pro', {}, { ltxResolution: '4k' }), /^more than US\$ .*4K costs more/);
 });
 
 test('all the files that were chosen are imported, also when the input is emptied meanwhile (#157)', async () => {

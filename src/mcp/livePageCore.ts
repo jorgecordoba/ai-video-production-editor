@@ -29,6 +29,9 @@ export function snapshotSettings(settings: Record<string, LiveSetting>) {
   return Object.fromEntries(Object.entries(settings).map(([key, setting]) => [key, setting.value]));
 }
 
+/** What a page would send: its settings, and what goes with them that is no setting (`sends`, as the user reads it, and `sendsKey`, which tells two files of the same name apart). An action is refused when it is no longer what the user approved. */
+export const approvalKey = (settings: unknown, info: Record<string, unknown> | undefined): string => JSON.stringify([settings ?? {}, info?.sends ?? null, info?.sendsKey ?? null, info?.promptSent ?? null]);
+
 /** Validates and applies settings; unknown keys and bad values throw before anything is set. */
 export function applySettings(settings: Record<string, LiveSetting>, values: unknown): string[] {
   if (values === undefined || values === null) return [];

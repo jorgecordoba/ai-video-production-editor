@@ -9,6 +9,8 @@ import { handleGenerateAllVideos, shotFilmingBlocker } from '../../filmBatch.ts'
 import { handleSendTakesToTimeline } from '../../../app/timelineActions.ts';
 import { sendShotsToTimeline } from '../../timeline.ts';
 import { getFilmingModelFlags, getVideoDurationConfig, resolveVideoDurationSeconds } from '../../filmingSettings.ts';
+import { videoModelSpec } from '../../../services/videoModels';
+import { takeFollows } from '../../../utils/takePrice.ts';
 import { renderSceneStrip } from '../../components/SceneStrip.tsx';
 import { getEffectiveSceneNumber, getFilmingVisibleShots, selectScene } from '../../scenes.ts';
 import { getShotsOutOfSync, openSync } from '../../scriptSync.ts';
@@ -22,6 +24,7 @@ export const FilmingPhaseBar = observer(function FilmingPhaseBar() {
     const { timelineNotice, videoModel, klingUseReferenceVideoForO3, videoDurationSeconds } = hub.get();
     const { shotPrompts } = projectStore.get();
     const { followsVideo, requiresShotAudio, supportsAudioDrivenFilmingModel } = getFilmingModelFlags();
+    const lastsAs = takeFollows(videoModelSpec(videoModel), false);
     const directorPersonaMeta = getDirectorPersonaMeta();
     const filmingVisibleShots = getFilmingVisibleShots();
     const effectiveSceneNumber = getEffectiveSceneNumber();
@@ -106,10 +109,10 @@ export const FilmingPhaseBar = observer(function FilmingPhaseBar() {
                         className="bg-gray-700 text-white text-xs font-bold py-1 px-2 rounded focus:outline-none disabled:opacity-60"
                     >
                         {getVideoDurationConfig(videoModel).options.map((seconds) => (
-                            <option key={seconds} value={seconds}>{seconds}s</option>
+                            <option key={seconds} value={seconds}>{lastsAs ? `As long as its ${lastsAs}` : `${seconds}s`}</option>
                         ))}
                     </select>
-                    {!getVideoDurationConfig(videoModel).supported && (
+                    {!getVideoDurationConfig(videoModel).supported && !lastsAs && (
                         <span className="text-[10px] text-gray-500 px-1">fixed</span>
                     )}
                 </div>

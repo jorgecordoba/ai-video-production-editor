@@ -54,6 +54,12 @@ export const rateTitle = (rate: Pick<CostRate, 'priceDate'> | null | undefined):
     : 'Estimate kept in the app: its price is not read from the provider\'s page';
 };
 
+/** Said on the page, not on hover: a project can come from somebody else, and its rates with it (#267). */
+export const projectRateNote = (shown: GenerationCostEstimate | null, listed: GenerationCostEstimate | null): string => (
+  shown?.rate.priceDate === 'user' && listed && Math.abs(shown.providerUsd - listed.providerUsd) > 1e-5
+    ? `This price uses the rate saved in this project. The provider's list price: ~${formatUsd(listed.providerUsd)}.`
+    : '');
+
 const roundUsd = (value: number): number => {
   if (!Number.isFinite(value)) return 0;
   return Math.round(value * 100000) / 100000;

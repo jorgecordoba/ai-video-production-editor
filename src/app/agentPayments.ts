@@ -3,12 +3,13 @@ import { allowAddresses } from '../services/addressConsent.ts';
 import { allowServedFiles } from '../services/localAgentsService.ts';
 import { askToPay } from '../services/paidConsent.ts';
 import { describeAgentTool, findReference, outfitsToRender, PROJECT_AGENT_TOOL_DECLARATIONS } from '../services/projectAgentTools';
+import { quotedName } from '../utils/quotedName.ts';
 import { filmingBatchSummary } from '../utils/filmingReview';
 import { filmingLine, shotFilmingBlocker } from '../hub/filmBatch.ts';
 import { findEnvironmentTargets, getModelsTool, getStoryboardOptionsTool } from '../hub/automation.ts';
 import { resolveAngleModel } from '../hub/angles.ts';
 import { chosenCreatureModels } from '../hub/characterSheets.ts';
-import { ANGLE_MODEL_OPTIONS, OUTFIT_MODEL_OPTIONS, outfitModelForImageModel, REFERENCE_MODEL_LABELS } from '../hub/models.ts';
+import { ANGLE_MODEL_OPTIONS, OUTFIT_MODEL_OPTIONS, outfitModelForImageModel, REFERENCE_MODEL_LABELS, STORYBOARD_CONTINUITY_AUTO_REFINE_MAX_ATTEMPTS } from '../hub/models.ts';
 import { resolveOutfitModel } from '../hub/outfits.ts';
 import type { AspectRatioOption } from '../hub/types.ts';
 import { assertSheetModel, sheetInputs, sheetModelOf } from '../hub/sheetModels.ts';
@@ -17,7 +18,8 @@ import { hub } from '../hub/state.ts';
 import { getProjectSession, projectStore } from '../project/session.ts';
 import { askWithQuote, checkedArgs } from '../mcp/paidGuard.ts';
 import { getAssistantTools } from './assistantTools.ts';
-import { findIncompleteStudioAgentTask, studioAgent } from './studioAgent.ts';
+import { buildStudioAgentProjectRunTask } from '../services/studioAgentTaskService.ts';
+import { approveStudioAgentAction, describeStepRef, findIncompleteStudioAgentTask, studioAgent } from './studioAgent.ts';
 import { getProjectName } from './access.ts';
 import { latest } from '../state/store.ts';
 import { app } from './appState.ts';
@@ -80,20 +82,36 @@ const isFilming = (name: string, args: Record<string, unknown>) => name === 'pro
 const isDrawing = (name: string, args: Record<string, unknown>) => name === 'project_generate_shot_images' || name === 'studioAgentGenerateStoryboardImages' || args.task === 'storyboard_images';
 
 /** A step of the assistant's runs, as the tool that does the same. */
-const TOOL_OF_STEP: Partial<Record<StudioAgentCapabilityId, string>> = { generate_storyboard_images: 'studioAgentGenerateStoryboardImages', generate_storyboard_videos: 'studioAgentGenerateStoryboardVideos', generate_project_concepts: 'studioAgentGenerateProjectConcepts' };
+const TOOL_OF_STEP: Partial<Record<StudioAgentCapabilityId, string>> = { generate_storyboard_images: 'studioAgentGenerateStoryboardImages', generate_storyboard_videos: 'studioAgentGenerateStoryboardVideos', generate_project_concepts: 'studioAgentGenerateProjectConcepts', generate_environment_angles: 'studioAgentGenerateEnvironmentAngles' };
 const stepQuote = (id: StudioAgentCapabilityId, input: Record<string, unknown> = {}): PaidQuote => {
     const { details = [], price } = projectQuote(TOOL_OF_STEP[id] ?? id, input);
     return { details: [getStudioAgentCapability(id)?.title ?? id, ...details], price };
 };
+/** A step: its price first, which a long text cannot push out, then what it would make now and with which model. */
+const stepLines = (id: StudioAgentCapabilityId, input: Record<string, unknown> = {}) => {
+    const { details: [title, ...details] = [], price } = stepQuote(id, input);
+    return [`- ${title}. ${FREE_STEPS.has(id) ? 'Nothing is paid' : `Price: ${price ?? 'not known here'}`}`, ...details.map((line) => `· ${line}`)];
+};
+/** Null when the question cannot show all of it: then the step asks for itself. */
+describeStepRef.current = (id, input) => {
+    const lines = stepLines(id, input);
+    return lines.some((line) => line.length > MOST_LETTERS) ? null : `${getProjectSession()} ${lines.join('\n')}`;
+};
 const stepsLeft = (taskId: string, except?: string) => (app.now().studioAgentTasks.find(({ id }) => id === taskId)?.steps ?? [])
     .filter(({ status, capabilityId }) => status !== 'completed' && capabilityId !== except)
-    .map(({ title, input }) => `- ${[title, ...argumentLines(input ?? {})].join(', ')}`);
+    .flatMap(({ title, capabilityId, input }) => (capabilityId ? stepLines(capabilityId, input ?? {}) : [`- ${title}`]));
+const ASKS_AGAIN = 'A step asks again when its shots, its model or its price are not these any more, or when a line here is cut.';
+/** The steps of a whole run, as the tool would plan them. */
+const stepsOfRun = (args: Record<string, unknown>) => {
+    try {
+        return buildStudioAgentProjectRunTask({ ...args, scriptExists: Boolean((projectStore.now().storyBible.script || '').trim()) } as Parameters<typeof buildStudioAgentProjectRunTask>[0]).steps;
+    } catch { return []; /* the tool says why */ }
+};
+const needsYes = (id: StudioAgentCapabilityId) => getStudioAgentCapability(id)?.policy === 'approval_required';
 
 const text = (value: unknown) => (typeof value === 'string' && value.trim() ? value : undefined);
 const labelOf = (id: string) => getModelsTool().image.options.find((option) => option.id === id)?.label
     ?? [...OUTFIT_MODEL_OPTIONS, ...ANGLE_MODEL_OPTIONS].find((option) => option.id === id)?.label ?? REFERENCE_MODEL_LABELS[id as never] ?? id;
-/** A name of the project inside a question: short, and in quotes, so that it cannot pass for a line of the app. */
-const quoted = (name: string) => { const flat = name.replace(/[\s"“”]+/g, ' ').trim(); return `“${flat.length > 40 ? `${flat.slice(0, 40)}…` : flat}”`; };
 /** Before the question: a model that does not exist would put words of the agent in it. */
 const assertModelIsKnown = (name: string, args: Record<string, unknown>) => {
     const asked = text(args.model);
@@ -118,12 +136,12 @@ const imagesToMake = (name: string, args: Record<string, unknown>): ImageWork[] 
         const model = chosen === 'same' ? outfitModelForImageModel(referenceImageModel) : chosen ?? resolveOutfitModel();
         if (name === 'project_plan_outfits') return [{ what: `Up to ${Math.max(1, Math.min((args.count as number | undefined) ?? 4, 8))} outfits`, model }];
         const outfits = outfitsToRender(named('character'), args);
-        return [{ what: `${outfits.length} outfit${outfits.length === 1 ? '' : 's'}${outfits.length ? `: ${outfits.map((outfit) => quoted(outfit.name)).join(', ')}` : ''}`, model, count: outfits.length }];
+        return [{ what: `${outfits.length} outfit${outfits.length === 1 ? '' : 's'}${outfits.length ? `: ${outfits.map((outfit) => quotedName(outfit.name)).join(', ')}` : ''}`, model, count: outfits.length }];
     }
     if (name === 'project_generate_reference_angle') return [{ what: '1 angle', model: resolveAngleModel(), count: 1 }];
     if (name === 'studioAgentGenerateEnvironmentAngles' || args.task === 'environment_angles') {
         let places: string[] = [];
-        try { places = findEnvironmentTargets(text(args.environmentName)).map((place) => quoted(place.name)); } catch { /* the tool says why */ }
+        try { places = findEnvironmentTargets(text(args.environmentName)).map((place) => quotedName(place.name)); } catch { /* the tool says why */ }
         return [{ what: `Several views of ${places.length} location${places.length === 1 ? '' : 's'}${places.length ? `: ${places.join(', ')}` : ''}`, model: resolveAngleModel() }];
     }
     if (name === 'project_generate_character_sheet') {
@@ -157,7 +175,7 @@ const imagesToMake = (name: string, args: Record<string, unknown>): ImageWork[] 
 const imagesQuote = (args: Record<string, unknown>, images: ImageWork[]): PaidQuote => {
     const aspect = getModelsTool().aspectRatio?.current ?? '16:9';
     const each = images.map((image) => projectImagePrice(image.model, image.aspect ?? aspect as never, image.references ?? 0)?.usd);
-    const isCounted = images.length > 0 && images.every(({ count }, index) => count !== undefined && typeof each[index] === 'number');
+    const isCounted = images.some(({ count }) => count) && images.every(({ count }, index) => count !== undefined && typeof each[index] === 'number');
     const total = images.reduce((sum, { count = 0 }, index) => sum + count * (each[index] ?? 0), 0);
     return {
         // The model first: a long name of the project cannot push it out of the question.
@@ -177,21 +195,28 @@ const projectQuote = (name: string, args: Record<string, unknown>): PaidQuote =>
         const shots = shotsToDraw(args);
         const each = projectImagePrice(id, aspect as never, 0)?.usd;
         return {
-            details: [`${shots.length} frame${shots.length === 1 ? '' : 's'}${shots.length ? `: shot ${firstLines(shots.map(({ shot }) => String(shot))).join(', ')}` : ''}`, `Model: ${labelOf(id)}`],
-            price: each ? `from US$ ${(each * shots.length).toFixed(2)} (US$ ${each.toFixed(3)} each; reference images can add to it)${isRefined ? '. Continuity auto-refine is on: up to 3 times that' : ''}` : null,
+            details: [`${shots.length} frame${shots.length === 1 ? '' : 's'}${shots.length ? `: shot ${firstLines(shots.map(({ shot }) => String(shot))).join(', ')}` : ''}`, `Model: ${labelOf(id)}`,
+                // Also where the price is not known.
+                ...(isRefined ? [`Auto-retry on drift is on: up to ${STORYBOARD_CONTINUITY_AUTO_REFINE_MAX_ATTEMPTS + 1} paid images for each shot.`] : [])],
+            price: each && !shots.length ? `US$ ${each.toFixed(3)} for each image; how many is not known yet` : each ? `from US$ ${(each * shots.length).toFixed(2)} (US$ ${each.toFixed(3)} each; reference images can add to it)${isRefined ? `. With the retries, up to ${STORYBOARD_CONTINUITY_AUTO_REFINE_MAX_ATTEMPTS + 1} times that` : ''}` : null,
         };
     }
     if (name === 'approveStudioAgentAction') {
         const pending = studioAgent.getState().pendingApproval;
-        if (!pending) return { details: ['Nothing waits for a yes now.'] };
+        if (!pending) return { details: ['Nothing waits for a yes now.'] }; // it was answered during the question
         const next = stepQuote(pending.capabilityId, pending.input);
         // The yes to one step is also for the rest of its run (approveStudioAgentAction).
         const rest = pending.taskId ? stepsLeft(pending.taskId, pending.capabilityId) : [];
-        return { details: [...next.details!, ...(rest.length ? ['This yes is also for the rest of the run:', ...rest] : [])], price: rest.length ? [next.price, 'and what the other steps cost'].filter(Boolean).join(' ') : next.price };
+        return { details: [...next.details!, ...(rest.length ? ['This yes is also for the rest of the run:', ...rest, ASKS_AGAIN] : [])], price: rest.length ? [next.price, 'and what the other steps cost'].filter(Boolean).join(' ') : next.price };
     }
     if (name === 'studioAgentResumeTaskQueue') {
         const task = findIncompleteStudioAgentTask();
         return { details: task ? [`The run "${short(task.title)}" goes on:`, ...stepsLeft(task.id)] : ['No run waits.'] };
+    }
+    if (name === 'studioAgentRunProjectWorkflow') {
+        const steps = stepsOfRun(args).flatMap(({ capabilityId, input }) => (capabilityId ? [{ capabilityId, input }] : []));
+        const [now, later] = [false, true].map((isLater) => steps.filter(({ capabilityId }) => needsYes(capabilityId) === isLater).flatMap(({ capabilityId, input }) => stepLines(capabilityId, input)));
+        return { details: steps.length ? ['This yes is for:', ...now, 'These ask again before they start:', ...later] : firstLines(argumentLines(args)) };
     }
     const images = imagesToMake(name, args);
     return images ? imagesQuote(args, images) : { details: firstLines(argumentLines(args)) };
@@ -212,6 +237,16 @@ const approvedShots = (name: string, args: Record<string, unknown>) => {
     if (isDrawing(name, args)) {
         const settings = JSON.stringify(imageSettings(args));
         return () => isHere() && JSON.stringify(imageSettings({})) === settings;
+    }
+    if (name === 'studioAgentRunProjectWorkflow' || name === 'studioAgentResumeTaskQueue') {
+        // The shots and references can come from an earlier step; the model that makes their images is what the user read.
+        const models = (id: StudioAgentCapabilityId, input: Record<string, unknown>) => {
+            const tool = TOOL_OF_STEP[id] ?? id;
+            return JSON.stringify(isDrawing(tool, input) ? imageSettings(input) : isFilming(tool, input) ? getModelsTool().video.current : (imagesToMake(tool, input) ?? []).map(({ model, aspect }) => [model, aspect]));
+        };
+        const ids: StudioAgentCapabilityId[] = ['generate_project_concepts', 'generate_environment_angles', 'generate_storyboard_images', 'generate_storyboard_videos'];
+        const agreed = new Map(ids.map((id) => [id, models(id, {})]));
+        return (id: unknown, input: unknown) => isHere() && (!agreed.has(id as StudioAgentCapabilityId) || agreed.get(id as StudioAgentCapabilityId) === models(id as StudioAgentCapabilityId, input as Record<string, unknown>));
     }
     if (name === 'project_generate_outfits') {
         // The tool sets the model that was asked for, so the one of the app is read each time.
@@ -257,9 +292,23 @@ export const askBeforePaidTool = async (name: string, given: Record<string, unkn
     const args = checkedArgs(name, parametersOf(name), given);
     if (args.limit !== undefined && !(Number.isInteger(args.limit) && (args.limit as number) > 0)) throw new Error(`${name}: "limit" must be a whole number from 1. Nothing was paid.`);
     assertModelIsKnown(name, args);
+    // A yes to nothing could be used for what an agent asks for next.
+    if (name === 'approveStudioAgentAction' && !studioAgent.getState().pendingApproval) throw new Error('No approval is pending, so nothing was asked or paid.');
     await askWithQuote(() => ({ ...projectQuote(name, args), basis: whatRuns(name, args) }), (quote) => askToPayFor(name, args, meta, quote));
     const isApproved = approvedShots(name, args);
     return isApproved ? { ...args, __isApproved: isApproved } : args;
+};
+
+const FREE_STEPS: ReadonlySet<StudioAgentCapabilityId> = new Set(['navigate_workspace', 'set_project_phase', 'select_timeline_clip', 'apply_director_treatment']);
+/** "Approve" in the agent's panel, which has only titles: what is paid is asked with its models and prices, as for any agent. */
+export const approveFromPanel = async () => {
+    const pending = studioAgent.getState().pendingApproval;
+    const task = pending?.taskId ? app.now().studioAgentTasks.find(({ id }) => id === pending.taskId) : undefined;
+    const ids = [pending?.capabilityId, ...(task?.steps ?? []).filter(({ status }) => status !== 'completed').map(({ capabilityId }) => capabilityId)];
+    try {
+        if (ids.some((id) => id && !FREE_STEPS.has(id))) await askBeforePaidTool('approveStudioAgentAction', {}, { client: 'The Studio Agent' });
+    } catch (error) { return { success: false, message: (error as Error).message }; } // the step goes on waiting
+    return approveStudioAgentAction();
 };
 
 /** The tools of the assistant in the app. It chooses them by itself, so it asks too. */

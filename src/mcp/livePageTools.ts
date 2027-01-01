@@ -5,7 +5,7 @@
  */
 import type { MediaItem, Workspace } from '../types';
 import { invokeLiveCommand } from './liveCommands.ts';
-import { formatUsd } from '../utils/generationPricing.ts';
+import { approvalKey } from './livePageCore.ts';
 import { CONFIRM_PROP, requireConfirm } from './paidGuard.ts';
 import type { JsonSchema, StudioTool, StudioToolContext, StudioToolModule } from './toolModules.ts';
 
@@ -19,6 +19,8 @@ export type LivePageActionDoc = {
   required?: string[];
   writes?: boolean;
   cost?: 'paid';
+  /** The settings a paid action is about: named first in its question, all of them. */
+  uses?: string[];
   destructive?: boolean;
   /** Returns the media items the action added; fails with the page status if none. */
   producesMedia?: boolean;
@@ -57,6 +59,9 @@ export function createLivePageModule(doc: LivePageModuleDoc): StudioToolModule {
   });
   const settingsSchema: JsonSchema = { type: 'object', description: `Page settings to apply first. ${doc.settingsHelp}` };
 
+  /** By the arguments of the call: what the page had when the user was asked last. */
+  const approved = new WeakMap<object, string>();
+
   const tools: StudioTool[] = [
     {
       name: `${doc.prefix}get_state`,
@@ -84,15 +89,23 @@ export function createLivePageModule(doc: LivePageModuleDoc): StudioToolModule {
       ...(action.cost === 'paid' ? { quote: async (args, ctx) => {
         if (args.settings) await invokeLiveCommand(`${doc.ns}.set`, { settings: args.settings }, open(ctx));
         const { settings, info } = (await invokeLiveCommand(`${doc.ns}.get`, {}, open(ctx))) as LiveState & { settings?: Record<string, unknown> };
-        const cost = action.name === 'generate' ? (info?.costEstimate as { providerUsd?: number } | null | undefined)?.providerUsd : undefined;
         const text = (value: unknown) => (typeof value === 'string' && value.trim() ? value.trim() : null);
+        const listed = action.name === 'generate' ? info?.listPrice as { text?: string } | null | undefined : undefined;
+        const sends = Array.isArray(info?.sends) ? info.sends as string[] : [];
+        // The text that is really sent, when the page makes it from more than its prompt.
+        const prompts = Array.isArray(info?.promptSent) ? info.promptSent as string[] : [text(settings?.prompt) && `Prompt: ${settings!.prompt}`];
+        approved.set(args, approvalKey(settings, info));
+        // An action that uses other parts of the page: what is set there, as another call may have set it. First those it is about.
+        const given = Object.entries(args).filter(([name]) => name !== 'confirm' && name !== 'settings');
+        const own = action.uses ?? [];
+        const shown = [...given, ...Object.entries(settings ?? {}).filter(([name]) => own.includes(name)), ...Object.entries(settings ?? {}).filter(([name]) => !own.includes(name))]
+          .filter(([, value]) => value !== '' && value !== null && typeof value !== 'object' && value !== undefined);
+        const most = Math.max(20, given.length + own.length);
         return {
-          details: action.name === 'generate' ? [text(settings?.modelId) && `Model: ${settings!.modelId}`, text(settings?.prompt) && `Prompt: ${settings!.prompt}`].filter((line): line is string => Boolean(line))
-            // An action that uses other parts of the page: what is set there, as another call may have set it.
-            : [...Object.entries(args).filter(([name]) => name !== 'confirm' && name !== 'settings'), ...Object.entries(settings ?? {})]
-              .filter(([, value]) => value !== '' && value !== null && typeof value !== 'object' && value !== undefined).slice(0, 20).map(([name, value]) => `${name}: ${value}`),
-          price: cost === undefined ? null : `about ${formatUsd(cost)}`,
-          basis: JSON.stringify(settings ?? {}),
+          details: action.name === 'generate' ? [text(settings?.modelId) && `Model: ${settings!.modelId}`, ...sends, ...prompts].filter((line): line is string => Boolean(line))
+            : [...shown.slice(0, most).map(([name, value]) => `${name}: ${value}`), ...(shown.length > most ? [`…and ${shown.length - most} more settings of the page`] : [])],
+          price: text(listed?.text),
+          basis: approvalKey(settings, info),
         };
       } } satisfies Pick<StudioTool, 'quote'> : {}),
       parameters: {
@@ -104,7 +117,7 @@ export function createLivePageModule(doc: LivePageModuleDoc): StudioToolModule {
         if (action.cost === 'paid') requireConfirm(args, `${doc.prefix}${action.name}`);
         const { settings, confirm: _confirm, ...rest } = args;
         const before = new Set(ctx.getState().mediaItems.map((item) => item.id));
-        const state = (await invokeLiveCommand(`${doc.ns}.action`, { action: action.action ?? action.name, args: rest, settings }, open(ctx))) as LiveState;
+        const state = (await invokeLiveCommand(`${doc.ns}.action`, { action: action.action ?? action.name, args: rest, settings, ...(approved.has(args) ? { approved: approved.get(args) } : {}) }, open(ctx))) as LiveState;
         if (!action.producesMedia) return state as Record<string, unknown>;
         const added = ctx.getState().mediaItems.filter((item: MediaItem) => !before.has(item.id));
         if (added.length === 0) {

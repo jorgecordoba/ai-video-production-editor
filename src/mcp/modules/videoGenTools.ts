@@ -31,7 +31,7 @@ export const VIDEO_GEN_TOOL_MODULE = createLivePageModule({
     { name: 'remove_storyboard_reference', description: 'Remove a storyboard reference.', parameters: { mediaId }, required: ['mediaId'] },
     { name: 'add_element_reference', description: 'Add an image as element reference (Veo, max 3).', parameters: { mediaId }, required: ['mediaId'] },
     { name: 'remove_element_reference', description: 'Remove an element reference.', parameters: { mediaId }, required: ['mediaId'] },
-    { name: 'burst_analyze', description: 'Burst Frame "Analyze": Gemini describes the start frame (continuity, style, subject kind, 20 shots) for burst_apply.', cost: 'paid', writes: false },
+    { name: 'burst_analyze', uses: ['referenceUrl'], description: 'Burst Frame "Analyze": Gemini describes the start frame (continuity, style, subject kind, 20 shots) for burst_apply.', cost: 'paid', writes: false },
     {
       name: 'burst_apply',
       description: 'Burst Frame "Apply": build the 20-shot burst prompt for the selected model and set it (5 s or the model\'s nearest length, audio off, aspect). MiniMax models get the ≤ 2000-character format (#01 numbering, [Static shot]). To fill a storyboard scene use storyboard_burst_scene.',

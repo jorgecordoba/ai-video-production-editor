@@ -92,6 +92,10 @@ export type VideoModelSpec = {
   defaultDuration: number;
   /** It makes one length, which is not asked for nor sent. */
   fixedLength?: true;
+  /** With this file the take lasts as long as it, whatever length was chosen, and is paid by the second. */
+  lastsAs?: 'audio' | 'video';
+  /** The resolution its price is for, when a higher one can be chosen. */
+  pricedAt?: '720p' | '1080p';
   aspectRatios: readonly string[];
 
   request?: VideoRequestSchema;
@@ -153,6 +157,7 @@ export const VIDEO_MODEL_SPECS = [
     goodFor: 'Image-to-video with optional end frame and synced audio',
     host: 'fal', modes: ['i2v'], end: true, storyboardCollage: true, settings: 'seedance',
     durations: seconds(4, 15), defaultDuration: 10, aspectRatios: WIDE,
+    pricedAt: '720p',
     price: { rateId: 'fal-seedance-2-i2v', model: 'bytedance/seedance-2.0/image-to-video', usdPerSecond: 0.3024, label: 'FAL Seedance 2.0 I2V (720p)' },
     burst: { family: 'seedance' },
   },
@@ -161,6 +166,7 @@ export const VIDEO_MODEL_SPECS = [
     goodFor: 'Native multi-reference video with optional audio/video refs',
     host: 'fal', modes: ['reference'], references: 9, video: 'optional', audio: 'optional', settings: 'seedance-omni',
     audioLimitsOf: 'seedance2', durations: seconds(4, 15), defaultDuration: 10, aspectRatios: WIDE,
+    pricedAt: '720p',
     price: { rateId: 'fal-seedance-2-ref', model: 'bytedance/seedance-2.0/reference-to-video', usdPerSecond: 0.3024, label: 'FAL Seedance 2.0 Reference-to-Video (720p)' },
   },
   {
@@ -168,6 +174,7 @@ export const VIDEO_MODEL_SPECS = [
     goodFor: 'Newest ByteDance model: 4-30s single shot, synced audio, up to 1080p',
     host: 'fal or byteplus', modes: ['i2v'], end: true, storyboardCollage: true, settings: 'seedance',
     durations: seconds(4, 30), defaultDuration: 10, aspectRatios: WIDE,
+    pricedAt: '720p',
     price: { rateId: 'fal-seedance-25-i2v', model: 'bytedance/seedance-2.5/image-to-video', usdPerSecond: 0.473, label: 'FAL Seedance 2.5 I2V (720p)', others: [{ rateId: 'byteplus-seedance-25', model: 'dreamina-seedance-2-5-260628', usdPerSecond: 0.23, label: 'BytePlus Seedance 2.5 (720p; 4K ≈ $0.91/s)', provider: 'byteplus' }] },
     burst: { family: 'seedance', note: 'Reference model for Burst Frame: holds identity and set across hard cuts.' },
   },
@@ -176,6 +183,7 @@ export const VIDEO_MODEL_SPECS = [
     goodFor: 'Up to 30 image refs plus video and audio cues, 4-30s',
     host: 'fal or byteplus', modes: ['reference'], references: 30, video: 'optional', audio: 'optional', settings: 'seedance-omni',
     audioLimitsOf: 'seedance2_5', durations: seconds(4, 30), defaultDuration: 10, aspectRatios: WIDE,
+    pricedAt: '720p',
     price: { rateId: 'fal-seedance-25-ref', model: 'bytedance/seedance-2.5/reference-to-video', usdPerSecond: 0.473, label: 'FAL Seedance 2.5 Reference-to-Video (720p)' },
   },
   {
@@ -192,6 +200,7 @@ export const VIDEO_MODEL_SPECS = [
     goodFor: 'Text-only shots with native audio, 4-30s',
     host: 'fal or byteplus', modes: ['t2v'], settings: 'seedance',
     durations: seconds(4, 30), defaultDuration: 10, aspectRatios: WIDE,
+    pricedAt: '720p',
     price: { rateId: 'fal-seedance-25-t2v', model: 'bytedance/seedance-2.5/text-to-video', usdPerSecond: 0.473, label: 'FAL Seedance 2.5 T2V (720p)' },
   },
   {
@@ -289,6 +298,7 @@ export const VIDEO_MODEL_SPECS = [
     goodFor: 'Precise motion control with reference video',
     host: 'replicate', modes: ['i2v'], video: 'required',
     durations: [5], defaultDuration: 5, fixedLength: true, aspectRatios: ['16:9', '9:16', '1:1'],
+    lastsAs: 'video',
     price: { rateId: 'replicate-kling-motion', model: 'kwaivgi/kling-v2.6-motion-control', usdPerSecond: 0.18, label: 'Kling Motion Control' },
   },
   {
@@ -332,6 +342,7 @@ export const VIDEO_MODEL_SPECS = [
     goodFor: 'Voice-driven avatar video generation',
     host: 'fal', modes: ['i2v'], audio: 'required',
     durations: [8], defaultDuration: 8, fixedLength: true, aspectRatios: ['16:9', '9:16', '1:1'],
+    lastsAs: 'audio',
     price: { rateId: 'fal-aurora', model: 'fal-ai/creatify/aurora', usdPerSecond: 0.14, label: 'FAL Creatify Aurora (720p)' },
   },
   {
@@ -346,6 +357,7 @@ export const VIDEO_MODEL_SPECS = [
     goodFor: 'Fast 2.3 generation with end-frame guidance',
     host: 'replicate', modes: ['t2v', 'i2v'], end: true, settings: 'ltx-2.3-fast',
     durations: [6, 8, 10, 12, 14, 16, 18, 20], defaultDuration: 6, aspectRatios: ['16:9', '9:16'],
+    pricedAt: '1080p',
     price: { rateId: 'replicate-ltx-23-fast', model: 'lightricks/ltx-2.3-fast', usdPerSecond: 0.05, label: 'LTX 2.3 Fast (estimated)' },
   },
   {
@@ -353,6 +365,7 @@ export const VIDEO_MODEL_SPECS = [
     goodFor: 'Higher quality multimodal generation with optional audio',
     host: 'replicate', modes: ['t2v', 'i2v'], end: true, audio: 'optional', settings: 'ltx-2.3-pro',
     durations: [6, 8, 10], defaultDuration: 6, aspectRatios: ['16:9', '9:16'],
+    lastsAs: 'audio', pricedAt: '1080p',
     price: { rateId: 'replicate-ltx-23-pro', model: 'lightricks/ltx-2.3-pro', usdPerSecond: 0.08, label: 'LTX 2.3 Pro (estimated)' },
   },
   {
@@ -361,6 +374,7 @@ export const VIDEO_MODEL_SPECS = [
     host: 'replicate', modes: ['t2v', 'i2v'], audio: 'required', filmingStart: 'optional',
     // As long as its audio.
     durations: [8], defaultDuration: 8, fixedLength: true, aspectRatios: ['16:9'],
+    lastsAs: 'audio',
     price: { rateId: 'replicate-ltx-audio', model: 'lightricks/audio-to-video', usdPerSecond: 0.08, label: 'LTX Audio-to-Video (estimated)' },
   },
   {
@@ -368,6 +382,7 @@ export const VIDEO_MODEL_SPECS = [
     goodFor: 'Flexible text/image/audio video generation with draft mode',
     host: 'replicate', modes: ['t2v', 'i2v'], audio: 'optional', filmingStart: 'none', settings: 'p-video',
     durations: [1, 2, 3, 4, 5, 6, 8, 10], defaultDuration: 5, aspectRatios: ['16:9', '9:16', '4:3', '3:4', '3:2', '2:3', '1:1'],
+    lastsAs: 'audio', pricedAt: '720p',
     price: { rateId: 'replicate-p-video', model: 'prunaai/p-video', usdPerSecond: 0.02, label: 'P-Video 720p' },
   },
   {

@@ -53,7 +53,7 @@ import { observer } from '../state/observer.ts';
 import { getSessionWriters } from '../project/lifecycle/sessionWriters.ts';
 import { changeProjectSync, confirmCloudLink, handleReloadProject, pullProjectFromCloud, pushProjectToCloud } from '../project/lifecycle/cloud.ts';
 import { restoreLibraryItem } from '../project/lifecycle/restoreItem.ts';
-import { getEffectiveCostRates } from './effectiveCostRates.ts';
+import { getEffectiveCostRates, getListRates } from './effectiveCostRates.ts';
 
 // --- Render ---
 /** The page of the workspace shown. Each page reads its own values: an edit renders that page, not the shell. */
@@ -213,6 +213,7 @@ export const ImagePage = observer(function ImagePage() {
             currentProjectName={getProjectName()}
             currentProjectPath={projectPath}
             costRates={effectiveCostRates}
+            listRates={getListRates()}
             onAnimateImage={handleAnimateImage}
             runwayPendingTasks={videoRunwayPendingTasks}
             onRunwayPendingTasksChange={sessionWriters.setVideoRunwayPendingTasks}
@@ -239,6 +240,7 @@ export const VideoPage = observer(function VideoPage() {
             currentProjectName={getProjectName()}
             currentProjectPath={projectPath}
             costRates={effectiveCostRates}
+            listRates={getListRates()}
             seedImage={videoGenSeed}
             onConsumeSeed={() => setVideoGenSeed(null)}
             runwayPendingTasks={videoRunwayPendingTasks}
@@ -256,6 +258,7 @@ export const UpscalePage = observer(function UpscalePage() {
         <UpscaleWorkspace
             apiKeyReady={apiKeyReady}
             costRates={effectiveCostRates}
+            listRates={getListRates()}
             onAddGeneratedMedia={sessionWriters.addGeneratedMedia}
             mediaItems={mediaItems}
             references={references}

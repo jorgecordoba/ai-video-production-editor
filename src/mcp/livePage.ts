@@ -14,7 +14,7 @@
 import { useEffect, useRef } from 'react';
 import { registerLiveCommands } from './liveCommands';
 
-import { applySettings, snapshotSettings, type LivePageSpec } from './livePageCore';
+import { applySettings, approvalKey, snapshotSettings, type LivePageSpec } from './livePageCore';
 
 export type { LiveActionHelpers, LivePageSpec, LiveSetting } from './livePageCore';
 
@@ -57,6 +57,8 @@ export function useLivePage(ns: string, spec: LivePageSpec): void {
         const name = String(args.action ?? '');
         if (!specRef.current.actions[name]) throw new Error(`Unknown action "${name}".`);
         if (applySettings(specRef.current.settings, args.settings).length) await waitForCommit();
+        // Another call can have changed the page since the user said yes.
+        if (args.approved !== undefined && args.approved !== approvalKey(state().settings, state().info)) throw new Error('The page changed after the user said yes, so nothing was sent. Call again to ask with what is set now.');
         const result = await specRef.current.actions[name]((args.args as Record<string, unknown>) ?? {}, { waitForCommit });
         await waitForCommit();
         return { result: result ?? null, ...state() };

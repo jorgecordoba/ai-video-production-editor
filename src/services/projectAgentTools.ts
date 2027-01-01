@@ -62,6 +62,9 @@ const asStringArray = (value: unknown) => (Array.isArray(value) ? value.filter((
 const asNumber = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) ? value : undefined);
 
 /** The user said yes to a model and its settings (#153, src/app/agentPayments.ts). */
+/** The calls that run with a retry setting of their own, and the one of the user. */
+let refineCalls = 0;
+let ownAutoRefine = false;
 const CHANGED_SINCE_YES = 'Not made, and not paid: the project, the model or its settings changed after the user said yes. Call again to ask with the new ones.';
 
 /** A media URL from either `<kind>Url` or `<kind>Path` (the server turns paths into file:// URLs). */
@@ -1293,12 +1296,19 @@ export const createProjectAgentExecutor = (ctx: ProjectAgentContext): Record<str
     project_generate_shot_images: async (args: Record<string, unknown>) => {
       const shots = shotNumbers(args.shots);
       if (asString(args.model)) await switchModels({ imageModel: asString(args.model) });
-      if (typeof args.autoRefine === 'boolean') {
-        (await ctx.automation('storyboard')).setStoryboardOptions({ autoRefine: args.autoRefine });
-        for (let attempt = 0; attempt < 30 && (await ctx.automation('storyboard')).getStoryboardOptions().autoRefine !== args.autoRefine; attempt += 1) await ctx.settle();
+      const setAutoRefine = async (autoRefine: boolean) => {
+        (await ctx.automation('storyboard')).setStoryboardOptions({ autoRefine });
+        for (let attempt = 0; attempt < 30 && (await ctx.automation('storyboard')).getStoryboardOptions().autoRefine !== autoRefine; attempt += 1) await ctx.settle();
+      };
+      // Calls can overlap: the last one to end puts back what the user had.
+      const isOwn = typeof args.autoRefine === 'boolean';
+      if (isOwn) {
+        const { autoRefine } = (await ctx.automation('storyboard')).getStoryboardOptions();
+        if (!refineCalls) ownAutoRefine = autoRefine;
+        refineCalls += 1;
       }
       const results = [];
-      for (const shot of shots) {
+      try { if (isOwn) await setAutoRefine(args.autoRefine as boolean); for (const shot of shots) {
         if (typeof args.__isCancelled === 'function' && args.__isCancelled()) break;
         const before = state().shotPrompts.find((entry) => entry.shot === shot);
         if (!before) { results.push({ shot, ok: false, error: `No shot ${shot}.` }); continue; }
@@ -1315,6 +1325,10 @@ export const createProjectAgentExecutor = (ctx: ProjectAgentContext): Record<str
         } catch (error) {
           results.push({ shot, ok: false, error: shortError(error) });
         }
+      } } finally {
+        // The yes was for this call, and the retries are paid: the next one starts from the user's own setting.
+        if (isOwn) refineCalls -= 1;
+        if (isOwn && !refineCalls) await setAutoRefine(ownAutoRefine);
       }
       return { results, hint: 'Use project_view_image to look at a frame.' };
     },

@@ -27,6 +27,7 @@ const fakePage = () => {
   const dispose = registerLiveCommands({
     'upscale.state.get': () => ({ inputs: [], settings }),
     'upscale.estimate': (args) => ({ ...estimateFor(applySettingsArgs(settings, args), { kind: 'video', width: 1920, height: 1080, fps: 24, seconds: 6 }), mediaId: args.mediaId }),
+    'upscale.preview.estimate': (args) => ({ steps: [{ label: 'Topaz Image', paid: true }], output: { width: 3840, height: 2160 }, seconds: Number(args.lengthSeconds ?? 0), isOneFrame: !args.lengthSeconds, listUsd: 0.05, estimatedUsd: 0.0001 }),
     'upscale.input.add': (args) => { record('input')(args); return { inputId: `in-${args.mediaId}` }; },
     'upscale.settings.set': (args) => { settings = applySettingsArgs(settings, args); return { settings }; },
     'upscale.view.set': (args) => { record('view')(args); return { view: args }; },
@@ -108,7 +109,13 @@ test('page tools go through live commands; paid tools require confirm', async ()
 
     const queued = await mcp.call('upscale_queue_add', { mediaId: 'v1', confirm: true, scale: 2 });
     assert.equal(queued.mock, true);
+    // The page gets what the user read, to compare it right before it runs.
+    assert.match(String(page.calls.find(({ name }) => name === 'queue')!.args.approved), /^\{"output"/);
     await mcp.call('upscale_preview_render', { lengthSeconds: 0, confirm: true });
+    // The preview has its own model and price, and it is the provider's, not that of the project (#267).
+    assert.deepEqual(mcp.asked.at(-1)!.quote.details, ['A preview of one frame', 'Model: Topaz Image', 'Output: 3840×2160']);
+    assert.equal(mcp.asked.at(-1)!.quote.price, 'about $0.0500 for a preview of one frame, list price');
+    assert.match(String(page.calls.find(({ name }) => name === 'preview')!.args.approved), /"isOneFrame":true/);
     const list = await mcp.call('upscale_queue_list');
     assert.equal((list.jobs as unknown[]).length, 2);
     const cancel = await mcp.call('upscale_queue_cancel', { jobId: queued.jobId });

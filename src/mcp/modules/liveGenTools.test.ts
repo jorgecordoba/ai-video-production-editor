@@ -5,7 +5,7 @@ import './imageGenTools.ts';
 import './videoGenTools.ts';
 import { createMcpHarness, createTestContext } from '../mcpHarness.ts';
 import { registerLiveCommands } from '../liveCommands.ts';
-import { applySettings, snapshotSettings, type LiveSetting } from '../livePageCore.ts';
+import { applySettings, approvalKey, snapshotSettings, type LiveSetting } from '../livePageCore.ts';
 
 /** Simulates a mounted page that uses the live-page protocol. */
 function fakePage(ns: string, onAction: (action: string, args: Record<string, unknown>) => unknown) {
@@ -126,4 +126,34 @@ test('a paid button is pressed only after the yes of the user, who sees the mode
     assert.equal(answers, 5);
     assert.equal(pressed.length, 1, 'it kept changing');
   } finally { page.dispose(); mcp.dispose(); }
+});
+
+test('the question has what goes with the request, the list price, and what is left out; the page gets what was approved (#267)', async () => {
+  const { ctx } = createTestContext();
+  const settings: Record<string, unknown> = { prompt: 'A storm', modelId: 'flux-pro', ...Object.fromEntries(Array.from({ length: 25 }, (_, index) => [`filler${index}`, index])), directorScript: 'INT. BOAT' };
+  const info = { sends: ['Length: as long as its audio', 'Resolution: 4k', 'Audio: voice.mp3 (900 KB)'], listPrice: { usd: null, text: 'more than US$ 2.37' }, costEstimate: { providerUsd: 0.0001 } };
+  const sent: Array<Record<string, unknown>> = [];
+  const dispose = registerLiveCommands(Object.fromEntries(['image_gen', 'video_gen'].flatMap((ns) => [[`${ns}.get`, () => ({ settings, info })], [`${ns}.action`, (args: Record<string, unknown>) => { sent.push(args); return { result: null, settings, info }; }]])));
+  let swap: () => void = () => undefined;
+  let answers = 0;
+  const mcp = await createMcpHarness(ctx, () => { swap(); answers += 1; if (answers === 1) info.sends = ['Audio: other.mp3 (90000 KB)']; });
+  try {
+    await mcp.call('video_gen_generate', { confirm: true });
+    assert.deepEqual(mcp.asked[0].quote.details, ['Model: flux-pro', 'Length: as long as its audio', 'Resolution: 4k', 'Audio: voice.mp3 (900 KB)', 'Prompt: A storm']);
+    assert.equal(mcp.asked[0].quote.price, 'more than US$ 2.37', 'not the one of the rates of the project');
+    assert.equal(answers, 2, 'other audio is another question');
+    assert.equal(sent[0].approved, approvalKey(settings, info));
+    // Another picture with the same name is another question, and the text that is really sent is the one shown.
+    let swaps = 0;
+    Object.assign(info, { sendsKey: [1], promptSent: ['Kling films these 1 segments, not the prompt:', 'Segment 1: A wolf'] });
+    const before = mcp.asked.length;
+    swap = () => { swaps += 1; if (swaps === 1) Object.assign(info, { sendsKey: [2] }); };
+    await mcp.call('video_gen_generate', { confirm: true });
+    assert.equal(mcp.asked.length, before + 2);
+    assert.deepEqual(mcp.asked.at(-1)!.quote.details!.slice(-2), ['Kling films these 1 segments, not the prompt:', 'Segment 1: A wolf']);
+    await mcp.call('image_gen_director_plan', { confirm: true });
+    const { details } = mcp.asked.at(-1)!.quote;
+    assert.equal(details![0], 'directorScript: INT. BOAT');
+    assert.match(details!.at(-1)!, /^…and \d+ more settings/);
+  } finally { dispose(); mcp.dispose(); }
 });

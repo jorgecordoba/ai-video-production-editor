@@ -109,7 +109,7 @@ const Asked: React.FC<{ question: OpenQuestion; backend: Pick<StudioBackendClien
     <Frame title={title} waiting={waiting} describedBy="question-message question-footer">
       <>
         {message && <p id="question-message" className="font-semibold [overflow-wrap:anywhere]">{message}</p>}
-        {detail && <div tabIndex={0} role="region" aria-label="Details" className="min-h-0 overflow-y-auto whitespace-pre-wrap rounded-md border border-[var(--app-border)] p-2.5 text-[var(--app-text)] [overflow-wrap:anywhere]" data-testid="backend-question.detail">{detail}</div>}
+        {detail && <div tabIndex={0} role="region" aria-label="Details" className="min-h-0 overflow-y-auto whitespace-pre-wrap rounded-md border border-[var(--app-border)] p-2.5 text-[var(--app-text)] [overflow-wrap:anywhere]" data-testid="backend-question.detail">{detail.split('\n').map((line, index) => <div key={index} className={lineStyle(line)}>{line}</div>)}</div>}
         {footer && <p id="question-footer" className="font-semibold break-words">{footer}</p>}
         {pick && <FolderPicker question={question} folders={backend.folders!} onChoose={setChosen} />}
         {checkbox && <label className="flex items-start gap-2 text-xs"><input type="checkbox" className="mt-0.5" checked={remember} onChange={(event) => setRemember(event.target.checked)} />{checkbox}</label>}
@@ -122,6 +122,9 @@ const Asked: React.FC<{ question: OpenQuestion; backend: Pick<StudioBackendClien
     </Frame>
   );
 };
+
+/** A step ("- "), what it has ("· "), and the words above a group of them. An empty line keeps its height. */
+const lineStyle = (line: string) => (line.startsWith('- ') ? 'mt-1.5 font-medium' : line.startsWith('· ') ? 'pl-4 text-xs app-muted' : /^[^:]+:$/.test(line) ? 'mt-3 first:mt-0 font-semibold' : 'min-h-[1em]');
 
 const LAST_FOLDER = 'studio-last-folder';
 const lastFolder = () => { try { return localStorage.getItem(LAST_FOLDER) ?? undefined; } catch { return undefined; } };

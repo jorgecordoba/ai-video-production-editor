@@ -1,7 +1,5 @@
 import type { MediaItem, ShotContinuityReview, ShotPrompt } from '../types';
-import type { LabelledFilmingImage, ShotFilmingReference } from '../utils/filmingShotReferences';
 import type { RunwayImageMode } from '../services/runwayVideoRequest';
-import type { AudioReference } from '../utils/audioReferences';
 import type { FilmingReviewImage, FilmingReviewRequest, FilmingTakeRecord } from '../utils/filmingReview';
 import type { RunwayVideoModelId } from '../services/runwayVideoModels';
 import type { FilmingVideoModel } from './models.ts';
@@ -31,10 +29,10 @@ import { isGeminiEmbedding2Configured } from '../services/geminiEmbeddingService
 import { stripContinuityAnchorClauses, withoutCastIdentityCopies } from '../utils/shotCast';
 import { generateMotionPromptForShot, refineFilmingPromptForContinuity } from '../services/geminiService';
 import { promptStyleGuide } from '../services/promptStyle';
-import { enabledExtraReferences, purposeForReference, renumberImageMentions, withoutDuplicateContent } from '../utils/filmingShotReferences';
+import { type LabelledFilmingImage, type ShotFilmingReference, enabledExtraReferences, purposeForReference, renumberImageMentions, withoutDuplicateContent } from '../utils/filmingShotReferences';
 import { getBase64FromUrl } from '../utils/helpers';
 import { isOfferableLibraryAudioUrl, isSendableReferenceImageUrl } from '../utils/libraryImages';
-import { audioReferencePayloads, filmingModelTakesAudio, formatClipLength, isPublicHttpsUrl, planShotAudioReferences } from '../utils/audioReferences';
+import { type AudioReference, audioReferencePayloads, filmingModelTakesAudio, formatClipLength, isPublicHttpsUrl, planShotAudioReferences } from '../utils/audioReferences';
 import { pickVideoModel } from '../utils/modelAutoSelect';
 import { pickVideoAspect, pickVideoDuration, videoModelSpec } from '../services/videoModels';
 import { runwayInputImageCount } from '../services/runwayVideoRequest';
@@ -50,6 +48,7 @@ import { takesOf, withVideoVersions } from '../utils/shotTakes';
 import { rememberStart } from '../state/store.ts';
 import { formatShotLabel, getPreviousShotMap } from './scenes.ts';
 import { reviewGate } from './reviewGate.ts';
+import { measureTake } from './takeFiles.ts';
 import { filmingCostLabel, filmingPriceTitle, resolveShotFilmingSettings, shotFilmingDurationSeconds } from './filmingSettings.ts';
 import {
     composeShotFilmingPrompt,
@@ -417,12 +416,13 @@ export const handleGenerateShotVideo = async (shotNumber: number, opts: { confir
                     .filter((ref) => ref.enabled !== false && ref.url && ref.url !== referenceImageUrl && !promptWrittenFor.some((image) => image.url === ref.url))
                     .map((ref) => [ref.url, ref.label])).values()]
                 : [];
+            const take = await measureTake(activeForReview, secondsFor(activeForReview), { voiceUrl: voiceoverPayload && shot.voiceoverUrl, motionUrl: resolvedMotionReferenceUrl });
             const request: FilmingReviewRequest = {
                 shotLabel: asStarted(() => formatShotLabel(shot)),
                 requestedModel: videoModel,
                 model: activeForReview,
                 modelLabel: FILMING_VIDEO_MODEL_OPTIONS.find((option) => option.id === activeForReview)?.label || activeForReview,
-                durationSeconds: secondsFor(activeForReview),
+                durationSeconds: take.seconds, durationLabel: take.label,
                 prompt: finalTextFor(activeForReview, firstPassPrompt),
                 // Unticking a reference rewrites the REFERENCE IMAGES line the same way the render does.
                 promptFor: (excludedUrls) => {
@@ -448,15 +448,15 @@ export const handleGenerateShotVideo = async (shotNumber: number, opts: { confir
                 motionReferences: sentMotionReferencesFor(activeForReview),
                 boundElements: [],
                 extraPasses: shouldAutoRefineFilmingContinuity ? FILMING_CONTINUITY_AUTO_REFINE_MAX_ATTEMPTS - 1 : 0,
-                costPerTake: asStarted(() => filmingCostLabel(activeForReview, filming, secondsFor(activeForReview), runwayImageCount(reviewImages), Boolean(burstPrompt))),
+                costPerTake: asStarted(() => filmingCostLabel(activeForReview, filming, secondsFor(activeForReview), runwayImageCount(reviewImages), Boolean(burstPrompt), take.files)),
                 costTitle: asStarted(() => filmingPriceTitle(activeForReview, filming, Boolean(burstPrompt))),
-                costFor: (excludedUrls) => asStarted(() => filmingCostLabel(activeForReview, filming, secondsFor(activeForReview), runwayImageCount(reviewImages.filter((image) => image.kind !== 'reference' || !excludedUrls.includes(image.url))), Boolean(burstPrompt))),
+                costFor: (excludedUrls) => asStarted(() => filmingCostLabel(activeForReview, filming, secondsFor(activeForReview), runwayImageCount(reviewImages.filter((image) => image.kind !== 'reference' || !excludedUrls.includes(image.url))), Boolean(burstPrompt), take.files)),
                 notes: [
                     ...contextMemoryNote(filmingContextImageSuggestions, reviewImages),
                     ...(filmingContinuityAnchors.length ? [`Continuity anchors added to the text: ${filmingContinuityAnchors.join(', ')}.`] : []),
                     ...(isKlingFalVideoModel && klingMultiPrompt?.length ? ['Kling films the multi-shot segments of the Advanced settings instead of this text: editing it changes nothing. In them, the images are @Element1, @Element2 … in the order shown.'] : []),
                     ...(activeForReview === GEMINI_OMNI_FLASH_MODEL && hasReferences && referencePayload ? [`${GEMINI_OMNI_MIX_NOTE} Untick the references to send only the frames.`] : []),
-                    ...(videoModelSpec(activeForReview)?.audio === 'required' ? [`The video lasts as long as the voice, and is paid by the second: the price is for ${secondsFor(activeForReview)} s.`] : []),
+                    ...take.notes,
                     ...(omniLeftOut.length ? [`Not sent, over the ${GEMINI_OMNI_MAX_IMAGES} images this model takes (frames included): ${omniLeftOut.join(', ')}.`] : []),
                     ...(hasReferences ? ['Unticking a reference also updates the reference images named in the text (unless you edited the text).'] : []),
                 ],

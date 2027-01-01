@@ -173,6 +173,7 @@ export const createStudioAgentRuntime = ({
 
       if (!isEnabled()) {
         const detail = 'Studio Agent is in manual mode. Enable Agent Mode in settings to run agent actions.';
+        pendingExecution = null; // with the approval that showed it: a later yes must not run it
         setState((prev) => ({
           ...prev,
           status: 'error',
@@ -231,6 +232,7 @@ export const createStudioAgentRuntime = ({
       }
 
       const before = getSnapshot();
+      pendingExecution = null;
       setState({
         status: 'planning',
         capabilityId,

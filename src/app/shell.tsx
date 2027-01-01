@@ -46,7 +46,6 @@ import {
     setUiMode,
 } from './appState.ts';
 import {
-    approveStudioAgentAction,
     getActiveStudioAgentTask,
     handleManualWorkspaceSwitch,
     rejectStudioAgentAction,
@@ -57,6 +56,7 @@ import { observer } from '../state/observer.ts';
 import { getProjectSession, getTimelineTracks } from '../project/session.ts';
 import { assistantToolExecutor } from './agentPayments.ts';
 import { getAssistantContext, handleAssistantTurnStart } from './assistantContext.ts';
+import { approveFromPanel } from './agentPayments.ts';
 import { getAssistantTools } from './assistantTools.ts';
 import { directorToolExecutor, directorTools } from './shortcuts.tsx';
 
@@ -212,7 +212,7 @@ export const AppHeader = observer(function AppHeader() {
                         showQuickActions={false}
                         onExecute={studioAgent.execute}
                         onResumeTaskQueue={() => resumeStudioAgentTaskQueue()}
-                        onApprovePending={approveStudioAgentAction}
+                        onApprovePending={approveFromPanel}
                         onRejectPending={() => rejectStudioAgentAction()}
                     />
                 </div>

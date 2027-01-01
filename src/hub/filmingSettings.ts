@@ -13,6 +13,7 @@ import {
 } from '../services/geminiOmniVideo';
 import { priceUpdatedText } from '../utils/providerPrices';
 import { videoLength, videoModelRate, videoModelSpec } from '../services/videoModels';
+import { takeFollows, takePrice, type TakePrice } from '../utils/takePrice.ts';
 import { rateTitle } from '../utils/generationPricing';
 import { getListRates } from '../app/effectiveCostRates.ts';
 import { derived } from '../state/store.ts';
@@ -94,14 +95,34 @@ const listRate = (model: string) => {
     return rate && rate.kind === 'video' && rate.unitLabel === 'second' && rate.unitCost > 0 ? rate : null;
 };
 
-/** What a take costs in US$, or null: Runway bills credits, and Auto picks its model when the shot is filmed. */
-export const filmingTakeUsd = (model: string, filming: FilmingModelSettings, seconds: number): number | null => {
-    if (model === GEMINI_OMNI_FLASH_MODEL) return geminiOmniUsdPerSecond(geminiOmniResolutionOrDefault(filming.geminiOmniResolution)) * seconds;
-    const rate = listRate(model);
-    return rate && Math.round(rate.unitCost * seconds * 1e5) / 1e5; // 0.473 × 5 is 2.3649999…, and the Video page says 2.37
+/** The files of a shot that can decide how long its take is. Seconds: undefined when nobody measured them. */
+export type TakeFiles = { hasAudio?: boolean; audioSeconds?: number; videoSeconds?: number };
+
+/** The resolution of the models that let it be chosen here. */
+const chosenResolution = (model: string, filming: FilmingModelSettings): string | undefined => {
+    const group = videoModelSpec(model)?.settings;
+    return group === 'ltx-2.3-fast' || group === 'ltx-2.3-pro' ? filming.ltxResolution : group === 'p-video' ? filming.pVideoResolution : undefined;
 };
 
-export const filmingCostLabel = (model: string, filming: FilmingModelSettings, seconds: number, imageCount: number, burst: boolean): string | null => {
+/** What decides the length of a take in place of the chosen one, and that length when it is known. */
+export const filmingTakeLength = (model: string, seconds: number, files: TakeFiles = {}) => {
+    const follows = takeFollows(videoModelSpec(model), Boolean(files.hasAudio));
+    const measured = follows === 'audio' ? files.audioSeconds : files.videoSeconds;
+    return { follows, seconds: !follows ? seconds : measured && Number.isFinite(measured) && measured > 0 ? measured : null };
+};
+
+const filmingListPrice = (model: string, filming: FilmingModelSettings, seconds: number, files?: TakeFiles): TakePrice | null => {
+    const rate = listRate(model);
+    return rate && takePrice({ spec: videoModelSpec(model), usdPerSecond: rate.unitCost, resolution: chosenResolution(model, filming), ...filmingTakeLength(model, seconds, files) });
+};
+
+/** What a take costs in US$, or null: Runway bills credits, Auto picks its model when the shot is filmed, and of some takes only a part is known. */
+export const filmingTakeUsd = (model: string, filming: FilmingModelSettings, seconds: number, files?: TakeFiles): number | null => {
+    if (model === GEMINI_OMNI_FLASH_MODEL) return geminiOmniUsdPerSecond(geminiOmniResolutionOrDefault(filming.geminiOmniResolution)) * seconds;
+    return filmingListPrice(model, filming, seconds, files)?.usd ?? null;
+};
+
+export const filmingCostLabel = (model: string, filming: FilmingModelSettings, seconds: number, imageCount: number, burst: boolean, files?: TakeFiles): string | null => {
     const { currentPrices } = app.get();
     void currentPrices;
     if (model === GEMINI_OMNI_FLASH_MODEL) {
@@ -109,8 +130,8 @@ export const filmingCostLabel = (model: string, filming: FilmingModelSettings, s
         return `about US$ ${(geminiOmniUsdPerSecond(resolution) * seconds).toFixed(2)} on your Gemini key (${seconds} s at ${resolution === '4k' ? '4K' : resolution}, Google's list price)`;
     }
     const credits = filmingTakeCredits(model, filming, seconds, imageCount, burst);
-    const usd = credits === null ? filmingTakeUsd(model, filming, seconds) : null;
-    if (usd !== null) return `about US$ ${usd.toFixed(2)} (${seconds} s, list price)`;
+    const listed = credits === null ? filmingListPrice(model, filming, seconds, files) : null;
+    if (listed) return listed.text;
     return credits === null ? null : `about ${credits} Runway credits (~US$ ${(credits * 0.01).toFixed(2)})`;
 };
 

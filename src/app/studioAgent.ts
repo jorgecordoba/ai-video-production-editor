@@ -1,5 +1,5 @@
 import { offered } from '../config/offered.ts';
-import type { MediaItem, ScriptLength, StudioAgentActor, StudioAgentSnapshot, StudioAgentTask, Workspace } from '../types';
+import type { MediaItem, ScriptLength, StudioAgentActor, StudioAgentCapabilityId, StudioAgentSnapshot, StudioAgentTask, Workspace } from '../types';
 import { findCreativeDNASceneOverride, resolveCreativeDNAProfile } from '../services/creativeDnaService';
 import { createStudioAgentRuntime } from './studioAgentRuntime';
 import { searchBrave } from '../services/braveSearchService';
@@ -13,7 +13,7 @@ import {
 } from '../services/studioAgentTaskService';
 import { derived } from '../state/store.ts';
 import { getSessionWriters } from '../project/lifecycle/sessionWriters.ts';
-import { getTimelineClips, getTimelineTracks, projectStore, setMediaItems, setShotPrompts } from '../project/session.ts';
+import { getProjectSession, getTimelineClips, getTimelineTracks, projectStore, setMediaItems, setShotPrompts } from '../project/session.ts';
 import { getActiveProfile, getProjectName } from './access.ts';
 import {
     app,
@@ -36,6 +36,9 @@ export type StudioAgentTaskRunResult = {
     taskId?: string;
     needsApproval?: boolean;
 };
+
+/** What a step would run with now, for the yes that covers several steps (agentPayments.ts, which needs this file first). */
+export const describeStepRef: { current: ((capabilityId: StudioAgentCapabilityId, input: Record<string, unknown>) => string | null) | null } = { current: null };
 
 export const studioAgentRunningTaskIdRef: { current: string | null } = { current: null };
 
@@ -345,6 +348,9 @@ export const ensureAssistantAgentAccess = () => {
     return { ok: true as const };
 };
 
+/** `isApproved`: false for a step that would now run with another model than the one the user read (agentPayments.ts). */
+type RunOptions = { initiatedByAssistant?: boolean; isApproved?: (capabilityId: StudioAgentCapabilityId, input: Record<string, unknown>) => boolean };
+
 export const findIncompleteStudioAgentTask = () => {
     const { studioAgentActiveTaskId } = app.get();
     const tasks = app.now().studioAgentTasks;
@@ -359,7 +365,7 @@ export const findIncompleteStudioAgentTask = () => {
 
 export const resumeStudioAgentTask = async (
     requestedTaskId?: string,
-    options?: { initiatedByAssistant?: boolean },
+    options?: RunOptions,
 ): Promise<StudioAgentTaskRunResult> => {
     const { startupPreferences } = app.get();
     const targetTask = requestedTaskId
@@ -404,9 +410,18 @@ export const resumeStudioAgentTask = async (
 
     setStudioAgentActiveTaskId(targetTask.id);
     studioAgentRunningTaskIdRef.current = targetTask.id;
+    const session = getProjectSession();
+    /** What is left waits for another yes. */
+    const pause = (taskId: string, message: string): StudioAgentTaskRunResult => {
+        setStudioAgentApprovalBundle(null);
+        patchStudioAgentTaskWithSummary(taskId, (task) => patchStudioAgentTask(task, { status: 'awaiting_approval', approvalRequest: null }));
+        return { success: false, taskId, message };
+    };
 
     try {
         while (true) {
+            // Its steps were for the project that was open.
+            if (getProjectSession() !== session) return pause(targetTask.id, 'Another project was opened, so the run stopped. Nothing more was paid.');
             const currentTask = app.now().studioAgentTasks.find((task) => task.id === targetTask.id) || null;
             if (!currentTask) {
                 return { success: false, taskId: targetTask.id, message: 'Studio Agent run was not found.' };
@@ -447,6 +462,10 @@ export const resumeStudioAgentTask = async (
                 continue;
             }
 
+            if (options?.isApproved && !options.isApproved(nextStep.capabilityId, nextStep.input || {})) {
+                return pause(currentTask.id, `${nextStep.title}: the model or its settings changed after the user said yes, so the run stopped. Resume it to ask again.`);
+            }
+
             patchStudioAgentTaskWithSummary(currentTask.id, (task) => {
                 const taskWithRunningStep = patchStudioAgentTaskStep(task, nextStep.id, {
                     status: 'running',
@@ -465,10 +484,16 @@ export const resumeStudioAgentTask = async (
             ) as { ok?: boolean; needsApproval?: boolean; detail?: string; cancelled?: boolean };
 
             if (rawResult.needsApproval) {
+                const bundle = app.now().studioAgentApprovalBundle;
+                // Only what the user read: with other shots, another model or another price, this step asks for itself.
                 const canAutoApproveWithBundle =
                     startupPreferences.studioAgentApprovalMode !== 'every_action'
-                    && app.now().studioAgentApprovalBundle?.taskId === currentTask.id
-                    && app.now().studioAgentApprovalBundle?.autoApproveRemaining;
+                    && bundle?.taskId === currentTask.id
+                    && bundle.autoApproveRemaining
+                    && bundle.projectSession === getProjectSession()
+                    && Boolean(bundle.approvedSteps[nextStep.id])
+                    && bundle.approvedSteps[nextStep.id] === describeStepRef.current?.(nextStep.capabilityId, nextStep.input || {});
+                if (bundle && !canAutoApproveWithBundle) setStudioAgentApprovalBundle(null);
 
                 if (canAutoApproveWithBundle) {
                     rawResult = await studioAgent.approvePending() as {
@@ -539,7 +564,7 @@ export const runStudioAgentProjectWorkflow = async (payload?: {
     storyboardLimit?: number;
     includeVideos?: boolean;
     videoLimit?: number;
-}): Promise<StudioAgentTaskRunResult> => {
+}, isApproved?: RunOptions['isApproved']): Promise<StudioAgentTaskRunResult> => {
     const { storyBible } = projectStore.get();
     const existingTask = findIncompleteStudioAgentTask();
     if (existingTask) {
@@ -571,7 +596,7 @@ export const runStudioAgentProjectWorkflow = async (payload?: {
         replaceStudioAgentTasks([...app.now().studioAgentTasks, task]);
         setStudioAgentActiveTaskId(task.id);
         setStudioAgentApprovalBundle(null);
-        return resumeStudioAgentTask(task.id, { initiatedByAssistant: true });
+        return resumeStudioAgentTask(task.id, { initiatedByAssistant: true, isApproved });
     } catch (error) {
         return {
             success: false,
@@ -581,7 +606,7 @@ export const runStudioAgentProjectWorkflow = async (payload?: {
 };
 
 export const resumeStudioAgentTaskQueue = async (
-    options?: { initiatedByAssistant?: boolean },
+    options?: RunOptions,
 ): Promise<StudioAgentTaskRunResult> => {
     return resumeStudioAgentTask(undefined, options);
 };
@@ -590,19 +615,8 @@ export const approveStudioAgentAction = async () => {
     const { startupPreferences, studioAgentAssistantControlActive } = app.get();
     const studioAgentState = studioAgent.getState();
     const pendingApproval = studioAgentState.pendingApproval;
-    if (!pendingApproval) {
-        const rawResult = await studioAgent.approvePending() as {
-            ok?: boolean;
-            detail?: string;
-            needsApproval?: boolean;
-        };
-        return {
-            success: rawResult.ok !== false,
-            needsApproval: rawResult.needsApproval === true,
-            capabilityId: 'navigate_workspace',
-            message: rawResult.detail || 'Studio Agent action finished.',
-        };
-    }
+    // What ran without one would be something that nobody is shown.
+    if (!pendingApproval) return { success: false, needsApproval: false, capabilityId: 'navigate_workspace' as const, message: 'No approval is pending.' };
 
     const capabilityId = pendingApproval.capabilityId;
     const taskId = pendingApproval.taskId;
@@ -620,6 +634,10 @@ export const approveStudioAgentAction = async () => {
             createdAt: pendingApproval.createdAt,
             approvedAt: new Date().toISOString(),
             autoApproveRemaining: true,
+            projectSession: getProjectSession(),
+            approvedSteps: Object.fromEntries((task?.steps ?? []).flatMap((step) => (
+                step.capabilityId && describeStepRef.current ? [[step.id, describeStepRef.current(step.capabilityId, step.input || {})]] : []
+            ))),
         });
     }
 

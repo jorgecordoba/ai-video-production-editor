@@ -137,7 +137,9 @@ export const aiToolExecutor = {
         storyboardLimit,
         includeVideos,
         videoLimit,
+        __isApproved,
     }: {
+        __isApproved?: (capabilityId: StudioAgentCapabilityId, input: Record<string, unknown>) => boolean;
         prompt?: string;
         length?: ScriptLength;
         mode?: 'fast' | 'slow';
@@ -160,7 +162,7 @@ export const aiToolExecutor = {
             videoLimit: typeof videoLimit === 'number' && Number.isFinite(videoLimit)
                 ? videoLimit
                 : undefined,
-        });
+        }, __isApproved);
         return {
             success: result.success,
             needsApproval: result.needsApproval,
@@ -168,8 +170,8 @@ export const aiToolExecutor = {
             message: result.message,
         };
     },
-    studioAgentResumeTaskQueue: async () => {
-        const result = await resumeStudioAgentTaskQueue({ initiatedByAssistant: true });
+    studioAgentResumeTaskQueue: async ({ __isApproved }: { __isApproved?: (capabilityId: StudioAgentCapabilityId, input: Record<string, unknown>) => boolean } = {}) => {
+        const result = await resumeStudioAgentTaskQueue({ initiatedByAssistant: true, isApproved: __isApproved });
         return {
             success: result.success,
             needsApproval: result.needsApproval,

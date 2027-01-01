@@ -468,6 +468,10 @@ export type StudioAgentApprovalBundle = {
   createdAt: string;
   approvedAt: string;
   autoApproveRemaining: boolean;
+  /** The project the yes was for. */
+  projectSession: number;
+  /** What each step would have run with when the user said yes, by its id. */
+  approvedSteps: Record<string, string | null>;
 };
 
 export type StudioNodeCapability =

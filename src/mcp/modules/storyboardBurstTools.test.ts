@@ -87,6 +87,9 @@ test('storyboard_burst_* tools: list, prepare (free), scene (paid, confirm), sta
 
     const started = await mcp.call('storyboard_burst_scene', { sceneNumber: 1, modelId: 'minimax-h3-fal', continuity: 'a woman in a red coat at a kitchen table', confirm: true, wait: true });
     assert.equal(started.ok, true, String(started.message));
+    const { details, basis } = mcp.asked.at(-1)!.quote;
+    assert.ok(details!.some((line) => line.startsWith('Start frame: shot 1')) && details!.some((line) => line.startsWith('Prompt: ')), String(details));
+    assert.match(basis!, /a woman in a red coat/, 'what changes meanwhile is asked again (#267)');
     assert.equal(started.status, 'ready');
     assert.equal(generated[0].modelId, 'minimax-h3-fal');
     assert.equal(generated[0].durationSeconds, 5);

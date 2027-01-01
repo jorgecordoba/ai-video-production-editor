@@ -1,3 +1,4 @@
+import { addressNumber, quotedName } from '../utils/quotedName.ts';
 import { allowLibraryItem } from '../mcp/libraryItem';
 import { backend } from '../backend/client.ts';
 import { RunwayPendingTasksNotice } from '../components/filming/RunwayPendingTasksNotice';
@@ -20,7 +21,7 @@ import { PresetMiniTiles } from './imageGen/PresetMiniTiles';
 import { ReferenceTray, type ReferencePickSource } from './imageGen/ReferenceTray';
 import { findImageEditVariant, formatAspectRatio, resolveSupportedAspectRatio, runningJobCount } from './imageGen/imageGenModelUtils';
 import { CAMERA_PRESETS, LENS_PRESETS } from '../data/cameraData';
-import { estimateGenerationCost, formatUnitSummary, formatUsd, rateTitle, resolveCostRate } from '../utils/generationPricing';
+import { estimateGenerationCost, formatUnitSummary, formatUsd, projectRateNote, rateTitle, resolveCostRate } from '../utils/generationPricing';
 import { BYTEPLUS_MODELS } from '../services/byteplusService';
 import { imagePrice, imagePriceTitle } from '../utils/imagePrices';
 import { ratePrice } from '../utils/providerPrices';
@@ -74,6 +75,8 @@ interface ImageGenerationWorkspaceProps {
   currentProjectName?: string | null;
   currentProjectPath?: string | null;
   costRates?: CostRate[];
+  /** The provider's prices alone, for the questions to the user. */
+  listRates?: CostRate[];
   onAnimateImage?: (item: MediaItem) => void;
   productionFormatId?: ProductionFormatId | null;
   /** The project's task list; Runway image tasks not collected are shown here (#35). */
@@ -702,6 +705,7 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
   currentProjectName,
   currentProjectPath,
   costRates = [],
+  listRates = costRates,
   onAnimateImage,
   productionFormatId,
   runwayPendingTasks,
@@ -1013,15 +1017,11 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
   const shownImageSize = isRunwayImageModel(modelId) ? runwayImageOutputLabel(modelId, imageSize, effectiveAspectRatio) : imageSize;
   // The references the send really attaches: the tray plus characters tagged with @Name, deduplicated
   // and cut to the model's limit (as in the generate handler), so Runway's per-reference price counts them (#34).
-  const sentReferenceCount = useMemo(() => {
-    if (!supportsReferences) return 0;
+  const taggedCharacters = useMemo(() => {
     const tags = new Set((finalPrompt.match(/@[\w-]+/g) || []).map((tag) => tag.toLowerCase()));
-    const urls = new Set(activeReferences.map((ref) => ref.url));
-    characterReferences.forEach((char) => {
-      if (char.imageUrl && tags.has(`@${char.name.replace(/\s+/g, '').toLowerCase()}`)) urls.add(char.imageUrl);
-    });
-    return Math.min(urls.size, referenceLimit);
-  }, [modelId, finalPrompt, activeReferences, characterReferences, referenceLimit]);
+    return characterReferences.flatMap((char) => (char.imageUrl && tags.has(`@${char.name.replace(/\s+/g, '').toLowerCase()}`) ? [{ url: char.imageUrl }] : []));
+  }, [finalPrompt, characterReferences]);
+  const sentReferenceCount = supportsReferences ? Math.min(new Set([...activeReferences, ...taggedCharacters].map(({ url }) => url)).size, referenceLimit) : 0;
   const currentPrices = usePricesVersion();
   const imageHost = resolveImageModelHost(modelId, liveImageModelEnv({ geminiReplicateFallback: true })).host;
   // The provider's price for this size and these references (#73); null: the cost rate below is used.
@@ -1029,18 +1029,18 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
     () => imageWorkspacePrice(modelId, { imageSize, aspectRatio: effectiveAspectRatio, images: sentReferenceCount, host: imageHost, lora: Boolean(supportsLora && loraUrl.trim()) }),
     [modelId, imageSize, effectiveAspectRatio, sentReferenceCount, imageHost, supportsLora, loraUrl, currentPrices],
   );
-  const generationCostEstimate = useMemo(() => {
+  const [generationCostEstimate, listCostEstimate] = useMemo(() => [costRates, listRates].map((rates) => {
     // Runway: its list price in credits (references can add to it; #34).
     if (isRunwayImageModel(modelId)) {
       const runway = estimateRunwayImageCost(modelId, imageSize, effectiveAspectRatio, sentReferenceCount);
-      return estimateGenerationCost({ rates: costRates, provider: 'runway', kind: 'image', model: RUNWAY_CREDITS_USAGE_MODEL, units: runway.credits });
+      return estimateGenerationCost({ rates, provider: 'runway', kind: 'image', model: RUNWAY_CREDITS_USAGE_MODEL, units: runway.credits });
     }
     const pricing = imagePricingOn(modelId, imageHost);
     if (!pricing) return null;
     // With a LoRA these run on another model, whose price the app does not know.
     if ((modelId === 'z-image' || modelId === 'z-turbo') && loraUrl.trim()) return null;
-    return imageCostEstimate(costRates, pricing, providerPrice?.usd, fallbackSizeUnits(modelId, imageSize));
-  }, [modelId, imageSize, costRates, effectiveAspectRatio, sentReferenceCount, imageHost, providerPrice, loraUrl, currentPrices]);
+    return imageCostEstimate(rates, pricing, providerPrice?.usd, fallbackSizeUnits(modelId, imageSize));
+  }), [modelId, imageSize, costRates, listRates, effectiveAspectRatio, sentReferenceCount, imageHost, providerPrice, loraUrl, currentPrices]);
   // Whose price it is and the day it was read (#73).
   const generationPriceNote = isRunwayImageModel(modelId)
     ? imagePriceTitle(imagePrice(modelId, { imageSize, aspectRatio: effectiveAspectRatio, images: sentReferenceCount }))
@@ -2764,6 +2764,18 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
       supportsSize,
       supportsLora,
       costEstimate: generationCostEstimate,
+      listPrice: modelId === 'auto' ? { usd: null, text: 'not known until Auto picks a model; the provider bills it' } : listCostEstimate && { usd: listCostEstimate.providerUsd, text: `about ${formatUsd(listCostEstimate.providerUsd)} for one image, list price` },
+      sends: [
+        ...(activeReferences.length ? [`Reference images: ${activeReferences.slice(0, referenceLimit).map((item) => quotedName(item.name || 'image')).join(', ')}`] : []),
+        ...(sentReferenceCount > activeReferences.length ? [`Pictures of the characters named in the prompt: ${sentReferenceCount - activeReferences.length}`] : []),
+        ...(moodboard.length ? [`Moodboard: ${moodboard.length} image${moodboard.length === 1 ? '' : 's'}`] : []),
+        ...(supportsSize ? [`Size: ${shownImageSize}`] : []),
+        ...(supportsLora && loraUrl.trim() ? [`LoRA: ${loraUrl.trim()}`] : []),
+        ...(negativePrompt.trim() ? [`Negative prompt: ${negativePrompt.trim()}`] : []),
+      ],
+      sendsKey: [activeReferences, moodboard, taggedCharacters].map((items) => items.map(({ url }) => addressNumber(url))),
+      // With the style and the camera of the page.
+      ...(finalPrompt.trim() ? { promptSent: [`Prompt: ${finalPrompt}`] } : {}),
       references: contextReferences.map(({ id, url, name }, index) => ({ id, name, url: url.startsWith('blob:') || url.startsWith('data:') ? 'local file' : url, used: supportsReferences && index < referenceLimit })),
       moodboard: moodboard.map(({ id }) => ({ id })),
       activeJobs,
@@ -3160,6 +3172,7 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
                           {supportsReferences ? ` · ${activeReferences.length} ref${activeReferences.length === 1 ? '' : 's'}` : ''}
                         </span>
                       </div>
+                      {projectRateNote(generationCostEstimate, listCostEstimate) && <p className="mt-1 text-[11px] app-muted" data-automation-id="image-gen.rate-note">{projectRateNote(generationCostEstimate, listCostEstimate)}</p>}
                       {status && (
                         <div className="mt-2 text-xs text-gray-300" data-automation-id="image-gen.status">{status}</div>
                       )}

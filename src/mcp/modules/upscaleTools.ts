@@ -129,12 +129,31 @@ export const askedRange = (args: Record<string, unknown>, input: { kind: string;
   return clampRange({ start: typeof args.in === 'number' ? args.in : start, end: typeof args.out === 'number' ? args.out : end }, input.duration, input.fps || 24);
 };
 
+/** What is paid, and the size it makes. */
+const stepsOf = ({ steps, output }: Record<string, unknown>): string[] => [
+  ...(Array.isArray(steps) ? steps as Array<{ label?: string; paid?: boolean }> : []).filter(({ paid }) => paid).map(({ label }) => `Model: ${label}`),
+  ...(output ? [`Output: ${(output as { width: number }).width}×${(output as { height: number }).height}`] : []),
+];
+
+/** By the arguments of the call: the estimate when the user was asked last. The page compares it before it runs. */
+const approved = new WeakMap<object, string>();
+const approve = (args: object, estimate: unknown) => { approved.set(args, JSON.stringify(estimate)); return approved.get(args)!; };
+const withApproved = (args: Record<string, unknown>) => (approved.has(args) ? { ...args, approved: approved.get(args) } : args);
+
 /** The estimate of the page for these settings and its input. */
 const upscaleQuote = async (args: Record<string, unknown>, ctx: StudioToolContext): Promise<PaidQuote> => {
   const estimate = await live(ctx, 'upscale.estimate', args);
-  const { estimatedUsd, seconds } = estimate;
+  const { listUsd, seconds } = estimate;
   const length = typeof seconds === 'number' && seconds > 0 ? `${Number(seconds.toFixed(2))} s, ` : '';
-  return { basis: JSON.stringify(estimate), price: typeof estimatedUsd === 'number' ? `about ${formatUsd(estimatedUsd)} for the whole range (${length}In to Out); a preview is a part of it` : null };
+  return { basis: approve(args, estimate), price: typeof listUsd === 'number' ? `about ${formatUsd(listUsd)} for the whole range (${length}In to Out), list price` : null, details: stepsOf(estimate) };
+};
+
+/** A preview can run on another model than the export, and is a part of it: it has a price of its own (#267). */
+const previewQuote = async (args: Record<string, unknown>, ctx: StudioToolContext): Promise<PaidQuote> => {
+  const estimate = await live(ctx, 'upscale.preview.estimate', args);
+  const { listUsd, seconds, isOneFrame } = estimate;
+  const length = typeof seconds === 'number' && seconds > 0 ? `a preview of ${Number(seconds.toFixed(2))} s` : isOneFrame ? 'a preview of one frame' : 'a preview of the image';
+  return { basis: approve(args, estimate), price: typeof listUsd === 'number' ? `about ${formatUsd(listUsd)} for ${length}, list price` : null, details: [`${length[0].toUpperCase()}${length.slice(1)}`, ...stepsOf(estimate)] };
 };
 
 export const UPSCALE_TOOL_MODULE: StudioToolModule = {
@@ -246,10 +265,10 @@ export const UPSCALE_TOOL_MODULE: StudioToolModule = {
           confirm: { type: 'boolean', description: 'Must be true (spends provider credits).' },
         },
       },
-      quote: upscaleQuote,
+      quote: previewQuote,
       handler: (args, ctx) => {
         requireConfirm(args, 'Preview rendering');
-        return live(ctx, 'upscale.preview.render', args);
+        return live(ctx, 'upscale.preview.render', withApproved(args));
       },
     },
     {
@@ -273,7 +292,7 @@ export const UPSCALE_TOOL_MODULE: StudioToolModule = {
         if (typeof args.mediaId === 'string' && !ctx.getState().mediaItems.some((entry) => entry.id === args.mediaId)) {
           throw new Error(`Media ${args.mediaId} not found.`);
         }
-        return live(ctx, 'upscale.queue.add', args);
+        return live(ctx, 'upscale.queue.add', withApproved(args));
       },
     },
     {

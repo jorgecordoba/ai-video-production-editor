@@ -5,6 +5,7 @@
  * roles), shows it, and applies the user's decision: an edited text is sent exactly, unticked
  * images are left out.
  */
+import { flatName, quotedName } from './quotedName.ts';
 
 export type FilmingReviewImage = {
   url: string;
@@ -36,6 +37,8 @@ export type FilmingReviewRequest = {
   model: string;
   modelLabel: string;
   durationSeconds: number;
+  /** In place of the seconds, when a file decides them. */
+  durationLabel?: string;
   /** The final text the model reads for pass 1. */
   prompt: string;
   /** The same text with some references unticked (their REFERENCE IMAGES entries go). */
@@ -160,7 +163,7 @@ export const withTakeRecords = (
 };
 
 /** `credits`: Runway credits; `usd`: a US$ list price (#22, #171). */
-export type FilmingBatchLine = { shotLabel: string; modelLabel: string; durationSeconds: number; credits?: number | null; usd?: number | null; references?: string[] };
+export type FilmingBatchLine = { shotLabel: string; modelLabel: string; /** Null: as long as a file that was not measured. */ durationSeconds: number | null; credits?: number | null; usd?: number | null; /** When only a part of the price is known. */ priceText?: string; references?: string[] };
 
 /** "Film all": one confirmation listing every shot, with the known Runway credits and US$ prices. */
 export const filmingBatchSummary = (lines: FilmingBatchLine[], extraPasses: number) => {
@@ -168,7 +171,8 @@ export const filmingBatchSummary = (lines: FilmingBatchLine[], extraPasses: numb
   const withUsd = lines.filter((line) => typeof line.credits !== 'number' && typeof line.usd === 'number');
   const credits = withCredits.reduce((sum, line) => sum + (line.credits || 0), 0);
   const usd = withUsd.reduce((sum, line) => sum + (line.usd || 0), 0);
-  const unknown = lines.length - withCredits.length - withUsd.length;
+  const inPart = lines.filter((line) => line.priceText).length;
+  const unknown = lines.length - withCredits.length - withUsd.length - inPart;
   const headline = `${lines.length} shot${lines.length === 1 ? '' : 's'} will be filmed, one paid take each${extraPasses > 0 ? `, plus up to ${extraPasses} extra paid take${extraPasses === 1 ? '' : 's'} per shot if one drifts` : ''}.`;
   const plural = (count: number) => `${count} shot${count === 1 ? '' : 's'}`;
   const parts = [
@@ -176,12 +180,13 @@ export const filmingBatchSummary = (lines: FilmingBatchLine[], extraPasses: numb
     ...(withUsd.length ? [`about US$ ${usd.toFixed(2)} for ${plural(withUsd.length)}`] : []),
   ];
   const cost = parts.length
-    ? `Known cost: ${parts.join(' and ')}${extraPasses > 0 ? ' per pass' : ''}${unknown ? `; ${plural(unknown)} on models without a price in the app` : ''}.`
+    ? `Known cost: ${parts.join(' and ')}${extraPasses > 0 ? ' per pass' : ''}${inPart ? `; ${plural(inPart)} not added, see ${inPart === 1 ? 'its line' : 'their lines'}` : ''}${unknown ? `; ${plural(unknown)} on models without a price in the app` : ''}.`
+    : inPart ? `The whole price is not known: see the line of ${inPart === 1 ? 'the shot' : 'each shot'}.${unknown ? ` ${plural(unknown)} on models without a price in the app.` : ''}`
     : 'The app has no price for these models; the providers bill them.';
   return {
     headline,
     cost,
-    lines: lines.map((line) => `${line.shotLabel} · ${line.modelLabel} · ${line.durationSeconds} s${typeof line.credits === 'number' ? ` · ${line.credits} credits` : typeof line.usd === 'number' ? ` · about US$ ${line.usd.toFixed(2)}` : ''}${line.references?.length ? ` · reference images: ${line.references.join(', ')}` : ''}`),
+    lines: lines.map((line) => `${flatName(line.shotLabel)} · ${line.modelLabel}${line.durationSeconds === null || line.priceText ? '' : ` · ${Number(line.durationSeconds.toFixed(1))} s`}${line.priceText ? ` · ${line.priceText}` : typeof line.credits === 'number' ? ` · ${line.credits} credits` : typeof line.usd === 'number' ? ` · about US$ ${line.usd.toFixed(2)}` : ''}${line.references?.length ? ` · reference images: ${line.references.map(quotedName).join(', ')}` : ''}`),
   };
 };
 

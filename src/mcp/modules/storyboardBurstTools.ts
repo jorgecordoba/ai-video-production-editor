@@ -243,8 +243,19 @@ export const STORYBOARD_BURST_TOOL_MODULE: StudioToolModule = guardPaidTools({
         required: ['sceneNumber'],
       },
       quote: async (args, ctx) => {
-        const { model, params } = prepareBurstPrompt(buildRequest(ctx, args));
-        return { details: [`Scene ${String(args.sceneNumber)}`, `Model: ${model.label}, ${params.durationSeconds} s`], price: params.estimatedUsd ? `about ${formatUsd(params.estimatedUsd)}` : null };
+        const request = buildRequest(ctx, args);
+        const { model, params, prompt } = prepareBurstPrompt(request);
+        return {
+          details: [
+            `Scene ${String(args.sceneNumber)}`, `Model: ${model.label}, ${params.durationSeconds} s, ${params.aspectRatio}`,
+            `Start frame: ${request.sourceShot ? `shot ${request.sourceShot}` : 'a picture the agent chose'}`,
+            ...(request.analyze !== false && !request.continuity ? ['Gemini looks at the start frame first, and is paid apart.'] : []),
+            `Prompt: ${prompt}`,
+          ],
+          price: params.estimatedUsd ? `about ${formatUsd(params.estimatedUsd)}` : null,
+          // All of it: another call can change the frame or the scene while the user reads.
+          basis: JSON.stringify(request),
+        };
       },
       handler: async (args, ctx) => {
         const request = buildRequest(ctx, args);

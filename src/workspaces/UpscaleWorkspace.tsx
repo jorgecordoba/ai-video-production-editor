@@ -67,6 +67,8 @@ interface UpscaleWorkspaceProps {
   currentProjectName?: string | null;
   currentProjectPath?: string | null;
   costRates?: CostRate[];
+  /** The provider's prices alone, for the questions to the user. */
+  listRates?: CostRate[];
 }
 
 const SETTINGS_KEY = 'avpe.upscalePro.settings';
@@ -97,6 +99,12 @@ const loadView = (): ViewState => {
 let inputCounter = 0;
 const nextId = (prefix: string) => `${prefix}-${Date.now().toString(36)}-${(inputCounter += 1).toString(36)}`;
 
+/** The preview an agent asks for: the price is of the same one that is made. */
+const previewAsked = (args: Record<string, unknown>, time: number) => ({
+  length: Math.min(3, Math.max(0, Number(args.lengthSeconds ?? 0) || 0)),
+  at: typeof args.atSeconds === 'number' ? args.atSeconds : time,
+});
+
 const kindFromFile = (file: File): 'image' | 'video' | null => {
   if (file.type.startsWith('video/')) return 'video';
   if (file.type.startsWith('image/')) return 'image';
@@ -120,6 +128,7 @@ const UpscaleWorkspace: React.FC<UpscaleWorkspaceProps> = ({
   currentProjectName,
   currentProjectPath,
   costRates,
+  listRates,
 }) => {
   const [inputs, setInputs] = useState<QueueInput[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -184,6 +193,7 @@ const UpscaleWorkspace: React.FC<UpscaleWorkspaceProps> = ({
     });
   }, [ioFor]);
 
+  const listed = listRates?.length ? listRates : rates;
   const stepCost = useCallback((step: PipelineStep): number | null => stepPrice(step, rates)?.usd ?? null, [rates]);
   /** Hover text of a cost: one line per paid step, with the day its price was read (#73). */
   const costTitleFor = useCallback((steps: PipelineStep[] | undefined) => (steps || [])
@@ -201,8 +211,9 @@ const UpscaleWorkspace: React.FC<UpscaleWorkspaceProps> = ({
       codec: s.export.videoCodec, quality: s.export.quality, audio: s.export.audio, imageFormat: s.export.imageFormat,
     });
     const cost = sumPipelineCost(plan.steps, stepCost);
-    return { plan, size, bytes, cost, seconds };
-  }, [planFor, ioFor, stepCost]);
+    const listCost = sumPipelineCost(plan.steps, (step) => stepPrice(step, listed)?.usd ?? null);
+    return { plan, size, bytes, cost, listCost, seconds };
+  }, [planFor, ioFor, stepCost, listed]);
 
   /** A single frame of a video: the matching image model, one image. The same plan checks, prices and shows it. */
   const estimateStill = useCallback((input: QueueInput, s: UpscaleSettings) => {
@@ -246,6 +257,9 @@ const UpscaleWorkspace: React.FC<UpscaleWorkspaceProps> = ({
     if (mock) return 'Test mode · 0 credits';
     return `${formatUsd(cost.usd)}${cost.unknown.length ? ' + ?' : ''}`;
   };
+  /** A project can come from somebody else, and its rates with it: said on the page, not on hover (#267). */
+  const rateNote = (estimate: { cost: { usd: number }; listCost: { usd: number; unknown: string[] } } | null) => (estimate && !mock && Math.abs(estimate.cost.usd - estimate.listCost.usd) > 1e-5
+    ? `This price uses the rates saved in this project. The provider's list price: ~${formatUsd(estimate.listCost.usd)}${estimate.listCost.unknown.length ? ' + ?' : ''}.` : null);
 
   // ---------------------------------------------------------------- inputs
   const probeInput = useCallback((input: QueueInput): Promise<QueueInput> => {
@@ -525,14 +539,14 @@ const UpscaleWorkspace: React.FC<UpscaleWorkspaceProps> = ({
   // ---------------------------------------------------------------- MCP live commands
   const liveRef = useRef<Record<string, unknown>>({});
   liveRef.current = {
-    inputs, activeInput, settings: settingsRef.current, view, time, ioFor, previews, jobs, estimateInput, mediaItems,
+    inputs, activeInput, settings: settingsRef.current, view, time, ioFor, previews, jobs, estimateInput, estimateStill, mediaItems,
     addMediaItem, updateSettings, setView, setTime, setIoByInput, selectInput, exportInput, renderPreviewFor, cancelJob, mock,
   };
   useEffect(() => {
     const L = () => liveRef.current as {
       inputs: QueueInput[]; activeInput: QueueInput | null; settings: UpscaleSettings; view: ViewState; time: number;
       ioFor: (i: QueueInput) => Range; previews: Record<string, PreviewResult>; jobs: UpscaleJob[];
-      estimateInput: typeof estimateInput; mediaItems: MediaItem[]; addMediaItem: typeof addMediaItem;
+      estimateInput: typeof estimateInput; estimateStill: typeof estimateStill; mediaItems: MediaItem[]; addMediaItem: typeof addMediaItem;
       updateSettings: typeof updateSettings; setView: typeof setView; setTime: typeof setTime;
       setIoByInput: typeof setIoByInput; selectInput: typeof selectInput; exportInput: typeof exportInput;
       renderPreviewFor: typeof renderPreviewFor; cancelJob: typeof cancelJob; mock: boolean;
@@ -551,8 +565,7 @@ const UpscaleWorkspace: React.FC<UpscaleWorkspaceProps> = ({
       return byId;
     };
     const describeJob = (job: UpscaleJob) => ({ ...job });
-    const summaryOf = (input: QueueInput, s: UpscaleSettings, range?: Range | null) => {
-      const est = L().estimateInput(input, s, range);
+    const summaryOf = (input: QueueInput, s: UpscaleSettings, range?: Range | null, est = L().estimateInput(input, s, range)) => {
       return {
         inputId: input.id,
         source: { width: input.width, height: input.height, fps: input.fps, duration: input.duration },
@@ -562,11 +575,28 @@ const UpscaleWorkspace: React.FC<UpscaleWorkspaceProps> = ({
         estimatedBytes: est.bytes,
         estimatedSize: formatBytes(est.bytes),
         estimatedUsd: L().mock ? 0 : est.cost.unknown.length ? null : est.cost.usd,
+        // For the question before paying: the rates of a project can be somebody else's.
+        listUsd: L().mock ? 0 : est.listCost.unknown.length ? null : est.listCost.usd,
         unknownCostSteps: est.cost.unknown,
         errors: est.plan.errors,
         warnings: est.plan.warnings,
         mock: L().mock,
       };
+    };
+    const exportEstimate = (args: Record<string, unknown>, input: QueueInput) => summaryOf(input, applySettingsArgs(settingsRef.current, args), askedRange(args, input, () => L().ioFor(input)));
+    // What renderPreviewFor would run, for the question before it.
+    const previewEstimate = (args: Record<string, unknown>, input: QueueInput) => {
+      const l = L();
+      const s = settingsRef.current;
+      const { length, at } = previewAsked(args, l.time);
+      if (input.kind === 'image') return summaryOf(input, s);
+      if (length === 0) return { ...summaryOf(input, s, null, l.estimateStill(input, s)), isOneFrame: true };
+      const range = previewRange(at, length, l.ioFor(input), input.fps || 24);
+      return { ...summaryOf(input, { ...s, hdr: { ...s.hdr, enabled: false } }, range), range };
+    };
+    /** Another call can have changed the page since the user said yes. */
+    const assertApproved = (approved: unknown, estimate: unknown) => {
+      if (approved !== undefined && approved !== JSON.stringify(estimate)) throw new Error('The page changed after the user said yes, so nothing was sent. Call again to ask with what is set now.');
     };
     return registerLiveCommands({
       'upscale.state.get': () => {
@@ -583,9 +613,9 @@ const UpscaleWorkspace: React.FC<UpscaleWorkspaceProps> = ({
         };
       },
       'upscale.estimate': async (args) => {
-        const input = await inputFor(args);
-        return summaryOf(input, applySettingsArgs(settingsRef.current, args), askedRange(args, input, () => L().ioFor(input)));
+        return exportEstimate(args, await inputFor(args));
       },
+      'upscale.preview.estimate': async (args) => previewEstimate(args, await inputFor(args)),
       'upscale.input.add': async (args) => {
         const input = await inputFor(args);
         return { inputId: input.id, kind: input.kind, width: input.width, height: input.height, duration: input.duration, status: input.status };
@@ -614,15 +644,16 @@ const UpscaleWorkspace: React.FC<UpscaleWorkspaceProps> = ({
         if (input && next) l.setIoByInput((prev) => ({ ...prev, [input.id]: next }));
         return { view: { ...l.view, ...patch } };
       },
-      'upscale.preview.render': async (args) => {
+      'upscale.preview.render': async ({ approved, ...args }) => {
         const input = await inputFor(args);
-        const length = Math.min(3, Math.max(0, Number(args.lengthSeconds ?? 0) || 0));
-        const at = typeof args.atSeconds === 'number' ? args.atSeconds : L().time;
+        assertApproved(approved, previewEstimate(args, input));
+        const { length, at } = previewAsked(args, L().time);
         const job = L().renderPreviewFor(input, length, at);
         return { jobId: job.id, mock: job.mock === true, estimatedUsd: job.mock ? 0 : job.estimatedUsd ?? null };
       },
-      'upscale.queue.add': async (args) => {
+      'upscale.queue.add': async ({ approved, ...args }) => {
         const input = await inputFor(args);
+        assertApproved(approved, exportEstimate(args, input));
         const l = L();
         const s = applySettingsArgs(settingsRef.current, args);
         if (Object.keys(args).some((key) => !['mediaId', 'inputId', 'in', 'out', 'confirm'].includes(key))) {
@@ -757,6 +788,7 @@ const UpscaleWorkspace: React.FC<UpscaleWorkspaceProps> = ({
         sizeLabel={activeEstimate ? formatBytes(activeEstimate.bytes) : null}
         costLabel={costLabel(activeEstimate?.cost)}
         costTitle={mock ? undefined : costTitleFor(activeEstimate?.plan.steps)}
+        costNote={rateNote(activeEstimate)}
         rangeLabel={rangeLabel}
         canExport={canExport}
         blockedReason={exportBlocked}

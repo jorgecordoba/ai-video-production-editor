@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { shortPrice } from '../../utils/takePrice.ts';
 import { createPortal } from 'react-dom';
 import type { FilmingBatchSummary, FilmingReviewDecision, FilmingReviewRequest, FilmingTakeRecord } from '../../utils/filmingReview';
 
@@ -99,7 +100,7 @@ export const FilmingReviewPanel: React.FC<{
           <button type="button" className="app-button app-primary" data-testid="filming-review.film" disabled={empty || Boolean(problem)}
             title={empty ? 'The text is empty: type a prompt or undo your edits' : problem || undefined}
             onClick={() => onDecide({ approved: true, prompt, excludedUrls: excluded, dontAskAgain, edited })}>
-            {action}{cost ? ` · ${cost}` : ''}
+            {action}{cost ? ` · ${shortPrice(cost)}` : ''}
           </button>
         </>
       )}
@@ -109,7 +110,7 @@ export const FilmingReviewPanel: React.FC<{
         <div><div className={LABEL}>Model</div><div data-testid="filming-review.model">{request.modelLabel}{request.requestedModel === 'auto' ? ' (picked by Auto)' : ''}</div></div>
         {isImage
           ? <div><div className={LABEL}>Output</div><div data-testid="filming-review.output">{request.outputFor ? request.outputFor(excluded) : request.output}</div></div>
-          : <div><div className={LABEL}>Duration</div><div>{request.durationSeconds} s</div></div>}
+          : <div><div className={LABEL}>Duration</div><div data-testid="filming-review.duration">{request.durationLabel ?? `${request.durationSeconds} s`}</div></div>}
         <div><div className={LABEL}>{isImage ? 'Cost per image' : 'Cost per take'}</div><div data-testid="filming-review.cost" title={cost ? request.costTitle : undefined}>{cost || 'No price in the app; the provider bills it'}</div></div>
         <div><div className={LABEL}>{isImage ? 'Paid images' : 'Paid takes'}</div><div data-testid="filming-review.passes">{request.extraPasses > 0 ? `1, up to ${1 + request.extraPasses} if it drifts` : '1'}</div></div>
       </div>

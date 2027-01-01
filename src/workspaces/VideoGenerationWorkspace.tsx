@@ -1,3 +1,4 @@
+import { addressNumber, fileKey, fileLabel, quotedName } from '../utils/quotedName.ts';
 import { allowLibraryItem } from '../mcp/libraryItem';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { LibraryImagePicker, ReferenceImageAdder } from '../components/LibraryImagePicker';
@@ -22,7 +23,7 @@ import { RUNWAY_API_MODEL } from '../services/runwayVideoOptions';
 import { RUNWAY_VIDEO_SPECS as RUNWAY_API_SPECS, runwayInputImageCount } from '../services/runwayVideoRequest';
 import { useLibraryAssets } from '../hooks/useLibraryAssets';
 import { getReadinessLine, type GenerationReadinessItem } from '../utils/generationReadiness';
-import { estimateGenerationCost, formatUnitSummary, formatUsd, rateTitle } from '../utils/generationPricing';
+import { estimateGenerationCost, formatUnitSummary, formatUsd, rateTitle, projectRateNote } from '../utils/generationPricing';
 import { structurePromptForModel } from '../utils/modelPromptGuides';
 import { pickVideoModel } from '../utils/modelAutoSelect';
 import { describeMagi2Cost } from '../services/magi2Editor';
@@ -31,6 +32,9 @@ import { generateVideo } from '../services/videoGenerationDispatch';
 import { parseKlingMultiPrompt } from '../utils/klingText';
 import { videoPageJob } from './videoGen/videoJob';
 import { needsStartFrame, videoModelSpec } from '../services/videoModels';
+import { takeFollows, takePrice, resolutionName } from '../utils/takePrice.ts';
+import { measureMedia } from '../utils/measureMedia.ts';
+import { readAudioDuration } from '../utils/audioReferences.ts';
 import { ASPECT_RATIOS, AUTO_CANDIDATES, MODEL_ASPECT_RATIOS, MODEL_OPTIONS, VIDEO_DURATION_OPTIONS, videoEngineOptionsFor, videoPagePricing, type AspectRatioOption, type VideoModelId } from './videoGen/videoPageModels';
 
 /** Auto's fallbacks here, in order; without a start frame the text-to-video model comes first. */
@@ -64,6 +68,8 @@ interface VideoGenerationWorkspaceProps {
   currentProjectName?: string | null;
   currentProjectPath?: string | null;
   costRates?: CostRate[];
+  /** The provider's prices alone, for the questions to the user. */
+  listRates?: CostRate[];
   seedImage?: MediaItem | null;
   onConsumeSeed?: () => void;
   productionFormatId?: ProductionFormatId | null;
@@ -278,6 +284,7 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
   currentProjectName,
   currentProjectPath,
   costRates = [],
+  listRates = costRates,
   seedImage,
   onConsumeSeed,
   productionFormatId,
@@ -307,6 +314,8 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
   const [motionReferenceFile, setMotionReferenceFile] = useState<File | null>(null);
   const [motionReferenceUrl, setMotionReferenceUrl] = useState<string | null>(null);
   const [audioFile, setAudioFile] = useState<File | null>(null);
+  /** Seconds of the file that decides how long the take is; null while nobody could read them. */
+  const [followedSeconds, setFollowedSeconds] = useState<number | null>(null);
   const [elementsInput, setElementsInput] = useState('');
   const [elements, setElements] = useState<string[]>([]);
   const [elementReferenceAssets, setElementReferenceAssets] = useState<Array<{ id: string; name: string; url: string }>>([]);
@@ -389,6 +398,7 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
   const supportsStoryboardRefs = Boolean(modelSpec?.storyboardCollage || modelSpec?.references) || runwayImages.usesReferences;
   const usesStoryboardCollageFallback = Boolean(modelSpec?.storyboardCollage);
   const supportsElements = supportsVeoElements || supportsKlingAdvanced;
+  const klingSegmentsNow = supportsKlingAdvanced && !burstMode ? parseKlingMultiPrompt(klingMultiPromptText) : [];
   const needsMotionRef = modelSpec?.video === 'required' || (modelSpec?.video === 'when chosen' && klingUseReferenceVideoForO3);
   const supportsMotionReference = Boolean(modelSpec?.video);
   const needsAudio = modelOption?.requiresAudio === true;
@@ -443,32 +453,49 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
   // Runway image tasks share the project's task list but are collected in Images, into the Library (#35).
   const videoPendingTasks = useMemo(() => runwayPendingTasks?.filter((task) => task.kind !== 'image'), [runwayPendingTasks]);
   const runway = useRunwayVideo({ modelId, images: runwayImages, durationSeconds: estimatedDurationSeconds, pickedImages: runwayPickedImages, projectPath: currentProjectPath, setStatus, setIsGenerating, onAdd: (item) => { onAddGeneratedMedia(item); setGenerated((prev) => [item, ...prev].slice(0, 12)); }, pendingTasks: videoPendingTasks, onPendingTasksChange: onRunwayPendingTasksChange, projectMedia: mediaItems, projectShots: shotPrompts });
-  const generationCostEstimate = useMemo(() => {
-    if (runway.costEstimate) return runway.costEstimate;
+  // Auto starts with Seedance 2.5, whose price is the one shown.
+  const pricedSpec = modelId === 'auto' ? videoModelSpec('seedance-2.5-i2v-fal') : modelSpec;
+  const follows = takeFollows(pricedSpec, hasAudioTrack);
+  const makesSound = ({ 'kling-o3': klingGenerateAudio, 'kling-v3': klingGenerateAudio, 'ltx-2.3-fast': ltxGenerateAudio, 'ltx-2.3-pro': ltxGenerateAudio, seedance: seedanceGenerateAudio, 'seedance-omni': seedanceOmniGenerateAudio, pixverse: pixverseGenerateAudio } as Record<string, boolean>)[settingsGroup ?? ''] ?? false;
+  const takeSeconds = follows ? followedSeconds : estimatedDurationSeconds;
+  const pricedGroup = pricedSpec?.settings;
+  const pricedResolution = pricedGroup === 'seedance' || pricedGroup === 'seedance-omni' ? seedanceResolution
+    : pricedGroup === 'ltx-2.3-fast' || pricedGroup === 'ltx-2.3-pro' ? ltxResolution
+    : pricedGroup === 'p-video' ? pVideoResolution : pricedGroup === 'gemini-omni' ? omniResolution : undefined;
+  const [generationCostEstimate, listCostEstimate] = useMemo(() => {
+    if (runway.costEstimate) return [runway.costEstimate, runway.costEstimate];
     const pricing = videoPagePricing(modelId, omniResolution);
-    if (!pricing) return null;
-    return estimateGenerationCost({
-      rates: costRates,
+    if (!pricing) return [null, null];
+    return [costRates, listRates].map((rates) => estimateGenerationCost({
+      rates,
       provider: pricing.provider,
       kind: pricing.kind,
       model: pricing.model,
-      units: estimatedDurationSeconds,
-    });
-  }, [costRates, estimatedDurationSeconds, modelId, runway.costEstimate, omniResolution]);
+      units: takeSeconds ?? 1,
+    }));
+  }, [costRates, listRates, takeSeconds, modelId, runway.costEstimate, omniResolution]);
+  /** The list price in words, and what of it is not known: for the question of an agent, and for the note here. */
+  const listPrice = modelId === 'auto' ? { usd: null, text: 'not known until Auto picks a model; the provider bills it' }
+    : !listCostEstimate ? null
+    : runway.costEstimate ? { usd: listCostEstimate.providerUsd, text: `about ${formatUsd(listCostEstimate.providerUsd)} (${estimatedDurationSeconds} s, list price)` }
+    : takePrice({ spec: pricedSpec, usdPerSecond: listCostEstimate.rate.unitCost, seconds: takeSeconds, follows, resolution: pricedResolution });
   /** What can change the price, or what a free model needs: always on screen, as hover does not exist on touch. */
   const generationCostNote = useMemo(() => {
     if (modelSpec?.host === 'local') return 'Download the model in Local AI first.';
     if (!generationCostEstimate) return '';
     return [
       runway.costDetail(formatUnitSummary(generationCostEstimate.units, generationCostEstimate.unitLabel)),
-      needsAudio && 'Final cost can vary with uploaded audio length.',
+      follows && `The video lasts as long as ${follows === 'audio' ? 'its audio' : 'its reference video'}${takeSeconds === null ? ', and is paid by the second' : ''}.`,
+      modelId === 'auto' && 'This is the price of Seedance 2.5: Auto can pick another model, with another price.',
+      modelId !== 'auto' && listPrice?.usd === null && takeSeconds !== null && `This is the price at ${pricedSpec?.pricedAt}: ${resolutionName(pricedResolution)} costs more.`,
+      projectRateNote(generationCostEstimate, listCostEstimate),
       settingsGroup === 'pixverse' && pixverseGenerateAudio && 'PixVerse audio generation can increase the final provider cost above the base 720p estimate.',
     ].filter(Boolean).join(' ');
-  }, [generationCostEstimate, modelSpec, needsAudio, pixverseGenerateAudio, runway, settingsGroup]);
+  }, [modelId, generationCostEstimate, listCostEstimate, listPrice?.usd, follows, takeSeconds, pricedSpec, pricedResolution, modelSpec, pixverseGenerateAudio, runway, settingsGroup]);
   const selectedModelBadges = useMemo(() => {
     const durationLabel = durationConfig.supported
       ? `${durationConfig.options[0]}-${durationConfig.options[durationConfig.options.length - 1]}s`
-      : `${durationConfig.fallback}s fixed`;
+      : follows ? `As long as its ${follows}` : `${durationConfig.fallback}s fixed`;
     const badges = [modelOption?.provider || 'Provider', durationLabel];
     if (modelOption?.requiresImage) {
       badges.push('Start frame required');
@@ -485,7 +512,7 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
     }
     if (modelSpec?.nativeAudio) badges.push('Native audio');
     return badges;
-  }, [durationConfig, modelId, modelOption, needsAudio, supportsAudioInput, supportsEndFrame]);
+  }, [durationConfig, modelId, modelOption, needsAudio, supportsAudioInput, supportsEndFrame, follows]);
   const selectedModelGuidance = useMemo(() => {
     if (!modelOption) return 'Select a model to see required inputs before you generate.';
     if (modelSpec?.host === 'local') {
@@ -578,7 +605,7 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
     if (generationCostEstimate) {
       items.push({
         label: 'Cost',
-        detail: `${formatUsd(generationCostEstimate.providerUsd)} provider`,
+        detail: `${formatUsd(generationCostEstimate.providerUsd)} provider${takeSeconds === null ? ' per second' : ''}`,
         title: rateTitle(generationCostEstimate.rate),
         state: 'ready',
       });
@@ -646,6 +673,17 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
     if (audioFile) return URL.createObjectURL(audioFile);
     return null;
   }, [audioFile]);
+
+  const followedUrl = follows === 'audio' ? audioPreviewUrl : follows === 'video' ? motionReferencePreviewUrl : null;
+  useEffect(() => {
+    let isCurrent = true;
+    setFollowedSeconds(null);
+    if (followedUrl) {
+      const reading = follows === 'audio' ? readAudioDuration(followedUrl) : measureMedia(followedUrl, 'video').then((file) => file?.seconds);
+      void reading.then((seconds) => { if (isCurrent && seconds && Number.isFinite(seconds)) setFollowedSeconds(seconds); });
+    }
+    return () => { isCurrent = false; };
+  }, [followedUrl, follows]);
 
   useEffect(() => {
     return () => {
@@ -878,7 +916,7 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
         ? `Element reference anchors: ${elementReferenceAssets.slice(0, 3).map((item, index) => `${index + 1}) ${safeReferenceName(item.name) || `Reference ${index + 1}`}`).join('; ')}.`
         : '';
       // They take the place of the text: only when their box is on screen, and never in a Burst Frame.
-      const klingMultiPrompt = supportsKlingAdvanced && !burstMode ? parseKlingMultiPrompt(klingMultiPromptText) : [];
+      const klingMultiPrompt = klingSegmentsNow;
       // Runway models in reference mode (and Gen-4.5) send no end frame, so they get no end-frame hint.
       const endFrameHint = endFrameReference
         ? 'End frame reference provided; match the ending composition and lighting.'
@@ -1048,6 +1086,28 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
       isGenerating,
       normalizedDurationSeconds,
       costEstimate: generationCostEstimate,
+      listPrice,
+      // What goes with the request and is no setting: read before paying.
+      sends: [
+        `Length: ${takeSeconds === null ? 'as long as its' : `${Number(takeSeconds.toFixed(1))} s${follows ? ', as long as its' : ''}`}${follows ? ` ${follows === 'audio' ? 'audio' : 'reference video'}` : ''}`,
+        ...(pricedResolution ? [`Resolution: ${pricedResolution}`] : []),
+        ...(makesSound ? [`Sound: on${settingsGroup === 'pixverse' ? ', which can cost more than the price here' : ''}`] : []),
+        ...(audioFile ? [`Audio: ${quotedName(audioFile.name)} (${Math.round(audioFile.size / 1024)} KB)`] : []),
+        ...(storyboardReferenceAssets.length ? [`Reference images: ${storyboardReferenceAssets.map((item) => quotedName(item.name)).join(', ')}`] : []),
+        ...(elementReferenceAssets.length ? [`Elements: ${elementReferenceAssets.map((item) => quotedName(item.name)).join(', ')}`] : []),
+        ...(runwayAudioClips.length ? [`Reference audio: ${runwayAudioClips.map((clip) => quotedName(clip.label)).join(', ')}`] : []),
+        ...(referenceFile || referenceUrl ? [`Start frame: ${fileLabel(referenceFile, referenceUrl)}`] : []),
+        ...(endFrameFile || endFrameUrl ? [`End frame: ${fileLabel(endFrameFile, endFrameUrl)}`] : []),
+        ...(motionReferenceFile || motionReferenceUrl ? [`Reference video: ${fileLabel(motionReferenceFile, motionReferenceUrl)}`] : []),
+        ...(supportsElements && elements.length ? [`Elements named in the text: ${elements.map(quotedName).join(', ')}`] : []),
+        ...(supportsKlingAdvanced && klingNegativePrompt.trim() ? [`Negative prompt: ${klingNegativePrompt.trim()}`] : []),
+      ],
+      sendsKey: [
+        [audioFile, referenceFile, endFrameFile, motionReferenceFile].map(fileKey),
+        [storyboardReferenceAssets, elementReferenceAssets, runwayAudioClips].map((items) => items.map(({ url }) => addressNumber(url))),
+      ],
+      // Kling films its segments instead of the prompt (handleGenerate).
+      ...(klingSegmentsNow.length ? { promptSent: [`Kling films these ${klingSegmentsNow.length} segments, not the prompt:`, ...klingSegmentsNow.map(({ prompt: text, duration }, index) => `Segment ${index + 1}${duration ? ` (${duration} s)` : ''}: ${text}`)] } : {}),
       readiness: generationReadinessItems,
       audioTrack: audioFile ? audioFile.name : null,
       elementReferences: elementReferenceAssets.map((item) => ({ ...item, url: urlForState(item.url) })),
@@ -1238,17 +1298,17 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
                 <select
                   value={normalizedDurationSeconds}
                   onChange={(event) => setVideoDurationSeconds(Number(event.target.value) || durationConfig.fallback)}
-                  disabled={!durationConfig.supported}
+                  disabled={!durationConfig.supported || Boolean(follows)}
                   className="app-select mt-2 disabled:opacity-60"
                 >
                   {durationConfig.options.map((seconds) => (
                     <option key={seconds} value={seconds}>
-                      {seconds}s
+                      {!follows ? `${seconds}s` : takeSeconds === null ? `As long as its ${follows}` : `${Number(takeSeconds.toFixed(1))}s`}
                     </option>
                   ))}
                 </select>
                 <p className="text-[11px] text-gray-500 mt-2">
-                  {durationConfig.supported
+                  {follows ? `The same length as its ${follows === 'audio' ? 'audio' : 'reference video'}.` : durationConfig.supported
                     ? 'Adjustable for this model.'
                     : `Fixed by provider (uses ${durationConfig.fallback}s).`}
                 </p>
@@ -1969,10 +2029,10 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
                   </button>
                   <div className="text-sm text-gray-200" title={generationCostEstimate ? rateTitle(generationCostEstimate.rate) : undefined} data-automation-id="video-gen.cost">
                     {generationCostEstimate
-                      ? <><span className="font-medium">{`~${formatUsd(generationCostEstimate.providerUsd)}`}</span> <span className="text-xs text-gray-400">est.</span></>
+                      ? <><span className="font-medium">{`${modelId !== 'auto' && listPrice?.usd === null && takeSeconds !== null ? 'from ' : ''}~${formatUsd(generationCostEstimate.providerUsd)}`}</span> <span className="text-xs text-gray-400">{takeSeconds === null ? 'per second' : 'est.'}</span></>
                       : <span className="text-xs text-gray-400">{modelSpec?.host === 'local' ? 'Free: runs on your computer' : 'No price in the app; the provider bills it'}</span>}
                   </div>
-                  <span className="ml-auto text-[11px] text-gray-500">{normalizedDurationSeconds}s · {aspectRatio}</span>
+                  <span className="ml-auto text-[11px] text-gray-500">{takeSeconds === null ? '' : `${Number(takeSeconds.toFixed(1))}s · `}{aspectRatio}</span>
                 </div>
                 {generationCostNote && <p className="text-[11px] app-muted">{generationCostNote}</p>}
                 {runway.pendingTasks.length > 0 && (

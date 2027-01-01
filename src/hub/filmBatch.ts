@@ -1,3 +1,4 @@
+import { flatName } from '../utils/quotedName.ts';
 import type { ShotPrompt } from '../types';
 import type { RunwayVideoModelId } from '../services/runwayVideoModels';
 import type { RunwayImageMode } from '../services/runwayVideoRequest';
@@ -18,7 +19,7 @@ import { runwayInputImageCount } from '../services/runwayVideoRequest';
 import { isGeminiEmbedding2Configured } from '../services/geminiEmbeddingService';
 import { filmingBatchSummary, shotsStillReady } from '../utils/filmingReview';
 import { runFilmBatch } from '../utils/filmBatch';
-import { filmingPriceTitle, filmingTakeCredits, filmingTakeUsd, resolveShotFilmingSettings, shotFilmingDurationSeconds } from './filmingSettings.ts';
+import { filmingCostLabel, filmingPriceTitle, filmingTakeCredits, filmingTakeLength, filmingTakeUsd, resolveShotFilmingSettings, shotFilmingDurationSeconds } from './filmingSettings.ts';
 import { resolveShotStartFrameUrl, selectShotFilmingImages, shotFilmsFromEndFrameOnly, shotSendsEndFrame } from './filming.ts';
 import { canAutoResolveFilmingMotionReference } from './contextMemory.ts';
 import { FILMING_CONTINUITY_AUTO_REFINE_MAX_ATTEMPTS, FILMING_VIDEO_MODEL_OPTIONS } from './models.ts';
@@ -53,6 +54,13 @@ export const shotFilmingBlocker = (shot: ShotPrompt) => {
     });
 };
 
+/** What is known without opening them: a file of the project that is in the media bin has its length. */
+const filesOf = (shot: ShotPrompt, burst: boolean) => {
+    const { mediaItems } = projectStore.now();
+    const secondsOf = (url?: string) => (url ? mediaItems.find((item) => item.url === url)?.duration : undefined);
+    return burst ? {} : { hasAudio: Boolean(shot.voiceoverUrl), audioSeconds: secondsOf(shot.voiceoverUrl), videoSeconds: secondsOf(shot.motionReferenceUrl) };
+};
+
 /** A shot in the summary of a batch, with its price. `videoModel`: as if the toolbar had this model. */
 export const filmingLine = (shot: ShotPrompt, videoModel?: string) => {
     const filming = videoModel ? { ...resolveShotFilmingSettings(shot), videoModel: shot.filmingOverride?.videoModel ?? videoModel } : resolveShotFilmingSettings(shot);
@@ -68,13 +76,19 @@ export const filmingLine = (shot: ShotPrompt, videoModel?: string) => {
             referenceCount: selectShotFilmingImages(shot, filming).filter((image) => !image.isStartFrame).length,
         })
         : 0;
+    const files = filesOf(shot, burst);
+    const take = filmingTakeLength(model, seconds, files);
+    const credits = filmingTakeCredits(model, filming, seconds, imageCount, burst);
+    const usd = filmingTakeUsd(model, filming, seconds, files);
     return {
         shotLabel: `Shot ${formatShotLabel(shot)}`,
-        modelLabel: model === 'auto' ? 'Auto (picked per shot when filmed; no price until then, the provider bills it)' : FILMING_VIDEO_MODEL_OPTIONS.find((option) => option.id === model)?.label || model,
-        durationSeconds: seconds,
-        credits: filmingTakeCredits(model, filming, seconds, imageCount, burst),
+        modelLabel: model === 'auto' ? 'Auto (picked per shot when filmed; no price until then, the provider bills it)' : FILMING_VIDEO_MODEL_OPTIONS.find((option) => option.id === model)?.label || flatName(model),
+        durationSeconds: take.seconds,
+        credits,
+        // Only a part of the price is known: what is said of it goes in the line.
+        priceText: credits === null && usd === null ? filmingCostLabel(model, filming, seconds, imageCount, burst, files) ?? undefined : undefined,
         priceTitle: filmingPriceTitle(model, filming, burst),
-        usd: filmingTakeUsd(model, filming, seconds),
+        usd,
         references: model === GEMINI_OMNI_FLASH_MODEL ? selectShotFilmingImages(shot, filming).filter((image) => !image.isStartFrame).map((image) => image.label) : undefined,
     };
 };
