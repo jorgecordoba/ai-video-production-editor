@@ -19,7 +19,7 @@ const ALL = new Set([
 /** Base plus moodboard, the first N. */
 const FIRST_N: Record<string, number> = {
   'wan-2.7-pro-fal': 4, 'gpt-image-2-fal': 4, 'seedream-v5-pro-edit-fal': 10, 'seedream-v55-edit-fal': 10,
-  'krea-2-large-fal': 3, 'krea-3-edit-fal': 8, 'flux-3-edit-fal': 10, 'qwen-image-21-fal': 10, 'machgen-flux2-dev': 4,
+  'krea-2-large-fal': 3, 'krea-3-edit-fal': 8, 'flux-3-edit-fal': 10, 'qwen-image-21-fal': 10, 'machgen-flux2-dev': 4, 'muse-image-2-hf': 10,
   'wan-2.7-image-pro': 9, 'nano-banana-21-fal': 14,
 };
 /** Models that refuse to run without at least one image. */

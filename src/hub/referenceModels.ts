@@ -1,6 +1,6 @@
 import { conceptSentInputs } from '../utils/conceptImageInputs.ts';
 import { getLocalModel } from '../services/localModelService.ts';
-import { isHiggsfieldImageModel } from '../services/higgsfieldService.ts';
+import { isHiggsfieldTextOnlyModel } from '../services/higgsfieldService.ts';
 import { isRunwayImageModel, RUNWAY_IMAGE_SPECS } from '../services/runwayImageRequest.ts';
 import type { AspectRatioOption } from './types.ts';
 import type { ReferenceImageModel } from './models.ts';
@@ -49,7 +49,7 @@ export const conceptInputs = (model: ReferenceImageModel, base: string | undefin
     const localCanEdit = model === 'draw-things' || Boolean(getLocalModel(model)?.workflows.edit);
     return conceptSentInputs(model, base, moodboard, {
         runwayMax: isRunwayImageModel(model) ? RUNWAY_IMAGE_SPECS[model].maxReferences : null,
-        textOnly: isHiggsfieldImageModel(model) || (isLocalImageModel(model) && !localCanEdit),
+        textOnly: isHiggsfieldTextOnlyModel(model) || (isLocalImageModel(model) && !localCanEdit),
         isLocal: isLocalImageModel(model) && localCanEdit,
     });
 };

@@ -199,6 +199,27 @@ export const PRICE_RULES: Rule[] = [
   replicateRun('replicate:firered-image-edit', 'prunaai/firered-image-edit'),
   replicateRun('replicate:z-image', 'prunaai/z-image'),
 
+  // Higgsfield: at the resolution the app asks for.
+  image('higgsfield:soul-standard', 'higgsfield:higgsfield-ai/soul/standard', '$ each at 720p', '$ each at 1080p'),
+  image('higgsfield:soul-2', 'higgsfield:higgsfield-ai/soul/v2/standard', '$ each at 720p', '$ each at 1080p'),
+  image('higgsfield:muse-image-2.0', 'higgsfield:meta/muse-image-2.0/text-to-image', '$ each at 1k and 2k'),
+  ...rate(['higgsfield-kling-v3-std-fal'], 'higgsfield:kling-video/v3.0/std/text-to-video', 'sound=on\\): $'),
+  ...rate(['higgsfield-kling-v3-std-fal-silent'], 'higgsfield:kling-video/v3.0/std/text-to-video', 'sound=off\\): $'),
+  ...rate(['higgsfield-kling-v3-4k-fal'], 'higgsfield:kling-video/v3.0/4k/text-to-video', '4K: $'),
+  ...rate(['higgsfield-kling-4.5-fal'], 'higgsfield:kling-video/v4.5-preview/text-to-video', '1080p: $'),
+  ...rate(['higgsfield-hailuo-2.3-fal'], 'higgsfield:minimax/hailuo-2.3/standard/text-to-video', '$ per second at 768p for 6 second'),
+  ...rate(['higgsfield-hailuo-2.3-fal-long'], 'higgsfield:minimax/hailuo-2.3/standard/text-to-video', '$ per second at 768p for 10 second'),
+  ...rate(['higgsfield-ltx-2.5-pro-fal'], 'higgsfield:lightricks/ltx-2.5/text-to-video/pro', '$ per second at 1080p'),
+  ...rate(['higgsfield-wan-3.0-fal'], 'higgsfield:alibaba/wan-3.0/text-to-video', '1080p: $'),
+  ...rate(['higgsfield-wan-3.0-prime-fal'], 'higgsfield:alibaba/wan-3.0-prime/text-to-video', '1080p: $'),
+  ...rate(['higgsfield-happy-wan-fal'], 'higgsfield:alibaba/happy-wan/text-to-video', '1080p $'),
+  // "output video $ / $ / $" for 480p, 720p and 1080p.
+  ...rate(['higgsfield-happy-wan-prime-fal'], 'higgsfield:alibaba/happy-wan-prime/text-to-video', '480p / 720p / 1080p\\).{0,80}?output video [^/;]{1,12} / [^/;]{1,12} / $'),
+  ...rate(['higgsfield-seedance-2.6-hf'], 'higgsfield:bytedance/seedance-2.6/text-to-video', '720p $'),
+  ...rate(['higgsfield-seedance-2.6-flash-hf'], 'higgsfield:bytedance/seedance-2.6/flash/text-to-video', '1080p $'),
+  ...rate(['higgsfield-kling-4.0-hf'], 'higgsfield:kling-video/v4.0/text-to-video', '1080p: $'),
+  ...rate(['higgsfield-kling-4.0-flash-hf'], 'higgsfield:kling-video/v4.0-flash/text-to-video', '$ per second at 720p'),
+
   // Video and the rest of the app's rates, at the size and with the sound each rate's label names.
   ...rate(['fal-wan-v27-t2v'], 'fal:fal-ai/wan/v2.7/text-to-video', '$ per second for 720p'),
   ...rate(['fal-wan-v27-i2v'], 'fal:fal-ai/wan/v2.7/image-to-video', '$ per second for 720p'),
@@ -308,7 +329,7 @@ export const readPrices = (pages: PricePages, date: string): { prices: Map<strin
     const raw = pages[rule.page];
     if (typeof raw !== 'string') continue;
     // Google, BytePlus, Runway and Replicate are read by section or row; the rest as one line.
-    if (!texts.has(rule.page)) texts.set(rule.page, rule.page.startsWith('fal:') || rule.page === 'xai' ? plain(raw) : raw);
+    if (!texts.has(rule.page)) texts.set(rule.page, /^(?:fal|higgsfield):/.test(rule.page) || rule.page === 'xai' ? plain(raw) : raw);
     let values: Array<number | null> = [];
     // A page with an unexpected shape loses its own price, never the others.
     try { values = rule.read(texts.get(rule.page)!); } catch { /* reported as missing */ }

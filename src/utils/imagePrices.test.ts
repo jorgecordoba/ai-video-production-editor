@@ -33,7 +33,7 @@ test('the price follows the host that runs it', () => {
 });
 
 test('a model without a known price returns null, never another model\'s rate', () => {
-  for (const model of ['auto', 'imagen', 'grok-image', 'gpt-image-1.5', 'qwen-max-fal', 'soul-2-hf', 'not-a-model']) assert.equal(price(model), null, model);
+  for (const model of ['auto', 'imagen', 'grok-image', 'gpt-image-1.5', 'qwen-max-fal', 'soul-cinema-hf', 'not-a-model']) assert.equal(price(model), null, model);
   assert.equal(price('z-turbo', { lora: true }), null); // a LoRA runs on another model
 });
 
@@ -65,4 +65,9 @@ test('a total needs every price', () => {
 test('every built-in image price is a positive number below $1', () => {
   // The Omni row is a video price per million tokens and its tokens per second. Upscaling goes by the size, up to 200 megapixels.
   for (const [key, values] of Object.entries(BUILT_IN_PRICES)) if (!/omni|upscale/.test(key)) for (const value of values) assert.ok(value > 0 && value < 1, key);
+});
+
+test('Higgsfield: Soul at the 1080p it is asked for, Muse at one price for its two sizes', () => {
+  assert.deepEqual(['soul-2-hf', 'soul-standard-hf', 'muse-image-2-hf'].map((model) => price(model)?.label), ['$0.0057', '$0.1875', '$0.02']);
+  assert.equal(price('soul-2-hf')?.source, 'Higgsfield');
 });

@@ -8,7 +8,7 @@
 const TIMEOUT_MS = 20_000;
 /** All pages together: after this the ones already read are used. */
 const TOTAL_TIMEOUT_MS = 45_000;
-/** The largest page is about 125 KB; Replicate's are whole HTML pages, cut below. */
+/** The largest page is about 125 KB; those of Replicate and Higgsfield are whole HTML pages, cut below. */
 const MAX_BYTES = 512 * 1024;
 const MAX_HTML_BYTES = 3 * 1024 * 1024;
 const PARALLEL = 6;
@@ -114,10 +114,31 @@ const REPLICATE_MODELS = [
   'wan-video/wan-2.7-image-pro',
 ];
 
+/** One page per model: https://open.higgsfield.ai/models/<path>/playground */
+const HIGGSFIELD_MODELS = [
+  'alibaba/happy-wan-prime/text-to-video',
+  'alibaba/happy-wan/text-to-video',
+  'alibaba/wan-3.0-prime/text-to-video',
+  'alibaba/wan-3.0/text-to-video',
+  'bytedance/seedance-2.6/flash/text-to-video',
+  'bytedance/seedance-2.6/text-to-video',
+  'higgsfield-ai/soul/standard',
+  'higgsfield-ai/soul/v2/standard',
+  'kling-video/v3.0/4k/text-to-video',
+  'kling-video/v3.0/std/text-to-video',
+  'kling-video/v4.0-flash/text-to-video',
+  'kling-video/v4.0/text-to-video',
+  'kling-video/v4.5-preview/text-to-video',
+  'lightricks/ltx-2.5/text-to-video/pro',
+  'meta/muse-image-2.0/text-to-image',
+  'minimax/hailuo-2.3/standard/text-to-video',
+];
+
 const PRICE_PAGES = {
   ...SINGLE_PAGES,
   ...Object.fromEntries(FAL_MODELS.map((model) => [`fal:${model}`, `https://fal.ai/models/${model}/llms.txt`])),
   ...Object.fromEntries(REPLICATE_MODELS.map((model) => [`replicate:${model}`, `https://replicate.com/${model}`])),
+  ...Object.fromEntries(HIGGSFIELD_MODELS.map((model) => [`higgsfield:${model}`, `https://open.higgsfield.ai/models/${model}/playground`])),
 };
 
 /** A redirect stays on the page's own host (Google and xAI send their documentation to a second one). */
@@ -137,8 +158,16 @@ const readLimited = async (response, limit) => {
   return Buffer.concat(chunks).toString('utf8');
 };
 
-/** Replicate's pages are large: only the part with the prices goes to the window. */
+/** Whole HTML pages are large: only the part with the prices goes to the window. */
 const trimPage = (id, text) => {
+  if (id.startsWith('higgsfield:')) {
+    // The paragraph with the first amount; the prices of the other models are in a table after it.
+    const at = text.search(/\$\d{1,4}\.\d/);
+    if (at < 0) return '';
+    const start = Math.max(text.lastIndexOf('>', at) + 1, at - 2_000);
+    const end = text.indexOf('<', at);
+    return text.slice(start, Math.min(end < 0 ? text.length : end, at + 2_000));
+  }
   if (!id.startsWith('replicate:')) return text;
   // Only inside a script: the same words in a model's description are not Replicate's data.
   for (let open = text.indexOf('<script'); open >= 0;) {
@@ -169,7 +198,7 @@ async function fetchPage(id, fetchImpl, deadline) {
           await response.body?.cancel?.();
           throw new Error(`HTTP ${response.status}`);
         }
-        return trimPage(id, await readLimited(response, id.startsWith('replicate:') ? MAX_HTML_BYTES : MAX_BYTES));
+        return trimPage(id, await readLimited(response, /^(?:replicate|higgsfield):/.test(id) ? MAX_HTML_BYTES : MAX_BYTES));
       }
       await response.body?.cancel?.();
       url = new URL(next, url);

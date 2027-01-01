@@ -18,7 +18,7 @@ import { hub } from './state.ts';
 import { pushUiStatus } from './status.ts';
 import { generateImage } from '../services/imageGenerationDispatch.ts';
 import { isRunwayImageModel } from '../services/runwayImageRequest.ts';
-import { isHiggsfieldImageModel } from '../services/higgsfieldService.ts';
+import { isHiggsfieldTextOnlyModel } from '../services/higgsfieldService.ts';
 import { LOCAL_START_IMAGE_STRENGTH } from './editModels.ts';
 
 /** The project images a marketing asset can use: up to three characters, one location and one shot. */
@@ -143,7 +143,7 @@ export const renderMarketingImage = async (
 ): Promise<MediaItem> => {
     const { imageSize } = hub.get();
     // Never another paid model instead of the picked one (#32).
-    if (isRunwayImageModel(model) || isHiggsfieldImageModel(model)) throw new Error(`${MARKETING_MODEL_LABELS[model] || model} cannot make marketing images here. Pick another model. Nothing was sent.`);
+    if (isRunwayImageModel(model) || isHiggsfieldTextOnlyModel(model)) throw new Error(`${MARKETING_MODEL_LABELS[model] || model} cannot make marketing images here. Pick another model. Nothing was sent.`);
     const references = base ? [base, ...refs] : refs;
     return generateImage({
         // Here GPT Image 2 also works from the text alone.

@@ -28,7 +28,7 @@ const FAMILY_RULES: Array<{ id: string; label: string; test: (option: ImageModel
   { id: 'gpt', label: 'OpenAI · GPT Image', test: (o) => /^gpt-image/.test(o.id) },
   { id: 'krea', label: 'Krea', test: (o) => /^krea/.test(o.id) },
   { id: 'qwen', label: 'Qwen', test: (o) => /^qwen/.test(o.id) },
-  { id: 'higgsfield', label: 'Higgsfield · Soul', test: (o) => /^soul-/.test(o.id) },
+  { id: 'higgsfield', label: 'Higgsfield · Soul / Muse', test: (o) => /^(soul|muse)-/.test(o.id) },
   { id: 'other', label: 'More models', test: () => true },
 ];
 

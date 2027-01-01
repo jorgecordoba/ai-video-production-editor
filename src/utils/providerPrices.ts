@@ -50,6 +50,9 @@ export const BUILT_IN_PRICES = {
   'replicate:topaz-image-upscale': [0.05, 0.05, 0.1, 0.1, 0.15, 0.2, 0.24, 0.29, 0.53, 0.82], // per image
   'replicate:crystal-video-upscaler': [0.1, 0.2, 0.3], // per megapixel and second
   'replicate:topaz-video-upscale': [0.027, 0.053, 0.093, 0.187, 0.373, 0.747], // for 5 seconds
+  'higgsfield:soul-standard': [0.0938, 0.1875], // 720p, 1080p
+  'higgsfield:soul-2': [0.0032, 0.0057], // 720p, 1080p
+  'higgsfield:muse-image-2.0': [0.02], // 1K and 2K
   'machgen:flux-2-dev': [0.004], // per megapixel
   'machgen:hidream-o1': [0.003], // per megapixel
   // Video: dollars per million output tokens, then tokens per second at 360p, 720p, 1080p and 4K.
@@ -108,6 +111,22 @@ export const BUILT_IN_RATE_PRICES: Readonly<Record<string, number>> = {
   'fal-pixverse-c1-ref': 0.05,
   'fal-catalog-ltx-2.5-pro-fal-pro': 0.17,
   'fal-catalog-ltx-2.5-pro-fal-pro-image': 0.17,
+  // The same models on Higgsfield, whose prices are its own.
+  'higgsfield-kling-v3-std-fal': 0.1071,
+  'higgsfield-kling-v3-std-fal-silent': 0.0714,
+  'higgsfield-kling-v3-4k-fal': 0.3151,
+  'higgsfield-kling-4.5-fal': 0.197,
+  'higgsfield-hailuo-2.3-fal': 0.0467,
+  'higgsfield-hailuo-2.3-fal-long': 0.056, // 10 s
+  'higgsfield-ltx-2.5-pro-fal': 0.17,
+  'higgsfield-wan-3.0-fal': 0.15,
+  'higgsfield-wan-3.0-prime-fal': 0.21,
+  'higgsfield-happy-wan-fal': 0.2,
+  'higgsfield-happy-wan-prime-fal': 0.28,
+  'higgsfield-seedance-2.6-hf': 0.2647,
+  'higgsfield-seedance-2.6-flash-hf': 0.24,
+  'higgsfield-kling-4.0-hf': 0.1879,
+  'higgsfield-kling-4.0-flash-hf': 0.094,
   'fal-aurora': 0.14,
   'fal-grok-i2v': 0.07,
   'xai-grok-video': 0.05,
@@ -176,6 +195,10 @@ const RATE_ROWS: Readonly<Record<string, readonly [PriceKey, number, number?]>> 
   'replicate-upscale-topaz': ['replicate:topaz-image-upscale', 0],
   'replicate-video-upscale-crystal': ['replicate:crystal-video-upscaler', 0, (1920 * 1080) / 1_000_000],
   'replicate-video-upscale-topaz': ['replicate:topaz-video-upscale', 2, 1 / 5],
+  'higgsfield-soul-standard': ['higgsfield:soul-standard', 1],
+  'higgsfield-soul-2': ['higgsfield:soul-2', 1],
+  'higgsfield-muse-image-2': ['higgsfield:muse-image-2.0', 0],
+  'higgsfield-muse-image-2-edit': ['higgsfield:muse-image-2.0', 0],
   'machgen-flux2-dev': ['machgen:flux-2-dev', 0],
   'machgen-flux2-dev-edit': ['machgen:flux-2-dev', 0],
   'machgen-hidream-o1': ['machgen:hidream-o1', 0],

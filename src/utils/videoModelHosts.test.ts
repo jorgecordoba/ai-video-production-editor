@@ -8,7 +8,7 @@ const env = (keys: KeyedHost[], extra: Partial<VideoHostEnv> = {}): VideoHostEnv
     hasKey: (host) => keys.includes(host),
     googleProvider: 'gemini',
     // Same rule as videoCatalogRouter.resolveCatalogProvider with the "auto" preference.
-    catalogHost: (id) => (id === 'higgsfield-only' || id === 'higgsfield-dop-lite' ? 'higgsfield' : keys.includes('fal') || !keys.includes('higgsfield') ? 'fal' : 'higgsfield'),
+    catalogHost: (id) => (id === 'higgsfield-only' || id === 'kling-4.0-hf' ? 'higgsfield' : keys.includes('fal') || !keys.includes('higgsfield') ? 'fal' : 'higgsfield'),
     byteDanceOnBytePlus: () => keys.includes('byteplus') && !keys.includes('fal'),
     magi2Preference: 'auto',
     isRunwayModel: (id) => id.startsWith('runway-'),
@@ -23,7 +23,7 @@ const OPTIONS = [
     { id: 'seedance-2.5-i2v-fal', label: 'Seedance 2.5 I2V (FAL)', provider: 'FAL' },
     { id: 'kling-v3-pro-i2v-fal', label: 'Kling v3 Pro (FAL) I2V', provider: 'FAL' },
     { id: 'wan-3.0-prime-fal', label: 'Wan 3.0 Prime (FAL)', provider: 'FAL' },
-    { id: 'higgsfield-dop-lite', label: 'Higgsfield DoP Lite', provider: 'Higgsfield' },
+    { id: 'kling-4.0-hf', label: 'Kling 4.0 (Higgsfield)', provider: 'Higgsfield' },
     { id: 'magi-2', label: 'MAGI-2', provider: 'Sand AI' },
     { id: 'runway-gen45', label: 'Runway Gen-4.5', provider: 'Runway' },
     { id: 'runway-seedance25', label: 'Runway Seedance 2.5', provider: 'Runway' },
@@ -49,8 +49,8 @@ test('Seedance 2.5 follows the BytePlus routing; catalog models follow fal/Higgs
     assert.deepEqual(resolveVideoModelHost('seedance-2.5-i2v-fal', env(['byteplus'])), { host: 'byteplus', available: true });
     assert.deepEqual(resolveVideoModelHost('seedance-2.5-i2v-fal', env(['fal', 'byteplus'])), { host: 'fal', available: true });
     assert.deepEqual(resolveVideoModelHost('wan-3.0-prime-fal', env(['higgsfield'])), { host: 'higgsfield', available: true });
-    assert.equal(resolveVideoModelHost('higgsfield-dop-lite', env(['fal'])).available, false);
-    assert.equal(resolveVideoModelHost('higgsfield-dop-lite', env(['higgsfield'])).available, true);
+    assert.equal(resolveVideoModelHost('kling-4.0-hf', env(['fal'])).available, false);
+    assert.equal(resolveVideoModelHost('kling-4.0-hf', env(['higgsfield'])).available, true);
 });
 
 test('Veo needs Replicate as the Google route and a Replicate key', () => {

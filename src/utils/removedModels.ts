@@ -5,7 +5,7 @@
  */
 type RemovedModel = {
   label: string;
-  host: 'gemini' | 'replicate' | 'fal' | 'studio';
+  host: 'gemini' | 'replicate' | 'fal' | 'higgsfield' | 'studio';
   by: string;
   on?: string;
   instead: string;
@@ -22,6 +22,8 @@ const REMOVED: RemovedModel[] = [
   { label: 'Qwen Image 2.1 (FAL)', host: 'fal', by: 'fal', instead: 'Qwen Image 2512 (Replicate) or Qwen Image 2.1 (Local)', ids: ['qwen-image-21-fal', 'qwen-21-fal', 'fal-ai/qwen-image-2.1'] },
   { label: 'Qwen Image 2.1 Edit (FAL)', host: 'fal', by: 'fal', instead: 'Qwen 2511 (Replicate) or Qwen Image 2.1 (Local)', ids: ['qwen-21-fal-edit', 'fal-ai/qwen-image-2.1/edit'] },
   { label: 'Luma Ray 2 Reframe', host: 'fal', by: 'fal', instead: 'the crop and position of the clip in the editor', ids: ['fal-ai/luma-dream-machine/ray-2/reframe'] },
+  // In neither its documentation nor its catalogue (2027-01-01, #280).
+  { label: 'DoP Lite', host: 'higgsfield', by: 'Higgsfield', instead: 'Kling 4.0 Flash · 720p (Higgsfield) or another model with a start frame', ids: ['higgsfield-dop-lite', 'higgsfield-ai/dop/lite'] },
   // Its browser window left the app (#107).
   { label: 'Midjourney', host: 'studio', by: 'This version of the app', instead: 'Nano Banana 3, Seedream 5.5 or another image model', ids: ['midjourney'] },
   { label: 'GPT-5 Nano', host: 'replicate', by: 'Replicate', instead: 'Gemini 3 Pro (Replicate)', ids: ['gpt-5-nano', 'openai/gpt-5-nano'] },

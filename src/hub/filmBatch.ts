@@ -76,7 +76,7 @@ export const filmingLine = (shot: ShotPrompt, videoModel?: string) => {
     const files = filesOf(shot, burst);
     const take = filmingTakeLength(model, seconds, files);
     const credits = filmingTakeCredits(model, filming, seconds, imageCount, burst);
-    const usd = filmingTakeUsd(model, filming, seconds, files, imageCount);
+    const usd = filmingTakeUsd(model, filming, seconds, files, imageCount, burst);
     return {
         shotLabel: `Shot ${formatShotLabel(shot)}`,
         modelLabel: model === 'auto' ? 'Auto (picked per shot when filmed; no price until then, the provider bills it)' : FILMING_VIDEO_MODEL_OPTIONS.find((option) => option.id === model)?.label || flatName(model),

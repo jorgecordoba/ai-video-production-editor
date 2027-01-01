@@ -127,3 +127,13 @@ test('the real wording of BytePlus, Omni, Runway with audio and a price per run'
   const known = BUILT_IN_PRICES['replicate:z-image'][0];
   assert.deepEqual(values({ 'replicate:prunaai/z-image': `"billingConfig": {}, "p50price": "$${known}"` }, 'replicate:z-image'), [known]);
 });
+
+test('Higgsfield: the sentences of its pages, each at the resolution and with the sound of the take', () => {
+  const of = (page: string, text: string, ...ids: string[]) => { const { prices } = read({ [`higgsfield:${page}`]: text }); return ids.map((id) => prices.get(id)?.values[0]); };
+  assert.deepEqual(of('kling-video/v3.0/std/text-to-video', 'audio off (sound=off): $0.0715; audio on (sound=on): $0.1072.', 'rate:higgsfield-kling-v3-std-fal', 'rate:higgsfield-kling-v3-std-fal-silent'), [0.1072, 0.0715]);
+  assert.deepEqual(of('minimax/hailuo-2.3/standard/text-to-video', 'Video costs $0.0468 per second at 768p for 6 second clips and $0.057 per second at 768p for 10 second clips.', 'rate:higgsfield-hailuo-2.3-fal', 'rate:higgsfield-hailuo-2.3-fal-long'), [0.0468, 0.057]);
+  assert.deepEqual(of('alibaba/happy-wan-prime/text-to-video', 'USD per second by resolution (480p / 720p / 1080p): input video $0.0408 / $0.084 / $0.168; output video $0.068 / $0.14 / $0.29. 4K costs $0.279', 'rate:higgsfield-happy-wan-prime-fal'), [0.29]);
+  assert.deepEqual(of('kling-video/v4.5-preview/text-to-video', '480p draft: $0.049; 1080p: $0.198. Generating at 1080p directly costs $0.3', 'rate:higgsfield-kling-4.5-fal'), [0.198]);
+  const { prices } = read({ 'higgsfield:higgsfield-ai/soul/v2/standard': 'Images cost $0.0033 each at 720p and $0.0058 each at 1080p.' });
+  assert.deepEqual(prices.get('higgsfield:soul-2')?.values, [0.0033, 0.0058]);
+});

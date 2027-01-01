@@ -48,6 +48,7 @@ export type OutfitImageModel =
 | 'qwen-multiangle-fal'
 | 'qwen-image-21-fal'
 | 'machgen-flux2-dev'
+| 'muse-image-2-hf'
 | 'flux-3-klein-local'
 | 'qwen-image-21-local'
 | 'qwen-image-21-turbo-local'
@@ -78,6 +79,7 @@ export const OUTFIT_MODEL_OPTIONS: Array<{ id: OutfitImageModel; label: string; 
     { id: 'qwen-multiangle-fal', label: 'Qwen Image Max Edit (FAL)', group: 'Cloud' },
     { id: 'qwen-image-21-fal', label: 'Qwen Image 2.1 (FAL) · up to 10 refs', group: 'Cloud' },
     { id: 'machgen-flux2-dev', label: 'FLUX.2 dev Edit (MachGen) · up to 4 refs', group: 'Cloud' },
+    { id: 'muse-image-2-hf', label: 'Muse Image 2.0 (Higgsfield) · up to 10 refs', group: 'Cloud' },
     { id: 'flux-3-klein-local', label: 'FLUX.3 Klein (Local)', group: 'Local' },
     { id: 'qwen-image-21-local', label: 'Qwen Image 2.1 (Local)', group: 'Local' },
     { id: 'qwen-image-21-turbo-local', label: 'Qwen Image 2.1 Turbo (Local)', group: 'Local' },
@@ -188,6 +190,7 @@ export type ReferenceImageModel =
 | 'qwen-multiangle-fal'
 | 'qwen-image-21-fal'
 | 'machgen-flux2-dev'
+| 'muse-image-2-hf'
 | 'machgen-hidream-o1'
 | 'midjourney'
 | 'draw-things'
@@ -252,9 +255,9 @@ export const REFERENCE_MODEL_LABELS: Record<ReferenceImageModel, string> = {
     'flux-3-fal': 'FLUX.3 (FAL)',
     'flux-3-edit-fal': 'FLUX.3 Edit (FAL)',
     midjourney: 'Midjourney',
-    'soul-standard-hf': 'Higgsfield Soul (Higgsfield)',
-    'soul-2-hf': 'Higgsfield Soul 2 (Higgsfield)',
-    'soul-cinema-hf': 'Higgsfield Soul Cinema (Higgsfield)',
+    'soul-standard-hf': 'Soul (Higgsfield)',
+    'soul-2-hf': 'Soul 2 (Higgsfield)',
+    'soul-cinema-hf': 'Soul Cinema (Higgsfield)',
     qwen: 'Qwen 2511',
     'qwen-2512': 'Qwen 2512',
     'qwen-max-fal': 'Qwen Image Max (FAL)',
@@ -262,6 +265,7 @@ export const REFERENCE_MODEL_LABELS: Record<ReferenceImageModel, string> = {
     'qwen-multiangle-fal': 'Qwen Image Max Edit (FAL)',
     'qwen-image-21-fal': 'Qwen Image 2.1 (FAL)',
     'machgen-flux2-dev': 'FLUX.2 dev (MachGen)',
+    'muse-image-2-hf': 'Muse Image 2.0 (Higgsfield)',
     'machgen-hidream-o1': 'HiDream O1 (MachGen)',
     ...(Object.fromEntries(RUNWAY_IMAGE_MODEL_IDS.map((id) => [id, RUNWAY_IMAGE_SPECS[id].label])) as Record<RunwayImageModelId, string>),
 };
@@ -367,6 +371,7 @@ export const MARKETING_PICKER_OPTIONS = ([
     'qwen',
     'machgen-flux2-dev',
     'machgen-hidream-o1',
+    'muse-image-2-hf',
     'nano',
     'z-turbo',
     'flux',

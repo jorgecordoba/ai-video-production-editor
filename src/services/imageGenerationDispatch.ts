@@ -166,6 +166,7 @@ export const generateImage = async (job: ImageJob): Promise<MediaItem> => {
     case 'soul-2-hf':
     case 'soul-standard-hf':
     case 'soul-cinema-hf': return generateImageWithHiggsfield(model, prompt, { aspectRatio: frame });
+    case 'muse-image-2-hf': return generateImageWithHiggsfield(model, prompt, { aspectRatio: frame, resolution: size === '1K' ? '1k' : '2k', references: some });
     case 'machgen-flux2-dev':
     case 'machgen-hidream-o1': return generateImageWithMachgen(model === 'machgen-flux2-dev' ? 'FLUX.2-dev' : 'HiDream-O1-Image', prompt, { aspectRatio, imageSize: size, references: model === 'machgen-flux2-dev' ? some : undefined });
 

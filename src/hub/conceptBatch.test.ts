@@ -215,6 +215,13 @@ test('the tabs of before open the table', () => {
   }
 });
 
+test('a model that was removed stays chosen in Filming, where it is told (#280)', () => {
+  for (const videoModel of ['higgsfield-dop-lite', 'seedance-1.5-pro']) {
+    localStorage.setItem(app.prefs.PROJECT_HUB_UI_PREFS_KEY, JSON.stringify({ here: { videoModel } }));
+    assert.equal(app.prefs.readProjectHubUiPrefs('here').videoModel, videoModel);
+  }
+});
+
 test('taken out before its turn, or stopped while its prompt was written: not paid', async () => {
   let end: (value: unknown) => void = () => {};
   start([item('a'), item('b'), item('c')], () => new Promise((resolve) => { end = resolve; }));

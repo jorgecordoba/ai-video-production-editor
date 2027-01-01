@@ -87,6 +87,10 @@ export const DEFAULT_MODEL_RATES: CostRate[] = [
     { id: 'machgen-flux2-dev', provider: 'machgen', model: 'FLUX.2-dev', kind: 'image', unitCost: withMargin(0.004), unitLabel: 'image', label: 'MachGen FLUX.2 dev ($0.004/MP)' },
     { id: 'machgen-flux2-dev-edit', provider: 'machgen', model: 'FLUX.2-dev', kind: 'edit', unitCost: withMargin(0.004), unitLabel: 'image', label: 'MachGen FLUX.2 dev edit ($0.004/MP)' },
     { id: 'machgen-hidream-o1', provider: 'machgen', model: 'HiDream-O1-Image', kind: 'image', unitCost: withMargin(0.003), unitLabel: 'image', label: 'MachGen HiDream O1 ($0.003/MP)' },
+    { id: 'higgsfield-soul-standard', provider: 'higgsfield', model: 'higgsfield-ai/soul/standard', kind: 'image', unitCost: withMargin(0.1875), unitLabel: 'image', label: 'Higgsfield Soul (1080p)' },
+    { id: 'higgsfield-soul-2', provider: 'higgsfield', model: 'higgsfield-ai/soul/v2/standard', kind: 'image', unitCost: withMargin(0.0057), unitLabel: 'image', label: 'Higgsfield Soul 2 (1080p)' },
+    { id: 'higgsfield-muse-image-2', provider: 'higgsfield', model: 'meta/muse-image-2.0/text-to-image', kind: 'image', unitCost: withMargin(0.02), unitLabel: 'image', label: 'Muse Image 2.0 on Higgsfield' },
+    { id: 'higgsfield-muse-image-2-edit', provider: 'higgsfield', model: 'meta/muse-image-2.0/edit', kind: 'image', unitCost: withMargin(0.02), unitLabel: 'image', label: 'Muse Image 2.0 Edit on Higgsfield' },
     { id: 'runway-ruby', provider: 'runway', model: 'ruby', kind: 'edit', unitCost: withMargin(0.5), unitLabel: 'clip', label: 'Runway Ruby SDR to HDR' },
 
     // Replicate image generation

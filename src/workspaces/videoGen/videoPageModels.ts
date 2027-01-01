@@ -3,7 +3,8 @@ import type { CostRate } from '../../types';
 import type { ModelPickerOption } from '../../components/ModelPicker';
 import { RUNWAY_ASPECT_RATIOS, RUNWAY_DURATION_OPTIONS, RUNWAY_MODEL_OPTIONS, RUNWAY_PRICING, type RunwayVideoModelId } from '../../services/runwayVideoOptions.ts';
 import { registerModelList } from '../../services/modelToggles.ts';
-import { VIDEO_PAGE_SPECS, needsStartFrame, videoLength, videoModelProvider, videoModelRate, videoPageId, type VideoModelSpec, type VideoPageSpecModelId } from '../../services/videoModels.ts';
+import { videoTakeRate } from '../../services/higgsfieldVideoModels';
+import { VIDEO_PAGE_SPECS, needsStartFrame, videoLength, videoModelProvider, videoPageId, type VideoModelSpec, type VideoPageSpecModelId } from '../../services/videoModels.ts';
 import { geminiOmniRateModel, type GeminiOmniResolution } from '../../services/geminiOmniVideo.ts';
 import { autoMayPickVideo } from '../../utils/videoModelHosts.ts';
 import { modelTable } from '../../utils/modelTable.ts';
@@ -72,10 +73,10 @@ export const MODEL_ASPECT_RATIOS: Record<VideoModelId, AspectRatioOption[]> = ta
 export const VIDEO_DURATION_OPTIONS: Record<VideoModelId, { supported: boolean; options: number[]; fallback: number }> = table(
   { supported: true, options: [4, 5, 6, 8, 10, 12, 15], fallback: 5 }, RUNWAY_DURATION_OPTIONS, videoLength);
 
-const pricingOf = (spec: VideoModelSpec, omniResolution: GeminiOmniResolution = '720p'): VideoModelPricing | undefined => {
+const pricingOf = (spec: VideoModelSpec, omniResolution: GeminiOmniResolution = '720p', seconds?: number): VideoModelPricing | undefined => {
   // Google bills it by resolution.
   if (spec.price && 'byResolution' in spec.price) return { provider: 'gemini', kind: 'video', model: geminiOmniRateModel(omniResolution) };
-  const rate = videoModelRate(spec);
+  const rate = videoTakeRate(spec, { seconds });
   return rate && { provider: rate.provider, kind: rate.kind, model: rate.model };
 };
 
@@ -83,8 +84,8 @@ const pricingOf = (spec: VideoModelSpec, omniResolution: GeminiOmniResolution = 
 export const VIDEO_MODEL_PRICING = table<VideoModelPricing | undefined>(
   { provider: 'fal', kind: 'video', model: 'bytedance/seedance-2.5/image-to-video' }, RUNWAY_PRICING, (spec) => pricingOf(spec));
 
-/** The price row of a model, at the resolution chosen for Gemini Omni Flash. */
-export const videoPagePricing = (id: VideoModelId, omniResolution: GeminiOmniResolution): VideoModelPricing | undefined => {
+/** The price row of a model, at the resolution chosen for Gemini Omni Flash, where a take of this length runs. */
+export const videoPagePricing = (id: VideoModelId, omniResolution: GeminiOmniResolution, seconds?: number): VideoModelPricing | undefined => {
   const spec = VIDEO_PAGE_SPECS.find((entry) => pageId(entry) === id);
-  return spec ? pricingOf(spec, omniResolution) : VIDEO_MODEL_PRICING[id];
+  return spec ? pricingOf(spec, omniResolution, seconds) : VIDEO_MODEL_PRICING[id];
 };

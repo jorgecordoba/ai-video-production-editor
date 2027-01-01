@@ -32,7 +32,7 @@ For a comprehensive matrix of supported models and features, see [`docs/model-pr
 | **Runway** | [Runway Developer Portal](https://dev.runwayml.com) | Ruby: SDR video to true HDR (Post). |
 | **LTX** | [LTX Console](https://console.ltx.video) | Color Science upscale to ACES HDR EXR. |
 | **MachGen** | [machgen.ai](https://www.machgen.ai) | Fast open-weights video and image models (MiniMax H3 Turbo, LTX Pro, Wan). Key format: `MGA_<key_id>:<secret>`. |
-| **Higgsfield** | [console.higgsfield.ai](https://console.higgsfield.ai) | Soul Cinema, DoP, and secondary host for shared video vendor models. Key format: `KEY_ID:KEY_SECRET`. |
+| **Higgsfield** | [console.higgsfield.ai](https://console.higgsfield.ai) | Soul, Muse Image 2.0, Seedance 2.6, Kling 4.0, and secondary host for shared video vendor models. Key format: `KEY_ID:KEY_SECRET`. |
 | **Brave Search & Unsplash** | Developer portals | Web research and stock reference photography. |
 
 ### Keyless Local AI Options

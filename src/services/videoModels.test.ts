@@ -108,7 +108,7 @@ test('every entry agrees with itself', () => {
     assert.ok(spec.aspectRatios.length > 0 && modes.length > 0, id);
     assert.ok(!spec.end || modes.includes('i2v'), `${id}: an end frame goes with a start frame`);
     assert.equal(modes.includes('reference'), Boolean(spec.references), `${id}: how many references it follows`);
-    assert.ok(spec.host === 'local' || spec.price, `${id}: a paid model has a price`);
+    assert.ok(spec.host === 'local' || spec.price || (spec.host === 'higgsfield' && request?.higgsfield?.price), `${id}: a paid model has a price`);
     if (request) {
       for (const paths of [request.paths, request.higgsfield].filter(Boolean)) {
         assert.equal(Boolean(paths.text), modes.includes('t2v'), `${id}: where it films from text`);
@@ -143,6 +143,7 @@ test('a price read after the start reaches the estimates', () => {
 });
 
 test('Filming refuses a name it does not have before any paid step', () => {
+  assert.throws(() => app.checks.assertVideoModelRuns('higgsfield-dop-lite'), /Higgsfield removed .*Nothing was sent/);
   for (const id of ['seedance-2-fal', 'nope', 'toString', '__proto__']) assert.throws(() => app.checks.assertVideoModelRuns(id), /Filming has no video model .*Nothing was sent/, id);
   assert.equal(app.shotSettings.filmingModelFlags('toString').referenceImageLimit, 0);
 });

@@ -463,9 +463,10 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
   const pricedResolution = pricedGroup === 'seedance' || pricedGroup === 'seedance-omni' ? seedanceResolution
     : pricedGroup === 'ltx-2.3-fast' || pricedGroup === 'ltx-2.3-pro' ? ltxResolution
     : pricedGroup === 'p-video' ? pVideoResolution : pricedGroup === 'gemini-omni' ? omniResolution : undefined;
+  const pricing = videoPagePricing(modelId, omniResolution, takeSeconds ?? undefined);
+  const pricingKey = pricing && `${pricing.provider} ${pricing.model}`;
   const [generationCostEstimate, listCostEstimate] = useMemo(() => {
     if (runway.costEstimate) return [runway.costEstimate, runway.costEstimate];
-    const pricing = videoPagePricing(modelId, omniResolution);
     if (!pricing) return [null, null];
     return [costRates, listRates].map((rates) => estimateGenerationCost({
       rates,
@@ -474,7 +475,7 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
       model: pricing.model,
       units: takeSeconds ?? 1,
     }));
-  }, [costRates, listRates, takeSeconds, modelId, runway.costEstimate, omniResolution]);
+  }, [costRates, listRates, takeSeconds, pricingKey, runway.costEstimate]);
   /** The list price in words, and what of it is not known: for the question of an agent, and for the note here. */
   const listPrice = modelId === 'auto' ? { usd: null, text: 'not known until Auto picks a model; the provider bills it' }
     : !listCostEstimate ? null

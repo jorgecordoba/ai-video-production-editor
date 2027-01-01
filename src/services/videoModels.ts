@@ -30,7 +30,8 @@ export const videoLength = (spec: VideoModelSpec) => ({ supported: !spec.fixedLe
 
 const RATE_PROVIDERS = { fal: 'fal', 'fal or byteplus': 'fal', higgsfield: null, replicate: 'replicate', veo: 'gemini', gemini: 'gemini', xai: 'xai', machgen: 'machgen', 'sandai or wavespeed': 'sandai', local: null } as const;
 /** The rows of Usage & Cost of a model. */
-export const videoModelRates = (spec: VideoModelSpec) => {
+export const videoModelRates = (spec: VideoModelSpec) => [...ownRates(spec), ...higgsfieldRows(spec)];
+const ownRates = (spec: VideoModelSpec) => {
   const provider = RATE_PROVIDERS[spec.host];
   if (!provider || !spec.price || 'byResolution' in spec.price) return [];
   const row = (rate: { rateId: string; model: string; usdPerSecond: number; label: string; provider?: string }) =>
@@ -43,9 +44,37 @@ export const videoModelRates = (spec: VideoModelSpec) => {
   return paths.map((path, index) => row({ rateId: `${provider}-catalog-${spec.id}-${ends[index]}${ends.indexOf(ends[index]) < index ? '-image' : ''}`, model: path, usdPerSecond: price.usdPerSecond, label: spec.label }));
 };
 
+/** A name for a model in Usage & Cost: its address there without the part that says what it starts from. */
+const higgsfieldName = (path: string) => path.replace(/\/(?:text|image)-to-video/, '');
+type Take = { seconds?: number; silent?: boolean };
+/** Its rows on Higgsfield: one, and one more for takes without sound or for long ones when they cost another price. */
+const higgsfieldRows = (spec: VideoModelSpec) => {
+  const { text, image, price } = spec.request?.higgsfield ?? {};
+  const path = image ?? text;
+  if (!path || !price) return [];
+  const row = (suffix: string, what: string, unitCost: number) =>
+    ({ id: `higgsfield-${spec.id}${suffix}`, provider: 'higgsfield' as const, model: `${higgsfieldName(path)}${what}`, kind: 'video' as const, unitCost, unitLabel: 'second' as const, label: `${spec.label.replace(/ \((?:FAL|Higgsfield)\)$/, '')} on Higgsfield${what}` });
+  return [
+    row('', '', price.usdPerSecond),
+    ...(price.silent ? [row('-silent', ' (no sound)', price.silent)] : []),
+    ...(price.longer ? [row('-long', ` (${price.longer.seconds} s)`, price.longer.usdPerSecond)] : []),
+  ];
+};
+/** The one that bills this take. Undefined: its price there is not known, and the one of another provider is not its price. */
+export const higgsfieldRate = (spec: VideoModelSpec, { seconds = 0, silent = false }: Take = {}) => {
+  const price = spec.request?.higgsfield?.price;
+  const suffix = silent && price?.silent ? '-silent' : price?.longer && seconds >= price.longer.seconds ? '-long' : '';
+  return higgsfieldRows(spec).find(({ id }) => id === `higgsfield-${spec.id}${suffix}`);
+};
+/** What Usage & Cost writes down for a job there, by the address it was sent to. */
+export const higgsfieldUsageModel = (path: string, take: Take = {}): string => {
+  const spec = VIDEO_MODELS.find(({ request }) => request?.higgsfield && [request.higgsfield.text, request.higgsfield.image].includes(path));
+  return (spec && higgsfieldRate(spec, take)?.model) ?? path;
+};
+
 /** The row an estimate uses: the one from a start frame when there are two. */
 export const videoModelRate = (spec: VideoModelSpec) => {
-  const rates = videoModelRates(spec);
+  const rates = ownRates(spec);
   return rates.find(({ model }) => model === spec.request?.paths?.image) ?? rates[0];
 };
 

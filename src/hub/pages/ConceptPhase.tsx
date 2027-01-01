@@ -10,6 +10,7 @@ import { MagicWandIcon } from '../../components/icons';
 import { ModelPicker } from '../../components/ModelPicker';
 import { estimateRunwayImageCost, isRunwayImageModel, RUNWAY_IMAGE_SPECS, runwayImageSizeFor, runwayImageSizes } from '../../services/runwayImageRequest';
 import { groupImageModelsByHost } from '../../utils/imageModelHosts';
+import { imageSizeFor, imageSizesOf } from '../../utils/storyboardImageReview';
 import { liveImageModelEnv } from '../../services/modelAvailability';
 import { imagePriceTitle } from '../../utils/imagePrices';
 import { openConceptBatch } from '../conceptBatch.ts';
@@ -65,7 +66,7 @@ export const ConceptPhase = observer(function ConceptPhase() {
                         options={REFERENCE_MODEL_OPTIONS}
                         value={referenceImageModel}
                         onChange={(id) => {
-                            if (id === 'seedream' && imageSize === '1K') setImageSize('2K');
+                            if (!isRunwayImageModel(id)) setImageSize(imageSizeFor(id, imageSize));
                             // A size the Runway model has no price for becomes the largest it has (#34).
                             if (isRunwayImageModel(id)) setImageSize(runwayImageSizeFor(id, imageSize));
                             setReferenceImageModel(id);
@@ -74,31 +75,20 @@ export const ConceptPhase = observer(function ConceptPhase() {
                         testId="concept-model-picker"
                         minWidthClass="min-w-0"
                     />
-                    {(referenceImageModel === 'gemini-pro' || referenceImageModel === 'nano' || referenceImageModel === 'nano-21' || referenceImageModel === 'nano-3' || referenceImageModel === 'nano-banana-2-fal' || referenceImageModel === 'nano-banana-21-fal' || referenceImageModel === 'wan-2.7-image-pro' || referenceImageModel === 'seedream' || referenceImageModel === 'qwen-image-21-fal' || referenceImageModel === 'machgen-flux2-dev' || referenceImageModel === 'machgen-hidream-o1' || isRunwayImageModel(referenceImageModel)) && (
+                    {(referenceImageModel === 'gemini-pro' || referenceImageModel === 'nano' || referenceImageModel === 'nano-21' || referenceImageModel === 'nano-3' || referenceImageModel === 'nano-banana-2-fal' || referenceImageModel === 'nano-banana-21-fal' || referenceImageModel === 'wan-2.7-image-pro' || referenceImageModel === 'seedream' || referenceImageModel === 'qwen-image-21-fal' || referenceImageModel === 'machgen-flux2-dev' || referenceImageModel === 'muse-image-2-hf' || referenceImageModel === 'machgen-hidream-o1' || isRunwayImageModel(referenceImageModel)) && (
                         <select
                             title={imagePriceTitle(price)}
-                            value={imageSize}
+                            value={isRunwayImageModel(referenceImageModel) ? imageSize : imageSizeFor(referenceImageModel, imageSize)}
                             onChange={(e) => setImageSize(e.target.value as any)}
                             aria-label="Image size"
                             className="concept-bar__field"
                         >
-                            {referenceImageModel === 'seedream' ? (
-                                <>
-                                    <option value="2K">2K</option>
-                                    <option value="4K">4K</option>
-                                </>
-                            ) : isRunwayImageModel(referenceImageModel) ? (
+                            {isRunwayImageModel(referenceImageModel) ? (
                                 // Only the sizes Runway prices for this model, with their list price (#34).
                                 runwayImageSizes(referenceImageModel).map((size) => (
                                     <option key={size} value={size}>{RUNWAY_IMAGE_SPECS[referenceImageModel].sizeLabel?.[size] || size} · ${estimateRunwayImageCost(referenceImageModel, size, referenceAspectRatio, 0).usd.toFixed(2)}</option>
                                 ))
-                            ) : (
-                                <>
-                                    <option value="1K">1K</option>
-                                    <option value="2K">2K</option>
-                                    <option value="4K">4K</option>
-                                </>
-                            )}
+                            ) : imageSizesOf(referenceImageModel).map((size) => <option key={size} value={size}>{size}</option>)}
                         </select>
                     )}
                     {price?.label && <span className="concept-bar__price" title={imagePriceTitle(price)} data-testid="concept-image-price">{price.label}{price.usd ? ' / image' : ''}{paysReferences ? ' + references' : ''}</span>}

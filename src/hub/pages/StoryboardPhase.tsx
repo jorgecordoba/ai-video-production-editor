@@ -80,7 +80,7 @@ export const StoryboardPhase = observer(function StoryboardPhase() {
         deletingScene,
     } = hub.get();
     const { shotPrompts, references } = projectStore.get();
-    const { apiKeyReady } = app.get();
+    const { apiKeyReady, apiKeysRevision } = app.get();
     const burstScenes = getBurstScenes();
     const scriptSceneBlocks = getScriptSceneBlocks();
     const setShotPrompts = getSessionWriters().setShotPrompts;
@@ -130,6 +130,7 @@ export const StoryboardPhase = observer(function StoryboardPhase() {
                     references={references}
                     addMedia={(items) => setMediaItems((prev) => [...prev, ...items.filter((item) => !prev.some((entry) => entry.id === item.id))])}
                     analysisReady={apiKeyReady}
+                    keysRevision={apiKeysRevision}
                     formatShotLabel={formatShotLabel}
                     onClose={() => setBurstSceneNumber(null)}
                 />

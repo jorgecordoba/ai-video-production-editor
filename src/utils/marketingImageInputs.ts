@@ -11,7 +11,7 @@ type MarketingImage = { url: string; label: string; purpose: string; source: str
 /** Models that take the project's references, and how many. */
 const REFERENCE_LIMITS: Record<string, number> = {
   'nano-banana-pro': 14, 'gemini-pro': 14, nano: 14, 'nano-21': 14, 'nano-3': 14, 'nano-banana-2-fal': 14, 'nano-banana-21-fal': 14,
-  'wan-2.7-image-pro': 9, 'wan-2.7-pro-fal': 4, 'qwen-image-21-fal': 10, 'machgen-flux2-dev': 4, seedream: 14, firered: 5,
+  'wan-2.7-image-pro': 9, 'wan-2.7-pro-fal': 4, 'qwen-image-21-fal': 10, 'machgen-flux2-dev': 4, 'muse-image-2-hf': 10, seedream: 14, firered: 5,
   'gpt-image-2-fal': 4, 'seedream-v5-pro-edit-fal': 10, 'seedream-v55-edit-fal': 10, 'krea-2-large-fal': 3, 'krea-3-edit-fal': 8, 'flux-3-edit-fal': 10,
 };
 /** Models that start from the asset's own image; the first group cannot work without it. */
@@ -21,6 +21,7 @@ const TAKES_BASE = new Set([...NEEDS_BASE, 'qwen-2512', 'flux-klein', 'flux-2-tu
 /** Nano Banana Pro is always asked for 1K here; Seedream 4.5 has no 1K. */
 export const marketingImageSize = (model: string, imageSize: '1K' | '2K' | '4K'): '1K' | '2K' | '4K' => {
   if (model === 'nano-banana-pro') return '1K';
+  if (model === 'muse-image-2-hf' && imageSize === '4K') return '2K'; // the largest it makes
   if (model === 'seedream') return imageSize === '4K' ? '4K' : '2K';
   return imageSize;
 };

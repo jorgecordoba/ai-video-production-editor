@@ -41,7 +41,7 @@ const bySize = (size: string, values: readonly number[]) => (size === '4K' ? val
 /** `about`: the provider bills by run time, by tokens, or by the size it returns. */
 type Rate = { usd: number; about?: boolean; key: PriceKey };
 
-const SOURCES: Record<string, string> = { google: 'Google', byteplus: 'BytePlus', fal: 'fal', replicate: 'Replicate', machgen: 'MachGen' };
+const SOURCES: Record<string, string> = { google: 'Google', byteplus: 'BytePlus', fal: 'fal', replicate: 'Replicate', machgen: 'MachGen', higgsfield: 'Higgsfield' };
 
 /** Output megapixels of a MachGen request (machgenService's sizes). */
 const machgenMegapixels = (aspectRatio: string, size: string) => {
@@ -110,11 +110,16 @@ const rateFor = (model: string, { imageSize: size, aspectRatio, images, host, lo
     case 'z-image': return lora ? null : rate('replicate:z-image', undefined, true);
     case 'z-turbo': return lora ? null : rate('replicate:z-image-turbo', undefined, true);
 
+    // Higgsfield: Soul is asked for in 1080p, Muse costs the same in its two sizes.
+    case 'soul-standard-hf': return rate('higgsfield:soul-standard', (v) => v[1]);
+    case 'soul-2-hf': return rate('higgsfield:soul-2', (v) => v[1]);
+    case 'muse-image-2-hf': return rate('higgsfield:muse-image-2.0');
+
     // MachGen, per output megapixel ("from")
     case 'machgen-flux2-dev': return rate('machgen:flux-2-dev', (v) => v[0] * machgenMegapixels(aspectRatio, size), true);
     case 'machgen-hidream-o1': return rate('machgen:hidream-o1', (v) => v[0] * machgenMegapixels(aspectRatio, size), true);
 
-    // Not found on the provider's page: Imagen, Grok 2 Image, GPT Image 1.5, Qwen Image Max and 2.1 (fal), Higgsfield Soul.
+    // Not found on the provider's page: Imagen, Grok 2 Image, GPT Image 1.5, Qwen Image Max and 2.1 (fal), Soul Cinema.
     default: return null;
   }
 };

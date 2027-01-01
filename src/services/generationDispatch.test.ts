@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { startHeadlessApp } from '../../tests/support/headless-app.mjs';
+import { higgsfieldProblems } from '../../tests/support/higgsfield-schema.mjs';
 import { MODULES, packed, recordRequests, unpacked } from '../../tests/support/provider-requests.mjs';
 
 /**
@@ -17,9 +18,13 @@ for (const name of ['log', 'info', 'warn', 'error'] as const) console[name] = ()
 const recorded = unpacked(JSON.parse(readFileSync(FIXTURE, 'utf8')));
 const modelsOf = (page: string) => [...new Set(Object.keys(recorded).filter((name) => name.startsWith(`${page} | `)).map((name) => name.split(' | ')[1]))];
 
+/** The recorded ones first, in their order; a new model is recorded with the rest. */
+const pickerModels = Object.keys(app.imageJob.MODEL_ASPECT_RATIOS).filter((id) => id !== 'auto' && id !== 'comfyui');
+const imagePageModels = [...new Set([...modelsOf('images page'), ...pickerModels])];
+
 const sent = await recordRequests(app, {
   images: {
-    models: modelsOf('images page'), limits: app.imageJob.MODEL_REFERENCE_LIMITS, ratios: app.imageJob.MODEL_ASPECT_RATIOS,
+    models: imagePageModels, limits: app.imageJob.MODEL_REFERENCE_LIMITS, ratios: app.imageJob.MODEL_ASPECT_RATIOS,
     request: (values: never) => app.image.generateImage(app.imageJob.imagePageJob(values)),
   },
   videos: { models: modelsOf('video page'), request: async (values: never) => app.video.generateVideo(app.videoJob.videoPageJob(values)) },
@@ -35,9 +40,8 @@ test('every model sends the same request as before, from every page', () => {
 });
 
 test('the picker of every page has a model behind each entry', () => {
-  const { ASPECT_RATIOS, MODEL_ASPECT_RATIOS } = app.imageJob;
-  const listed = Object.keys(MODEL_ASPECT_RATIOS).filter((id) => id !== 'auto' && id !== 'comfyui');
-  assert.deepEqual(listed.filter((id) => !modelsOf('images page').includes(id)), [], 'recorded');
+  const { ASPECT_RATIOS } = app.imageJob;
+  assert.deepEqual(pickerModels.filter((id) => !modelsOf('images page').includes(id)), [], 'recorded');
   assert.ok(ASPECT_RATIOS.length > 5);
   for (const { id } of app.models.REFERENCE_MODEL_OPTIONS) assert.ok(modelsOf('storyboard').includes(id), id);
   for (const { id } of app.models.FILMING_VIDEO_MODEL_OPTIONS) assert.ok(modelsOf('filming').includes(id), id);
@@ -65,6 +69,29 @@ test('an id that is a name of every object is not a model', async () => {
     await assert.rejects(app.image.generateImage({ model, prompt: 'A lamp', aspectRatio: '16:9', size: '1K', references: [image] }), /Unknown image model/, model);
   }
   assert.deepEqual(app.requests, []);
+});
+
+test('the images of Higgsfield: what its models take, and Muse edits with up to ten uploaded references (#280, #282)', async (t) => {
+  const sent: Array<[string, Record<string, unknown>]> = [];
+  let uploads = 0;
+  t.mock.method(globalThis, 'fetch', async (address: string | Request, options?: RequestInit) => {
+    const url = String((address as Request)?.url ?? address);
+    if (url.endsWith('/files/generate-upload-url')) { uploads += 1; return Response.json({ upload_url: 'https://files.example.com/up', public_url: `https://files.example.com/${uploads}.png` }); }
+    if (options?.method === 'PUT') return new Response('');
+    if (!/ai\/(meta|higgsfield-ai)\//.test(url)) return new Response('x'); // the app's own server and files
+    sent.push([url.replace('https://api.higgsfield.ai/', ''), JSON.parse(String(options?.body))]);
+    return Response.json({ request_id: 'm-1', status: 'completed', images: [{ url: 'https://files.example.com/made.png' }] });
+  });
+  const image = { base64: 'AA==', mimeType: 'image/png' };
+  const make = (size: string, frame: string, references: unknown[]) => app.image.generateImage({ model: 'muse-image-2-hf', prompt: 'A lamp', aspectRatio: '16:9', frame, size, references });
+  assert.equal((await make('1K', '9:16', [])).url, 'https://files.example.com/made.png');
+  await make('4K', '2.39:1', Array.from({ length: 12 }, () => image));
+  assert.deepEqual(sent[0], ['meta/muse-image-2.0/text-to-image', { prompt: 'A lamp', aspect_ratio: '9:16', resolution: '1k' }]);
+  const [path, body] = sent[1];
+  assert.deepEqual([path, body.aspect_ratio, body.resolution, (body.image_urls as string[]).length, uploads], ['meta/muse-image-2.0/edit', '21:9', '2k', 10, 10]);
+  for (const model of ['soul-standard-hf', 'soul-2-hf', 'soul-cinema-hf']) for (const aspectRatio of ['1:1', '4:5', '21:9']) await app.image.generateImage({ model, prompt: 'A lamp', aspectRatio, size: '4K' });
+  assert.equal(sent.length, 11);
+  for (const [address, input] of sent) assert.deepEqual(higgsfieldProblems(address, input), [], address);
 });
 
 test('the task of a take names its shot, with every model that Filming can choose (#174)', async (t) => {

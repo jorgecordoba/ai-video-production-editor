@@ -1,4 +1,5 @@
 import type { FilmingVideoModel } from './models.ts';
+import { assertNotRemoved } from '../utils/removedModels.ts';
 import { liveVideoHostEnv } from '../services/modelAvailability';
 import { AUTO_VIDEO_FALLBACKS, autoMayPickVideo, autoVideoModelPool, resolveVideoModelHost } from '../utils/videoModelHosts';
 import { withoutShutDownVeo } from '../utils/geminiVeo';
@@ -8,6 +9,7 @@ import { FILMING_VIDEO_MODEL_OPTIONS, FILMING_VIDEO_MODELS } from './models.ts';
 
 /** Fails before any paid step (motion prompt, context suggestions) when the model cannot run. */
 export const assertVideoModelRuns = (videoModel: FilmingVideoModel) => {
+    assertNotRemoved(videoModel); // it says who removed it and what to use
     // A project file or an agent can name anything, also a model of the Video page.
     if (!FILMING_VIDEO_MODELS.includes(videoModel)) throw new Error(`Filming has no video model "${String(videoModel).slice(0, 60)}". Choose another one. Nothing was sent.`);
     const modelEnv = liveVideoHostEnv();

@@ -30,6 +30,8 @@ type Props = {
   references: ReferenceItem[];
   addMedia: (items: MediaItem[]) => void;
   analysisReady: boolean;
+  /** Changes when Settings saves the keys: they decide who films the burst, and its price. */
+  keysRevision?: number;
   formatShotLabel: (shot: ShotPrompt) => string;
   onClose: () => void;
 };
@@ -47,7 +49,7 @@ const readLastModel = () => {
   try { const id = localStorage.getItem(LAST_MODEL_KEY); return getBurstModel(id)?.id ?? DEFAULT_BURST_MODEL_ID; } catch { return DEFAULT_BURST_MODEL_ID; }
 };
 
-const BurstScenePanel: React.FC<Props> = ({ sceneNumber, scenes, onChangeScene, sceneText, shotPrompts, setShotPrompts, getHighestShotNumber, references, addMedia, analysisReady, formatShotLabel, onClose }) => {
+const BurstScenePanel: React.FC<Props> = ({ sceneNumber, scenes, onChangeScene, sceneText, shotPrompts, setShotPrompts, getHighestShotNumber, references, addMedia, analysisReady, keysRevision, formatShotLabel, onClose }) => {
   const box = useDialogKeys<HTMLDivElement>(onClose);
   const shots = useMemo(() => sceneShots(shotPrompts, sceneNumber), [shotPrompts, sceneNumber]);
   const slugline = scenes.find((scene) => scene.sceneNumber === sceneNumber)?.slugline || shots[0]?.sceneSlugline || `SCENE ${sceneNumber}`;
@@ -103,7 +105,7 @@ const BurstScenePanel: React.FC<Props> = ({ sceneNumber, scenes, onChangeScene, 
     } catch {
       return null;
     }
-  }, [sceneNumber, modelId, planned, subjectKind, lighting, continuity, editPrompt, promptText, sourceSize, currentPrices]);
+  }, [sceneNumber, modelId, planned, subjectKind, lighting, continuity, editPrompt, promptText, sourceSize, currentPrices, keysRevision]);
 
   const running = Boolean(job && RUNNING.has(job.status));
   const emptyShots = shots.filter((shot) => !shotHasFrame(shot));

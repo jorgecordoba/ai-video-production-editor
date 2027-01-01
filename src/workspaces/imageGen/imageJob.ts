@@ -31,6 +31,7 @@ export type ImageModelId =
   | 'krea-2-turbo-fal'
   | 'ideogram-v4-fal'
   | 'machgen-flux2-dev'
+  | 'muse-image-2-hf'
   | 'machgen-hidream-o1'
   | 'krea-3-fal'
   | 'krea-3-fal-edit'
@@ -104,6 +105,7 @@ export const MODEL_ASPECT_RATIOS: Record<ImageModelId, AspectRatioOption[]> = mo
   'krea-2-turbo-fal': STANDARD,
   'ideogram-v4-fal': STANDARD,
   'machgen-flux2-dev': STANDARD,
+  'muse-image-2-hf': [...STANDARD, '21:9'],
   'machgen-hidream-o1': STANDARD,
   'krea-3-fal': STANDARD,
   'krea-3-fal-edit': STANDARD,
@@ -171,6 +173,7 @@ export const MODEL_REFERENCE_LIMITS: Record<ImageModelId, number> = modelTable({
   'krea-2-turbo-fal': 0,
   'ideogram-v4-fal': 0,
   'machgen-flux2-dev': 4,
+  'muse-image-2-hf': 10,
   'machgen-hidream-o1': 0,
   'krea-3-fal': 0,
   'krea-3-fal-edit': 8,

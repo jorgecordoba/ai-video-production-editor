@@ -24,12 +24,15 @@ export type VideoModelHost = 'fal' | 'fal or byteplus' | 'higgsfield' | 'replica
 /** A family of options in the forms (`filmingSettingControls`, the Video page) and in the request. */
 export type VideoSettingsGroup = 'veo' | 'gemini-omni' | 'seedance' | 'seedance-omni' | 'pixverse' | 'kling-o3' | 'kling-v3' | 'ltx-2.3-fast' | 'ltx-2.3-pro' | 'p-video' | 'magi';
 
+/** Dollars per second at the resolution the app asks for, with sound. `silent`: without it. `longer`: a take of that length or more. */
+export type HiggsfieldPrice = { usdPerSecond: number; silent?: number; longer?: { seconds: number; usdPerSecond: number } };
+
 /** A body described by its field names. */
 export type VideoRequestSchema = {
   /** Endpoints: `image` with a start frame, `text` without. A Replicate model gives its name in the ones it has. */
   paths?: { text?: string; image?: string };
-  /** The same model on Higgsfield, with the names it gives to some inputs. */
-  higgsfield?: { text?: string; image?: string; fields?: Partial<Pick<VideoRequestSchema, 'imageField' | 'endField' | 'audioField'>> };
+  /** The same model on Higgsfield, with what its published schema does in another way, and its own price there. */
+  higgsfield?: { text?: string; image?: string; fields?: Partial<Omit<VideoRequestSchema, 'paths' | 'higgsfield'>>; price?: HiggsfieldPrice };
   imageField: string;
   endField?: string;
   /** `aspect_ratio` only without a start frame (with one, the model takes the frame's). */
@@ -397,7 +400,7 @@ export const VIDEO_MODEL_SPECS = [
     durations: seconds(3, 15), defaultDuration: 5, aspectRatios: ['16:9', '9:16', '1:1'],
     request: {
       paths: { text: 'fal-ai/kling-video/v3/standard/text-to-video', image: 'fal-ai/kling-video/v3/standard/image-to-video' },
-      higgsfield: { text: 'kling-video/v3.0/std/text-to-video', image: 'kling-video/v3.0/std/image-to-video' },
+      higgsfield: { text: 'kling-video/v3.0/std/text-to-video', image: 'kling-video/v3.0/std/image-to-video', fields: { imageField: 'image_url', endField: 'last_image_url', durationAsString: false, audioField: { name: 'sound', kind: 'onoff' }, negativePrompt: false }, price: { usdPerSecond: 0.1071, silent: 0.0714 } },
       imageField: 'start_image_url', endField: 'end_image_url', aspectOnlyForText: true, durationAsString: true, audioField: { name: 'generate_audio', kind: 'boolean' }, negativePrompt: true, extra: { cfg_scale: 0.5 },
     },
     price: { usdPerSecond: 0.1 },
@@ -411,7 +414,7 @@ export const VIDEO_MODEL_SPECS = [
     durations: seconds(3, 15), defaultDuration: 5, aspectRatios: ['16:9', '9:16', '1:1'],
     request: {
       paths: { text: 'fal-ai/kling-video/v3/4k/text-to-video', image: 'fal-ai/kling-video/v3/4k/image-to-video' },
-      higgsfield: { text: 'kling-video/v3.0/4k/text-to-video', image: 'kling-video/v3.0/4k/image-to-video' },
+      higgsfield: { text: 'kling-video/v3.0/4k/text-to-video', image: 'kling-video/v3.0/4k/image-to-video', fields: { imageField: 'image_url', endField: 'last_image_url', durationAsString: false, audioField: { name: 'sound', kind: 'onoff' }, negativePrompt: false }, price: { usdPerSecond: 0.3151 } },
       imageField: 'start_image_url', endField: 'end_image_url', aspectOnlyForText: true, durationAsString: true, audioField: { name: 'generate_audio', kind: 'boolean' }, negativePrompt: true, extra: { cfg_scale: 0.5 },
     },
     estimatedMs: 6 * 60_000,
@@ -421,11 +424,12 @@ export const VIDEO_MODEL_SPECS = [
     // fal's id says "preview"; fields from its schema of 2026-12-18. 480p is fal's draft mode (not offered).
     id: 'kling-4.5-fal', label: 'Kling 4.5 Preview (FAL)', badge: '🆕 45 s',
     goodFor: 'Kling 4.5: up to 45 s at 1080p with native audio, start + end frame',
-    guidance: 'Kling 4.5 Preview on fal.ai: 3–45 s at 1080p with native audio. Prompt only for text-to-video; add a start frame (optional end frame) for image-to-video.',
+    guidance: 'Kling 4.5 Preview on fal.ai or Higgsfield: 3–45 s at 1080p with native audio. Prompt only for text-to-video; add a start frame (optional end frame) for image-to-video.',
     host: 'fal', modes: ['t2v', 'i2v'], end: true, nativeAudio: true,
     durations: [3, 4, 5, 6, 8, 10, 12, 15, 20, 25, 30, 35, 40, 45], defaultDuration: 5, aspectRatios: ['16:9', '9:16', '1:1', '4:3', '3:4', '21:9'],
     request: {
       paths: { text: 'kling/v4.5-preview/text-to-video', image: 'kling/v4.5-preview/image-to-video' },
+      higgsfield: { text: 'kling-video/v4.5-preview/text-to-video', image: 'kling-video/v4.5-preview/image-to-video', fields: { imageField: 'image_url' }, price: { usdPerSecond: 0.197 } },
       imageField: 'start_image_url', endField: 'end_image_url', aspectOnlyForText: true, resolutions: ['1080p'], defaultResolution: '1080p',
     },
     estimatedMs: 6 * 60_000,
@@ -439,7 +443,6 @@ export const VIDEO_MODEL_SPECS = [
     durations: [5, 6, 8, 10], defaultDuration: 5, aspectRatios: ['16:9', '9:16', '1:1'],
     request: {
       paths: { text: 'minimax/h3/text-to-video', image: 'minimax/h3/image-to-video' },
-      higgsfield: { text: 'minimax/h3/text-to-video', image: 'minimax/h3/image-to-video' },
       imageField: 'image_url', endField: 'end_image_url', aspectOnlyForText: true, resolutions: ['768P', '2K', '4K'], defaultResolution: '2K', extra: { prompt_expansion_mode: 'disabled' },
     },
     price: { usdPerSecond: 0.08 },
@@ -453,7 +456,7 @@ export const VIDEO_MODEL_SPECS = [
     durations: [6, 10], defaultDuration: 6, aspectRatios: ['16:9'],
     request: {
       paths: { text: 'fal-ai/minimax/hailuo-2.3/standard/text-to-video', image: 'fal-ai/minimax/hailuo-2.3/standard/image-to-video' },
-      higgsfield: { text: 'minimax/hailuo-2.3/standard/text-to-video', image: 'minimax/hailuo-2.3/standard/image-to-video' },
+      higgsfield: { text: 'minimax/hailuo-2.3/standard/text-to-video', image: 'minimax/hailuo-2.3/standard/image-to-video', fields: { durationAsString: false }, price: { usdPerSecond: 0.0467, longer: { seconds: 10, usdPerSecond: 0.056 } } },
       imageField: 'image_url', noAspect: true, durationAsString: true, extra: { prompt_optimizer: false },
     },
     price: { usdPerSecond: 0.045 },
@@ -467,7 +470,6 @@ export const VIDEO_MODEL_SPECS = [
     durations: [3, 4, 5, 6, 8, 10, 12, 15], defaultDuration: 5, aspectRatios: ['16:9', '9:16', '1:1', '4:3', '3:4'],
     request: {
       paths: { text: 'fal-ai/pixverse/v6/text-to-video', image: 'fal-ai/pixverse/v6/image-to-video' },
-      higgsfield: { text: 'pixverse/v6/text-to-video', image: 'pixverse/v6/image-to-video' },
       imageField: 'image_url', aspectOnlyForText: true, resolutions: ['540p', '720p', '1080p'], defaultResolution: '1080p', audioField: { name: 'generate_audio_switch', kind: 'boolean' }, negativePrompt: true,
     },
     price: { usdPerSecond: 0.06 },
@@ -480,7 +482,7 @@ export const VIDEO_MODEL_SPECS = [
     durations: [6, 8, 10], defaultDuration: 8, aspectRatios: ['16:9', '9:16'],
     request: {
       paths: { text: 'lightricks/ltx-2.5/text-to-video/pro', image: 'lightricks/ltx-2.5/image-to-video/pro' },
-      higgsfield: { text: 'lightricks/ltx-2.5/text-to-video/pro', image: 'lightricks/ltx-2.5/image-to-video/pro' },
+      higgsfield: { text: 'lightricks/ltx-2.5/text-to-video/pro', image: 'lightricks/ltx-2.5/image-to-video/pro', price: { usdPerSecond: 0.17 } },
       imageField: 'image_url', endField: 'end_image_url', aspectOnlyForText: true, resolutions: ['720p', '1080p'], defaultResolution: '1080p', audioField: { name: 'generate_audio', kind: 'boolean' },
     },
     price: { usdPerSecond: 0.06 },
@@ -493,7 +495,7 @@ export const VIDEO_MODEL_SPECS = [
     durations: [2, 3, 4, 5, 6, 8, 10, 12, 15, 20, 25, 30], defaultDuration: 5, aspectRatios: ['16:9', '9:16', '1:1', '4:3', '3:4'],
     request: {
       paths: { text: 'alibaba/wan-3.0/text-to-video', image: 'alibaba/wan-3.0/image-to-video' },
-      higgsfield: { text: 'alibaba/wan-3.0/text-to-video', image: 'alibaba/wan-3.0/image-to-video' },
+      higgsfield: { text: 'alibaba/wan-3.0/text-to-video', image: 'alibaba/wan-3.0/image-to-video', fields: { imageField: 'image_url', audioField: { name: 'generate_audio', kind: 'boolean' }, extra: {} }, price: { usdPerSecond: 0.15 } },
       imageField: 'start_image_url', endField: 'end_image_url', aspectOnlyForText: true, resolutions: ['480p', '720p', '1080p'], defaultResolution: '1080p', audioField: { name: 'audio', kind: 'boolean' }, extra: { enable_prompt_expansion: false },
     },
     price: { usdPerSecond: 0.2 },
@@ -507,7 +509,7 @@ export const VIDEO_MODEL_SPECS = [
     durations: [2, 3, 4, 5, 6, 8, 10, 12, 15, 20, 25, 30], defaultDuration: 5, aspectRatios: ['16:9', '9:16', '1:1', '4:3', '3:4'],
     request: {
       paths: { text: 'alibaba/wan-3.0-prime/text-to-video', image: 'alibaba/wan-3.0-prime/image-to-video' },
-      higgsfield: { text: 'alibaba/wan-3.0-prime/text-to-video', image: 'alibaba/wan-3.0-prime/image-to-video' },
+      higgsfield: { text: 'alibaba/wan-3.0-prime/text-to-video', image: 'alibaba/wan-3.0-prime/image-to-video', fields: { imageField: 'image_url', audioField: { name: 'generate_audio', kind: 'boolean' }, extra: {} }, price: { usdPerSecond: 0.21 } },
       imageField: 'start_image_url', endField: 'end_image_url', aspectOnlyForText: true, resolutions: ['480p', '720p', '1080p'], defaultResolution: '1080p', audioField: { name: 'audio', kind: 'boolean' }, extra: { enable_prompt_expansion: false },
     },
     estimatedMs: 6 * 60_000,
@@ -521,7 +523,7 @@ export const VIDEO_MODEL_SPECS = [
     durations: [2, 3, 4, 5, 6, 8, 10, 12, 15, 20, 25, 30, 35, 40, 45], defaultDuration: 5, aspectRatios: WIDE,
     request: {
       paths: { text: 'alibaba/happy-wan/text-to-video', image: 'alibaba/happy-wan/image-to-video' },
-      higgsfield: { text: 'alibaba/happy-wan/text-to-video', image: 'alibaba/happy-wan/image-to-video', fields: { imageField: 'image_url', endField: 'end_image_url', audioField: { name: 'generate_audio', kind: 'boolean' } } },
+      higgsfield: { text: 'alibaba/happy-wan/text-to-video', image: 'alibaba/happy-wan/image-to-video', fields: { imageField: 'image_url', endField: 'end_image_url', audioField: { name: 'generate_audio', kind: 'boolean' } }, price: { usdPerSecond: 0.2 } },
       imageField: 'start_image_url', endField: 'end_image_url', aspectOnlyForText: true, resolutions: ['480p', '720p', '1080p'], defaultResolution: '1080p', audioField: { name: 'audio', kind: 'boolean' },
     },
     estimatedMs: 6 * 60_000,
@@ -530,17 +532,68 @@ export const VIDEO_MODEL_SPECS = [
   {
     id: 'happy-wan-prime-fal', label: 'HappyWan Prime (FAL)', badge: '⭐ Quality',
     goodFor: 'HappyWan top tier for final shots, up to 45 s with native audio',
-    guidance: 'HappyWan renders 2–45 s in one take with native audio and dialogue. Prompt only for text-to-video; add a start frame (optional end frame) for image-to-video. Runs on fal.ai.',
+    guidance: 'HappyWan renders 2–45 s in one take with native audio and dialogue. Prompt only for text-to-video; add a start frame (optional end frame) for image-to-video. Runs on fal.ai or Higgsfield (Settings → Higgsfield decides which).',
     host: 'fal', modes: ['t2v', 'i2v'], end: true, nativeAudio: true,
     durations: [2, 3, 4, 5, 6, 8, 10, 12, 15, 20, 25, 30, 35, 40, 45], defaultDuration: 5, aspectRatios: WIDE,
     request: {
       paths: { text: 'alibaba/happy-wan/prime/text-to-video', image: 'alibaba/happy-wan/prime/image-to-video' },
+      higgsfield: { text: 'alibaba/happy-wan-prime/text-to-video', image: 'alibaba/happy-wan-prime/image-to-video', fields: { imageField: 'image_url', endField: 'end_image_url', audioField: { name: 'generate_audio', kind: 'boolean' } }, price: { usdPerSecond: 0.28 } },
       imageField: 'start_image_url', endField: 'end_image_url', aspectOnlyForText: true, resolutions: ['480p', '720p', '1080p'], defaultResolution: '1080p', audioField: { name: 'audio', kind: 'boolean' },
     },
     estimatedMs: 8 * 60_000,
     price: { usdPerSecond: 0.3 },
   },
+  // On Higgsfield only, with the limits of the schemas its site publishes (2027-01-01). One resolution each, the one of the price.
   {
+    id: 'seedance-2.6-hf', label: 'Seedance 2.6 · 720p (Higgsfield)', badge: 'New',
+    goodFor: 'Seedance 2.6: up to 30 s with sound, start + end frame',
+    guidance: 'Seedance 2.6 on Higgsfield: 4–30 s at 720p with sound. Prompt only for text-to-video; add a start frame (optional end frame) for image-to-video.',
+    host: 'higgsfield', modes: ['t2v', 'i2v'], end: true, nativeAudio: true,
+    durations: [4, 5, 6, 8, 10, 12, 15, 20, 25, 30], defaultDuration: 5, aspectRatios: WIDE,
+    request: {
+      higgsfield: { text: 'bytedance/seedance-2.6/text-to-video', image: 'bytedance/seedance-2.6/image-to-video', price: { usdPerSecond: 0.2647 } },
+      imageField: 'image_url', endField: 'end_image_url', aspectOnlyForText: true, resolutions: ['720p'], defaultResolution: '720p', audioField: { name: 'generate_audio', kind: 'boolean' },
+    },
+    estimatedMs: 6 * 60_000,
+  },
+  {
+    id: 'seedance-2.6-flash-hf', label: 'Seedance 2.6 Flash · 1080p (Higgsfield)', badge: 'New',
+    goodFor: 'The fast Seedance 2.6: up to 30 s at 1080p with sound, start + end frame',
+    guidance: 'Seedance 2.6 Flash on Higgsfield: 4–30 s at 1080p with sound. Prompt only for text-to-video; add a start frame (optional end frame) for image-to-video.',
+    host: 'higgsfield', modes: ['t2v', 'i2v'], end: true, nativeAudio: true,
+    durations: [4, 5, 6, 8, 10, 12, 15, 20, 25, 30], defaultDuration: 5, aspectRatios: WIDE,
+    request: {
+      higgsfield: { text: 'bytedance/seedance-2.6/flash/text-to-video', image: 'bytedance/seedance-2.6/flash/image-to-video', price: { usdPerSecond: 0.24 } },
+      imageField: 'image_url', endField: 'end_image_url', aspectOnlyForText: true, resolutions: ['1080p'], defaultResolution: '1080p', audioField: { name: 'generate_audio', kind: 'boolean' },
+    },
+    estimatedMs: 4 * 60_000,
+  },
+  {
+    id: 'kling-4.0-hf', label: 'Kling 4.0 · 1080p (Higgsfield)', badge: 'New',
+    goodFor: 'Kling 4.0: up to 30 s at 1080p, start + end frame',
+    guidance: 'Kling 4.0 on Higgsfield: 3–30 s at 1080p. Prompt only for text-to-video; add a start frame (optional end frame) for image-to-video.',
+    host: 'higgsfield', modes: ['t2v', 'i2v'], end: true,
+    durations: [3, 4, 5, 6, 8, 10, 12, 15, 20, 25, 30], defaultDuration: 5, aspectRatios: ['16:9', '9:16', '1:1', '21:9'],
+    request: {
+      higgsfield: { text: 'kling-video/v4.0/text-to-video', image: 'kling-video/v4.0/image-to-video', price: { usdPerSecond: 0.1879 } },
+      imageField: 'image_url', endField: 'end_image_url', aspectOnlyForText: true, resolutions: ['1080p'], defaultResolution: '1080p',
+    },
+    estimatedMs: 6 * 60_000,
+  },
+  {
+    id: 'kling-4.0-flash-hf', label: 'Kling 4.0 Flash · 720p (Higgsfield)', badge: 'New',
+    goodFor: 'The cheaper Kling 4.0: up to 20 s at 720p from text or a start frame',
+    guidance: 'Kling 4.0 Flash on Higgsfield: 3–20 s at 720p. Prompt only for text-to-video, or add a start frame.',
+    host: 'higgsfield', modes: ['t2v', 'i2v'],
+    durations: [3, 4, 5, 6, 8, 10, 12, 15, 20], defaultDuration: 5, aspectRatios: ['16:9', '9:16', '1:1', '21:9'],
+    request: {
+      higgsfield: { text: 'kling-video/v4.0-flash/text-to-video', image: 'kling-video/v4.0-flash/image-to-video', price: { usdPerSecond: 0.094 } },
+      imageField: 'image_url', aspectOnlyForText: true, resolutions: ['720p'], defaultResolution: '720p',
+    },
+    estimatedMs: 4 * 60_000,
+  },
+  {
+    // Removed by Higgsfield (removedModels.ts): out of every picker, but a project saved with it is told so.
     id: 'higgsfield-dop-lite', label: 'Higgsfield DoP Lite',
     goodFor: 'Cinematic camera moves from a single frame (Higgsfield\'s own model)',
     only: 'filming',

@@ -160,6 +160,7 @@ export const SettingsWindow = observer(function SettingsWindow() {
     return (
         <ApiKeyModal
             onKeySelected={() => {
+                setApiKeysRevision((value) => value + 1); // models and prices follow the keys and hosts saved there
                 setApiKeyReady(true);
                 setShowSettings(false);
             }}

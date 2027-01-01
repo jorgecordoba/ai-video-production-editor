@@ -2,9 +2,10 @@ import { MediaItem } from '../types';
 import { generateVideoWithFalCatalog } from './falAiService';
 import { generateVideoWithReplicateSchema } from './replicateService';
 import { videoModelSpec } from './videoModels';
-import { generateVideoWithHiggsfield, getVideoProviderPreference, hasHiggsfieldApiKey, higgsfieldHostsVideoModel } from './higgsfieldService';
+import { generateVideoWithHiggsfield } from './higgsfieldService';
+import { resolveCatalogProvider } from './higgsfieldVideoModels';
 
-const hasFalKey = () => { try { return Boolean(localStorage.getItem('fal_api_key')); } catch { return false; } };
+export { resolveCatalogProvider };
 
 export type CatalogVideoOptions = {
   image?: { base64: string; mimeType: string };
@@ -14,22 +15,6 @@ export type CatalogVideoOptions = {
   resolution?: string;
   audio?: boolean;
   negativePrompt?: string;
-};
-
-/**
- * Same model, two hosts. Preference (Settings → Higgsfield) decides; "auto" uses fal
- * when a fal key exists, otherwise Higgsfield; a Higgsfield-only model always goes
- * to Higgsfield.
- */
-export const resolveCatalogProvider = (modelId: string): 'fal' | 'higgsfield' => {
-  const onFal = videoModelSpec(modelId)?.host === 'fal';
-  const onHf = higgsfieldHostsVideoModel(modelId) && hasHiggsfieldApiKey();
-  if (!onFal) return 'higgsfield';
-  if (!onHf) return 'fal';
-  const preference = getVideoProviderPreference();
-  if (preference === 'higgsfield') return 'higgsfield';
-  if (preference === 'fal') return 'fal';
-  return hasFalKey() ? 'fal' : 'higgsfield';
 };
 
 /** A take of a model whose request is described in its entry. */

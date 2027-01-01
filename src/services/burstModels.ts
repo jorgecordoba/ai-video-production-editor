@@ -10,7 +10,8 @@
  * Models without a documented limit get none.
  */
 import { ratePrice } from '../utils/providerPrices.ts';
-import { VIDEO_MODELS, videoModelProvider } from './videoModels.ts';
+import { resolveCatalogProvider } from './higgsfieldVideoModels.ts';
+import { higgsfieldRate, VIDEO_MODELS, videoModelProvider, videoModelSpec } from './videoModels.ts';
 import { BURST_FRAME_SETTINGS, fitBurstFramePrompt, nearestAspectRatio, type BurstFit, type BurstFrameInput, type BurstNumbering } from './burstFrame.ts';
 
 export type BurstModelFamily = 'seedance' | 'kling' | 'wan' | 'minimax';
@@ -82,7 +83,11 @@ export type BurstParams = {
 
 /** Cost of a burst of this length: the provider's price, or the app's own estimate (no date). */
 export const burstCost = (model: BurstModelProfile, durationSeconds: number): { usd: number; date?: string } | null => {
-  const price: { usd: number; date?: string } | null = model.rateId ? ratePrice(model.rateId) : model.usdPerSecond ? { usd: model.usdPerSecond } : null;
+  const spec = model.runner === 'fal-catalog' ? videoModelSpec(model.target) : undefined;
+  const there = spec?.request?.higgsfield && resolveCatalogProvider(spec.id) === 'higgsfield';
+  const rate = there ? higgsfieldRate(spec, { seconds: durationSeconds, silent: true }) : undefined;
+  const price: { usd: number; date?: string } | null = there ? (rate ? ratePrice(rate.id) ?? { usd: rate.unitCost } : null)
+    : model.rateId ? ratePrice(model.rateId) : model.usdPerSecond ? { usd: model.usdPerSecond } : null;
   return price && { ...price, usd: Math.round(price.usd * durationSeconds * 100) / 100 };
 };
 

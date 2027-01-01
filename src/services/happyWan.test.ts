@@ -17,7 +17,7 @@ test('HappyWan is in the fal catalog with fal field names and 2–45 s', () => {
 
 test('HappyWan on Higgsfield uses image_url and generate_audio', () => {
   assert.equal(higgsfieldHostsVideoModel('happy-wan-fal'), true);
-  assert.equal(higgsfieldHostsVideoModel('happy-wan-prime-fal'), false);
+  assert.equal(higgsfieldHostsVideoModel('happy-wan-prime-fal'), true);
   const { input, duration } = buildHiggsfieldVideoInput('happy-wan-fal', 'a fox in snow', {
     imageUrl: 'https://example.com/a.png', endImageUrl: 'https://example.com/b.png', duration: 30, audio: false, resolution: '720p', aspectRatio: '16:9',
   });

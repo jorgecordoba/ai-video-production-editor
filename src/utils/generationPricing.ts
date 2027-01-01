@@ -107,7 +107,8 @@ export const resolveCostRate = (opts: {
   }
 
   const fallback = scoped.find((rate) => !rate.model);
-  return fallback || scoped[0] || null;
+  // A model without a rate has no price: never that of another model.
+  return fallback || (model ? null : scoped[0]) || null;
 };
 
 export type GenerationCostEstimate = {

@@ -4054,3 +4054,15 @@ The user said yes to the redesign of Personal - UX Designer, with four decisions
 - **QA of that fix** (real browser, mock mode): the save asks for neither address with a key, and keeps both in the project. A prompt of 500,000 `\r` opens in Advanced in 6.5 s, most likely the text box drawing that many lines (not measured apart), and the page answers; a script of 100,000 open brackets opens at once. Library and Edit try to show those addresses as pictures: the policy of the page blocks them, and the relay is not used.
 - **Not covered:** other places of the page that read a file of the project by its address, when the user uses it, do not have this check.
 - **Checks of that fix:** 2038 of 2040 unit tests pass, 0 fail (2 skipped); types, build, public release check and the eight browser suites.
+
+## 2027-01-01: Higgsfield: models, requests and prices checked against its site (#280, #281, #282)
+
+- **What was wrong:** the 16 models in use were compared with the schemas and pages that open.higgsfield.ai publishes. Kling v3, Hailuo, Wan 3.0, LTX and HappyWan were sent fields or values of fal that it does not take; MiniMax H3, PixVerse 6 and DoP Lite are not there; the price shown was the one of fal, also when Higgsfield films.
+- **Requests** (#280): `higgsfield.fields` in `videoModelSpecs.ts` says what changes from fal. `higgsfieldContract.test.ts` checks every body the app can make against the published schemas (`__fixtures__/higgsfield-schemas.json`).
+- **Prices** (#281): a model has a price for each host (`higgsfield.price`, also without sound and for longer takes), and the one shown is that of the host that will film (`videoTakeRate`). It changes when Settings is saved, without a reload. The 16 pages are read at each start like those of the other providers; the 18 prices read were equal to the built-in ones.
+- **New models** (#282): Seedance 2.6 and 2.6 Flash, Kling 4.0 and 4.0 Flash (only on Higgsfield), HappyWan Prime and Kling 4.5 Preview also there, and Muse Image 2.0 (text and up to 10 references, 1K and 2K).
+- **DoP Lite** stays in the table of models, out of every picker: a project saved with it keeps its choice and is told who removed it.
+- **A model without a rate has no price:** `resolveCostRate` gave the first price of the same provider, so Soul Cinema showed that of Soul.
+- **Reviews:** Neon (2 HIGH: the price did not follow Settings; sizes of Muse), Security (Alt) (the first of those too), `/security-review` (nothing), UX (2 HIGH: DoP Lite changed to Auto without a word, the price of Soul Cinema; 1 MEDIUM, 1 LOW): all fixed. Neon and Security (Alt) looked again: nothing.
+- **QA** (real browser, answers of Higgsfield made up): four of five points PASS. The fifth in part: Muse was seen in Concept, Storyboard and Marketing, but its sizes only in Images; the pickers of outfits and angles were not tried.
+- **Checks:** 2049 of 2051 unit tests pass, 0 fail (2 skipped); types, build, public release check and the eight browser suites. The contract tests fail with the old code. No real generation was made: that Higgsfield takes the requests is known by its schemas only.

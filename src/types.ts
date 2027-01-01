@@ -1163,6 +1163,8 @@ export type RunwayPendingTask = {
   estimatedCredits?: number;
   /** The shot it films, when Filming started it with a provider other than Runway: it is kept on that shot (#174). */
   shot?: number;
+  /** Filmed without sound, where that costs less. */
+  silent?: true;
 };
 
 export type RunwayDraftTake = { videoUrl: string; taskId: string; duration: number; createdAt: string; upscaledUrl?: string; videoPath?: string };

@@ -8,7 +8,7 @@
 | Replicate | API key | Flux, Z-Image, Qwen, upscaling, P-Video |
 | fal.ai | API key | Most video models (Kling, Seedance, Wan, LTX, MiniMax, PixVerse, Grok, FLUX.3), GPT Image, Seedream, Krea 2 / 3, Ideogram, FLUX.3 |
 | MachGen | `MGA_<key_id>:<secret>` | MiniMax H3 Turbo and H3, LTX-2.3 Pro, Vidu Q3 Turbo, Wan 2.2 A14B (video); FLUX.2 dev, HiDream O1 (images) |
-| Higgsfield | `KEY_ID:KEY_SECRET` | Soul / Soul Cinema / DoP, and a **second host** for the shared vendor models |
+| Higgsfield | `KEY_ID:KEY_SECRET` | Soul, Soul Cinema, Muse Image 2.0, Seedance 2.6 and Kling 4.0, and a **second host** for Kling 3 and 4.5, Hailuo 2.3, Wan 3.0, HappyWan and LTX 2.5 |
 | Claude Code / Codex | their own CLI login | Assistant agents |
 | Ollama / LM Studio | none (local) | Every text feature, when chosen in Local AI ([docs](local-ai.md)) |
 | ComfyUI (local) | none, Hugging Face token for gated downloads | Open-weights image and video models from the Local AI catalog |
@@ -82,14 +82,18 @@ Same queue pattern as fal (`POST /{model}` → `request_id` + `status_url`; poll
   URL → pass `public_url`. No data URIs. The service does this transparently.
 - Billing in credits; failed / moderated requests are not charged; outputs kept ≥ 7 days.
 - Rate limits are concurrency-based per account and return `400` with a message, no `Retry-After`.
-- Their public OpenAPI lists only Soul, Kling 2.5 Turbo and Hailuo 2.3; the rest of the console
-  catalog (Soul 2, Soul Cinema, DoP, Kling 3, MiniMax H3, Seedance 2.5, Wan 3, LTX 2.5,
-  PixVerse 6) uses the ids seen in the console, which the spec does not
-  confirm. If Higgsfield renames an id, only the `request.higgsfield` of its entry changes.
+- Every model has a published schema (docs.higgsfield.ai, and the playground page of each model on
+  open.higgsfield.ai). `src/services/__fixtures__/higgsfield-schemas.json` is a trimmed copy read on 2027-01-01, and
+  `higgsfieldContract.test.ts` checks every body the app can send against it. Many refuse unknown fields, so what a
+  model does in another way than on fal goes in `request.higgsfield.fields`.
+- **Prices are Higgsfield's own**, never fal's: `request.higgsfield.price` (and `silent` / `longer` when a take without
+  sound or a long one costs another price), one row each in Usage & Cost (`higgsfield-<id>`), and the model's page is read
+  again at start (`price-pages.js`, `livePrices.ts`). `videoTakeRate` gives the row of the host that will film. Soul Cinema
+  has no published price: the app says so.
 - Nothing in their docs restricts third-party apps.
 
-`videoCatalogRouter.ts` picks the host: Settings → Higgsfield → *Video host* (Auto / fal.ai /
-Higgsfield). Auto prefers fal when a fal key exists. Higgsfield-only models (DoP, Soul) always go
+`resolveCatalogProvider` (`higgsfieldVideoModels.ts`) picks the host: Settings → Higgsfield → *Video host* (Auto / fal.ai /
+Higgsfield). Auto prefers fal when a fal key exists. Higgsfield-only models (Seedance 2.6, Kling 4.0, Muse Image, Soul) always go
 to Higgsfield.
 
 ## Gemini model names

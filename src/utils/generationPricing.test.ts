@@ -41,3 +41,9 @@ test('usage recorded under a retired Gemini id is still priced at that model\'s 
   const estimate = estimateGenerationCost({ rates, provider: 'gemini', kind: 'image', model: 'gemini-3-pro-image-preview' });
   assert.equal(estimate?.rate.id, 'gemini-pro-image');
 });
+
+test('a model without a rate has no price, not that of another model of its provider (#281)', () => {
+  const rates: CostRate[] = [{ id: 'soul', provider: 'higgsfield', model: 'soul/standard', kind: 'image', unitCost: 0.1875, unitLabel: 'image' }];
+  assert.equal(estimateGenerationCost({ rates, provider: 'higgsfield', kind: 'image', model: 'soul/cinema' }), null);
+  assert.equal(estimateGenerationCost({ rates, provider: 'higgsfield', kind: 'image', model: 'soul/standard' })?.providerUsd, 0.1875);
+});

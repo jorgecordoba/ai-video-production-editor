@@ -216,6 +216,21 @@ test('a yes is of the project it was asked in (#169)', async () => {
   } finally { jobs.providerJobs.setScope(() => undefined); }
 });
 
+test('the price of a shared model is the one of the host that films it, also after Settings changes it (#281)', () => {
+  const { filming } = app as any;
+  const settings = filming.getGlobalFilmingSettings();
+  const shown = (burst = false) => filming.filmingCostLabel('kling-v3-std-fal', settings, 5, 1, burst);
+  const before = ['higgsfield_api_key', 'video_provider_preference_v1'].map((name) => [name, localStorage.getItem(name)] as const);
+  try {
+    assert.equal(shown(), 'about US$ 0.63 (5 s, list price)');
+    localStorage.setItem('higgsfield_api_key', 'id:secret');
+    localStorage.setItem('video_provider_preference_v1', 'higgsfield');
+    app.state.setApiKeysRevision((value: number) => value + 1);
+    assert.deepEqual([shown(), shown(true)], ['about US$ 0.54 (5 s, list price)', 'about US$ 0.36 (5 s, list price)']);
+    assert.match(filming.filmingPriceTitle('kling-v3-std-fal', settings, false), /Price updated on/);
+  } finally { for (const [name, value] of before) if (value === null) localStorage.removeItem(name); else localStorage.setItem(name, value); }
+});
+
 test('the review has the list price of a model that bills by the second, and only its own (#171)', async () => {
   const { filming } = app as any;
   const settings = filming.getGlobalFilmingSettings();

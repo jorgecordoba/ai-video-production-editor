@@ -1,6 +1,7 @@
 import type { MarketingImageModel } from '../models.ts';
 import { ModelPicker } from '../../components/ModelPicker';
 import { groupImageModelsByHost } from '../../utils/imageModelHosts';
+import { imageSizeFor, imageSizesOf } from '../../utils/storyboardImageReview';
 import { liveImageModelEnv } from '../../services/modelAvailability';
 import { isReplicateGoogleProvider } from '../../services/googleModelProvider';
 import ExtraAssetsSection from '../../components/ExtraAssetsSection';
@@ -23,26 +24,15 @@ export const MarketingPhase = observer(function MarketingPhase() {
                         <h3 className="text-lg font-semibold text-white">Marketing Image Models</h3>
                         <p className="text-xs text-gray-400">Choose the generator for posters, thumbnails, and promo creatives.</p>
                     </div>
-                    {(marketingImageModel === 'gemini-pro' || marketingImageModel === 'seedream' || marketingImageModel === 'nano-21' || marketingImageModel === 'nano-3' || marketingImageModel === 'nano-banana-2-fal' || marketingImageModel === 'nano-banana-21-fal' || marketingImageModel === 'wan-2.7-image-pro' || marketingImageModel === 'qwen-image-21-fal' || marketingImageModel === 'machgen-flux2-dev' || marketingImageModel === 'machgen-hidream-o1') && (
+                    {(marketingImageModel === 'gemini-pro' || marketingImageModel === 'seedream' || marketingImageModel === 'nano-21' || marketingImageModel === 'nano-3' || marketingImageModel === 'nano-banana-2-fal' || marketingImageModel === 'nano-banana-21-fal' || marketingImageModel === 'wan-2.7-image-pro' || marketingImageModel === 'qwen-image-21-fal' || marketingImageModel === 'machgen-flux2-dev' || marketingImageModel === 'muse-image-2-hf' || marketingImageModel === 'machgen-hidream-o1') && (
                         <div className="flex items-center gap-2">
                             <span className="text-[11px] text-gray-400">Output Size</span>
                             <select
-                                value={imageSize}
+                                value={imageSizeFor(marketingImageModel, imageSize)}
                                 onChange={(e) => setImageSize(e.target.value as any)}
                                 className="bg-gray-900 text-white text-xs font-semibold py-1 px-2 rounded-md border border-gray-700 focus:outline-none"
                             >
-                                {marketingImageModel === 'seedream' ? (
-                                    <>
-                                        <option value="2K">2K</option>
-                                        <option value="4K">4K</option>
-                                    </>
-                                ) : (
-                                    <>
-                                        <option value="1K">1K</option>
-                                        <option value="2K">2K</option>
-                                        <option value="4K">4K</option>
-                                    </>
-                                )}
+                                {imageSizesOf(marketingImageModel).map((size) => <option key={size} value={size}>{size}</option>)}
                             </select>
                         </div>
                     )}

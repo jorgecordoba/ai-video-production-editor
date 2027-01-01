@@ -22,10 +22,11 @@ import { PresetMiniTiles } from './imageGen/PresetMiniTiles';
 import { ReferenceTray, type ReferencePickSource } from './imageGen/ReferenceTray';
 import { findImageEditVariant, formatAspectRatio, resolveSupportedAspectRatio, runningJobCount } from './imageGen/imageGenModelUtils';
 import { CAMERA_PRESETS, LENS_PRESETS } from '../data/cameraData';
-import { estimateGenerationCost, formatUnitSummary, formatUsd, projectRateNote, rateTitle, resolveCostRate } from '../utils/generationPricing';
+import { estimateGenerationCost, formatUnitSummary, projectRateNote, rateTitle, resolveCostRate } from '../utils/generationPricing';
 import { BYTEPLUS_MODELS } from '../services/byteplusService';
-import { imagePrice, imagePriceTitle } from '../utils/imagePrices';
+import { formatImageUsd, imagePrice, imagePriceTitle } from '../utils/imagePrices';
 import { ratePrice } from '../utils/providerPrices';
+import { imageSizeFor, imageSizesOf } from '../utils/storyboardImageReview';
 import { imageWorkspacePrice } from '../utils/imageWorkspacePrice';
 import { usePricesVersion } from '../hooks/usePricesVersion';
 import { generateImage } from '../services/imageGenerationDispatch.ts';
@@ -103,6 +104,7 @@ const MODEL_OPTIONS: Array<{ id: ImageModelId; label: string; provider: string; 
   { id: 'seedream', label: 'Seedream 4.5', provider: 'Replicate', icon: logoSeedream, goodFor: 'Exceptional cinematic realism and atmospheric depth' },
   { id: 'wan-v27-image-pro-replicate', label: 'WAN 2.7 Image Pro', provider: 'Replicate', icon: logoBytedance, goodFor: '4K-capable cinematic generation and multi-image editing via one model' },
   { id: 'seedream-v5-lite-fal', label: 'Seedream v5 Lite (FAL)', provider: 'FAL', icon: logoSeedream, goodFor: 'Fast cinematic realism and detailed environments' },
+  { id: 'muse-image-2-hf', label: 'Muse Image 2.0 (Higgsfield)', provider: 'Higgsfield', goodFor: 'Generation and editing in one model: up to 10 reference images, 1K or 2K' },
   { id: 'soul-2-hf', label: 'Soul 2 (Higgsfield)', provider: 'Higgsfield', goodFor: 'Fashion/editorial realism: real skin, faces and real-material close-ups. Text only, no reference images' },
   { id: 'soul-standard-hf', label: 'Soul (Higgsfield)', provider: 'Higgsfield', goodFor: 'The original Soul look with strong aesthetic presets' },
   { id: 'soul-cinema-hf', label: 'Soul Cinema (Higgsfield)', provider: 'Higgsfield', goodFor: 'Film-still look; best for locations and rooms' },
@@ -186,6 +188,7 @@ const IMAGE_MODEL_PRICING: Partial<Record<ImageModelId, ImageModelPricing>> = {
   seedream: { provider: 'replicate', kind: 'image', model: 'bytedance/seedream-4.5' },
   'wan-v27-image-pro-replicate': { provider: 'replicate', kind: 'image', model: 'wan-video/wan-2.7-image-pro' },
   'seedream-v5-lite-fal': { provider: 'fal', kind: 'image', model: 'fal-ai/bytedance/seedream/v5/lite/text-to-image' },
+  'muse-image-2-hf': { provider: 'higgsfield', kind: 'image', model: 'meta/muse-image-2.0/text-to-image' },
   'soul-2-hf': { provider: 'higgsfield', kind: 'image', model: 'higgsfield-ai/soul/v2/standard' },
   'soul-standard-hf': { provider: 'higgsfield', kind: 'image', model: 'higgsfield-ai/soul/standard' },
   'soul-cinema-hf': { provider: 'higgsfield', kind: 'image', model: 'higgsfield-ai/soul/cinema' },
@@ -940,6 +943,7 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
     || modelId === 'wan-v27-image-pro-replicate'
     || modelId === 'nano-banana-2-fal'
     || modelId === 'nano-banana-2-fal-edit'
+    || modelId === 'muse-image-2-hf'
     || modelId === 'comfyui';
   const readyForGeneration = modelId === 'comfyui' ? true : apiKeyReady !== false;
   const referenceLimit = MODEL_REFERENCE_LIMITS[modelId] || 0;
@@ -1008,10 +1012,10 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
     [modelId]
   );
   const currentModelEta = formatSmartModelEta(currentSmartModelCandidate?.eta);
-  // Runway models offer only the sizes they are priced for: a size the model lacks becomes its largest (#34).
+  // Runway models and Muse offer only the sizes they make: one the model lacks becomes its largest (#34).
   useEffect(() => {
-    if (!isRunwayImageModel(modelId)) return;
-    const size = runwayImageSizeFor(modelId, imageSize);
+    if (!isRunwayImageModel(modelId) && modelId !== 'muse-image-2-hf') return;
+    const size = isRunwayImageModel(modelId) ? runwayImageSizeFor(modelId, imageSize) : imageSizeFor(modelId, imageSize);
     if (size !== imageSize) setImageSize(size);
   }, [modelId, imageSize]);
   // Runway: the size and ratio really requested ("1080p, ratio 1920:1080").
@@ -1067,7 +1071,7 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
   const generationCostLabel = isLocalModel(modelId)
     ? 'Local — free'
     : generationCostEstimate
-      ? `~${formatUsd(generationCostEstimate.providerUsd)} per image`
+      ? `~${formatImageUsd(generationCostEstimate.providerUsd)} per image`
       : 'Price unknown';
   /** The picker's price: one 1K image without references. */
   const modelPrice = (id: string) => {
@@ -1083,7 +1087,7 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
     if (isLocalModel(id as ImageModelId)) return 'free';
     const estimate = modelPrice(id)?.estimate;
     if (!estimate) return null;
-    return `~${formatUsd(estimate.providerUsd)}`;
+    return `~${formatImageUsd(estimate.providerUsd)}`;
   };
   const normalizeComfyUrl = (value: string) => value.trim().replace(/\/+$/, '');
   const normalizeAdapterName = (value: string, fallback: string) =>
@@ -2767,7 +2771,7 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
       supportsSize,
       supportsLora,
       costEstimate: generationCostEstimate,
-      listPrice: modelId === 'auto' ? { usd: null, text: 'not known until Auto picks a model; the provider bills it' } : listCostEstimate && { usd: listCostEstimate.providerUsd, text: `about ${formatUsd(listCostEstimate.providerUsd)} for one image, list price` },
+      listPrice: modelId === 'auto' ? { usd: null, text: 'not known until Auto picks a model; the provider bills it' } : listCostEstimate && { usd: listCostEstimate.providerUsd, text: `about ${formatImageUsd(listCostEstimate.providerUsd)} for one image, list price` },
       sends: [
         ...(activeReferences.length ? [`Reference images: ${activeReferences.slice(0, referenceLimit).map((item) => quotedName(item.name || 'image')).join(', ')}`] : []),
         ...(sentReferenceCount > activeReferences.length ? [`Pictures of the characters named in the prompt: ${sentReferenceCount - activeReferences.length}`] : []),
@@ -3130,7 +3134,7 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
                         </div>
                         <div className="flex flex-wrap items-center gap-1.5">
                           <span className="mr-1 text-[10px] uppercase tracking-[0.14em] text-gray-500">Size</span>
-                          {(isRunwayImageModel(modelId) ? runwayImageSizes(modelId) : IMAGE_SIZES).map((size) => (
+                          {(isRunwayImageModel(modelId) ? runwayImageSizes(modelId) : IMAGE_SIZES.filter((size) => modelId !== 'muse-image-2-hf' || imageSizesOf(modelId).includes(size))).map((size) => (
                             <button
                               key={size}
                               type="button"

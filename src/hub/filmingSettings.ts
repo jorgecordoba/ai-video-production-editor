@@ -12,7 +12,8 @@ import {
     geminiOmniUsdPerSecond,
 } from '../services/geminiOmniVideo';
 import { priceUpdatedText } from '../utils/providerPrices';
-import { videoLength, videoModelRate, videoModelSpec } from '../services/videoModels';
+import { videoLength, videoModelSpec } from '../services/videoModels';
+import { videoTakeRate } from '../services/higgsfieldVideoModels.ts';
 import { takeFollows, takePrice, type TakePrice } from '../utils/takePrice.ts';
 import { rateTitle } from '../utils/generationPricing';
 import { getListRates } from '../app/effectiveCostRates.ts';
@@ -88,9 +89,11 @@ export const filmingTakeCredits = (model: string, filming: FilmingModelSettings,
         filmingRunwayEstimate(model, filming, seconds, imageCount, burst)?.credits ?? null;
 
 /** The list price of a model that bills by the second. Only its own rate: the one of another model would be a wrong price. */
-const listRate = (model: string) => {
+const listRate = (model: string, take?: { seconds?: number; silent?: boolean }) => {
+    const { apiKeysRevision } = app.get();
+    void apiKeysRevision; // the keys and the host chosen in Settings decide who films it
     const spec = videoModelSpec(model);
-    const own = spec && videoModelRate(spec);
+    const own = spec && videoTakeRate(spec, take);
     const rate = own && getListRates().find(({ id }) => id === own.id);
     return rate && rate.kind === 'video' && rate.unitLabel === 'second' && rate.unitCost > 0 ? rate : null;
 };
@@ -111,15 +114,15 @@ export const filmingTakeLength = (model: string, seconds: number, files: TakeFil
     return { follows, seconds: !follows ? seconds : measured && Number.isFinite(measured) && measured > 0 ? measured : null };
 };
 
-const filmingListPrice = (model: string, filming: FilmingModelSettings, seconds: number, files?: TakeFiles, images = 0): TakePrice | null => {
-    const rate = listRate(model);
+const filmingListPrice = (model: string, filming: FilmingModelSettings, seconds: number, files?: TakeFiles, images = 0, burst = false): TakePrice | null => {
+    const rate = listRate(model, { seconds, silent: burst }); // a burst is filmed without sound
     return rate && takePrice({ spec: videoModelSpec(model), usdPerSecond: rate.unitCost, resolution: chosenResolution(model, filming), images, ...filmingTakeLength(model, seconds, files) });
 };
 
 /** What a take costs in US$, or null: Runway bills credits, Auto picks its model when the shot is filmed, and of some takes only a part is known. */
-export const filmingTakeUsd = (model: string, filming: FilmingModelSettings, seconds: number, files?: TakeFiles, images = 0): number | null => {
+export const filmingTakeUsd = (model: string, filming: FilmingModelSettings, seconds: number, files?: TakeFiles, images = 0, burst = false): number | null => {
     if (model === GEMINI_OMNI_FLASH_MODEL) return geminiOmniUsdPerSecond(geminiOmniResolutionOrDefault(filming.geminiOmniResolution)) * seconds;
-    return filmingListPrice(model, filming, seconds, files, images)?.usd ?? null;
+    return filmingListPrice(model, filming, seconds, files, images, burst)?.usd ?? null;
 };
 
 export const filmingCostLabel = (model: string, filming: FilmingModelSettings, seconds: number, imageCount: number, burst: boolean, files?: TakeFiles): string | null => {
@@ -130,7 +133,7 @@ export const filmingCostLabel = (model: string, filming: FilmingModelSettings, s
         return `about US$ ${(geminiOmniUsdPerSecond(resolution) * seconds).toFixed(2)} on your Gemini key (${seconds} s at ${resolution === '4k' ? '4K' : resolution}, Google's list price)`;
     }
     const credits = filmingTakeCredits(model, filming, seconds, imageCount, burst);
-    const listed = credits === null ? filmingListPrice(model, filming, seconds, files, imageCount) : null;
+    const listed = credits === null ? filmingListPrice(model, filming, seconds, files, imageCount, burst) : null;
     if (listed) return listed.text;
     return credits === null ? null : `about ${credits} Runway credits (~US$ ${(credits * 0.01).toFixed(2)})`;
 };
@@ -141,7 +144,7 @@ export const filmingPriceTitle = (model: string, filming: FilmingModelSettings, 
     void currentPrices;
     if (model === GEMINI_OMNI_FLASH_MODEL) return `Google's list price. ${priceUpdatedText(geminiOmniPriceDate(geminiOmniResolutionOrDefault(filming.geminiOmniResolution)))}. Google bills the final amount.`;
     const estimate = filmingRunwayEstimate(model, filming, 5, 0, burst);
-    return estimate?.rate.priceDate ? `Runway's list price. ${priceUpdatedText(estimate.rate.priceDate)}. Runway reports the final charge.` : rateTitle(listRate(model));
+    return estimate?.rate.priceDate ? `Runway's list price. ${priceUpdatedText(estimate.rate.priceDate)}. Runway reports the final charge.` : rateTitle(listRate(model, { silent: burst }));
 };
 
 export const getVideoDurationConfig = (model: ReturnType<typeof hub.get>['videoModel']) => {

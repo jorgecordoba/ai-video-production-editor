@@ -5,6 +5,7 @@ import { estimateRunwayImageCost, isRunwayImageModel, RUNWAY_IMAGE_SPECS, runway
 import { imagePriceTitle } from '../../../utils/imagePrices';
 import { ModelPicker } from '../../../components/ModelPicker';
 import { groupImageModelsByHost } from '../../../utils/imageModelHosts';
+import { imageSizeFor, imageSizesOf } from '../../../utils/storyboardImageReview';
 import { liveImageModelEnv } from '../../../services/modelAvailability';
 import { hub, setActivePhase, setBurstSceneNumber, setBurstShotNumber, setImageSize, setReferenceAspectRatio, setReferenceImageModel, setSceneOverviewMode, setStoryboardTab } from '../../state.ts';
 import { projectStore } from '../../../project/session.ts';
@@ -170,30 +171,19 @@ export const StoryboardPhaseBar = observer(function StoryboardPhaseBar() {
             <div className="phase-bar__tools" hidden={storyboardTab === 'scenes'}>
                 <AspectRatioPicker value={referenceAspectRatio} onChange={setReferenceAspectRatio} />
                 <div className="flex items-center gap-2 bg-gray-800 p-1 rounded-lg border border-gray-700 mr-2">
-                    {(referenceImageModel === 'gemini-pro' || referenceImageModel === 'nano' || referenceImageModel === 'nano-21' || referenceImageModel === 'nano-3' || referenceImageModel === 'nano-banana-2-fal' || referenceImageModel === 'nano-banana-21-fal' || referenceImageModel === 'wan-2.7-image-pro' || referenceImageModel === 'seedream' || referenceImageModel === 'qwen-image-21-fal' || referenceImageModel === 'machgen-flux2-dev' || referenceImageModel === 'machgen-hidream-o1' || isRunwayImageModel(referenceImageModel)) && (
+                    {(referenceImageModel === 'gemini-pro' || referenceImageModel === 'nano' || referenceImageModel === 'nano-21' || referenceImageModel === 'nano-3' || referenceImageModel === 'nano-banana-2-fal' || referenceImageModel === 'nano-banana-21-fal' || referenceImageModel === 'wan-2.7-image-pro' || referenceImageModel === 'seedream' || referenceImageModel === 'qwen-image-21-fal' || referenceImageModel === 'machgen-flux2-dev' || referenceImageModel === 'muse-image-2-hf' || referenceImageModel === 'machgen-hidream-o1' || isRunwayImageModel(referenceImageModel)) && (
                         <select
                             title={imagePriceTitle(projectImagePrice(referenceImageModel, referenceAspectRatio, 0))}
-                            value={imageSize}
+                            value={isRunwayImageModel(referenceImageModel) ? imageSize : imageSizeFor(referenceImageModel, imageSize)}
                             onChange={(e) => setImageSize(e.target.value as any)}
                             className="bg-gray-700 text-white text-xs font-bold py-1 px-2 rounded focus:outline-none"
                         >
-                            {referenceImageModel === 'seedream' ? (
-                                <>
-                                    <option value="2K">2K</option>
-                                    <option value="4K">4K</option>
-                                </>
-                            ) : isRunwayImageModel(referenceImageModel) ? (
+                            {isRunwayImageModel(referenceImageModel) ? (
                                 // Only the sizes Runway prices for this model, with their list price (#34).
                                 runwayImageSizes(referenceImageModel).map((size) => (
                                     <option key={size} value={size}>{RUNWAY_IMAGE_SPECS[referenceImageModel].sizeLabel?.[size] || size} · from {estimateRunwayImageCost(referenceImageModel, size, referenceAspectRatio, 0).label}{RUNWAY_IMAGE_SPECS[referenceImageModel].credits(size, 1, '1:1').credits > RUNWAY_IMAGE_SPECS[referenceImageModel].credits(size, 0, '1:1').credits ? ' + references' : ''}</option>
                                 ))
-                            ) : (
-                                <>
-                                    <option value="1K">1K</option>
-                                    <option value="2K">2K</option>
-                                    <option value="4K">4K</option>
-                                </>
-                            )}
+                            ) : imageSizesOf(referenceImageModel).map((size) => <option key={size} value={size}>{size}</option>)}
                         </select>
                     )}
                     <div className="h-4 w-px bg-gray-600 flex-shrink-0"></div>
@@ -202,7 +192,7 @@ export const StoryboardPhaseBar = observer(function StoryboardPhaseBar() {
                         options={REFERENCE_MODEL_OPTIONS}
                         value={referenceImageModel}
                         onChange={(id) => {
-                            if (id === 'seedream' && imageSize === '1K') setImageSize('2K');
+                            if (!isRunwayImageModel(id)) setImageSize(imageSizeFor(id, imageSize));
                             // A size the Runway model has no price for becomes the largest it has (#34).
                             if (isRunwayImageModel(id)) setImageSize(runwayImageSizeFor(id, imageSize));
                             setReferenceImageModel(id);

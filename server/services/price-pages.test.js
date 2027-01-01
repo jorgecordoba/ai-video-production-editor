@@ -77,3 +77,13 @@ test('a Replicate page made to be slow is searched in one pass', async () => {
   assert.equal(pages['replicate:google/veo-3.1'], '');
   assert.ok(Date.now() - started < 2_000);
 });
+
+test('of a Higgsfield page only the paragraph with its price is kept, not the table of its other models', async () => {
+  const id = 'higgsfield:kling-video/v4.0/text-to-video';
+  const read = async (text) => (await fetchPricePages({ fetchImpl: async (url) => page(url === PRICE_PAGES[id] ? text : 'x') })).pages[id];
+  assert.equal(await read('<p>Kling</p><p class="a">720p: $0.1257; 1080p: $0.1879.</p><td>1080p: $9.99</td>'), '720p: $0.1257; 1080p: $0.1879.');
+  assert.equal(await read('<p>No price today</p>'), '');
+  const started = Date.now();
+  assert.ok((await read('$1.1'.repeat(700_000))).length <= 4_000);
+  assert.ok(Date.now() - started < 2_000);
+});

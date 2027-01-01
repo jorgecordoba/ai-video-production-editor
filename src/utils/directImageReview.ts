@@ -15,6 +15,7 @@ const EDIT_LIMITS: Record<string, number> = modelTable({
   'nano-banana-21-fal': 14,
   'qwen-image-21-fal': 10,
   'machgen-flux2-dev': 4,
+  'muse-image-2-hf': 10,
   'seedream-v55-edit-fal': 10,
   'seedream-v5-pro-edit-fal': 10,
   'gpt-image-2-fal': 8,
