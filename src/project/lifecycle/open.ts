@@ -15,6 +15,7 @@ import {
 import { isKnownCloudLink } from '../../utils/cloudLink';
 import { unsavedDeliveries } from '../../utils/runwayTaskJournal';
 import { readOnlyMessage, recoveredMessage } from '../../utils/projectVersion';
+import { unopenedMessage } from '../../utils/unopenedPaths.ts';
 import { otherProjectInFolderMessage } from '../../utils/projectFolder';
 import { NO_KEPT_FIELDS } from '../../utils/unknownFields';
 import { changedSinceSnapshot } from '../../utils/saveCoordinator';
@@ -212,6 +213,7 @@ export const readAndOpenProject = async (folderPath: string, request: number, on
         const notes = [
             ...(project.newerVersion !== null ? [{ title: 'Read-only project', text: readOnlyMessage(project.newerVersion) }] : []),
             ...(project.recoveredFromBackup ? [{ title: 'The previous save was opened', text: recoveredMessage(project.recoveryReason, project.unreadableKept) }] : []),
+            ...(project.unopenedPaths.length ? [{ title: project.unopenedPaths.length === 1 ? 'A file was not opened' : `${project.unopenedPaths.length} files were not opened`, text: unopenedMessage(project.unopenedPaths) }] : []),
         ];
         // A pull or a reload of the same project says it again: it is about what is on disk now.
         setProjectNotice(notes.length ? { title: notes.map((note) => note.title).join('. '), text: notes.map((note) => note.text).join(' ') } : null);

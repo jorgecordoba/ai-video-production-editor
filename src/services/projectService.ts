@@ -6,6 +6,7 @@ import { imageMime, mapAngleMeta, mapReferenceImages, mapShotImages, mapStoryBib
 import { showable } from '../utils/showable.ts';
 import { dropEmptyEntries, listOf, mediaOf, referencesOf, withLists } from '../utils/savedLists.ts';
 import { withoutSavedScores } from '../utils/contextSuggestions.ts';
+import { hasUnopenedPath, markUnopenedPaths, restoreUnopenedPaths } from '../utils/unopenedPaths.ts';
 import { unknownFieldsOf, type KeptProjectFields } from '../utils/unknownFields.ts';
 import { clearBusyFlags } from '../utils/busyFlags.ts';
 import { audioFileExtension, sanitizeAudioReferences } from '../utils/audioReferences.ts';
@@ -417,6 +418,7 @@ const MOST_IN_ONE_REQUEST = 256 * 1024 * 1024;
 const fetchAsset = async (source: string, api: ProjectBackend, limits: DownloadLimits = {}) => {
   // Library picks can be plain disk paths ("C:\\clips\\a.mp4"); fetch only reads URLs.
   const url = asFileUrl(source);
+  if (!url) throw new Error('There is no address.'); // a browser would answer with the page itself
   if (isServedAddress(url)) throw new Error('This is an address of a project that is not open here now.'); // never a download (#111)
   if (URL.canParse(url) && /^https?:$/.test(new URL(url).protocol)) return download(url, limits);
   const inMemory = (data: Uint8Array) => {
@@ -1313,7 +1315,7 @@ const saveSnapshot = async (folderPath: string, snapshot: ProjectSnapshot, nameO
 
   for (let i = 0; i < snapshot.mediaItems.length; i++) {
     const item = snapshot.mediaItems[i];
-    const path = await storeFile(item.url, (mime) => {
+    const path = !item.url ? '' : await storeFile(item.url, (mime) => {
       const storageName = item.type === 'video' && item.sourceUrl && item.url !== item.sourceUrl
         ? `${item.name.replace(/\.[^/.]+$/, '') || item.name}.mp4`
         : item.name;
@@ -1540,7 +1542,10 @@ const saveSnapshot = async (folderPath: string, snapshot: ProjectSnapshot, nameO
     moodboard = [];
     for (let i = 0; i < snapshot.storyBible.moodboard.length; i++) {
       const entry = snapshot.storyBible.moodboard[i];
-      if (!entry?.url) continue;
+      if (!entry?.url) {
+        if (hasUnopenedPath(entry)) moodboard.push(entry);
+        continue;
+      }
       const path = await storeFile(entry.url, (mime) => {
         const ext = resolveExtension(entry.id || `moodboard_${i + 1}`, mime, 'png');
         const fallbackPath = buildMoodboardPath(entry.id || `moodboard_${i + 1}`, ext, i);
@@ -1572,7 +1577,7 @@ const saveSnapshot = async (folderPath: string, snapshot: ProjectSnapshot, nameO
         savedItems.push(item);
         continue;
       }
-      const path = await storeFile(item.url, (mime) => {
+      const path = !item.url ? '' : await storeFile(item.url, (mime) => {
         const ext = resolveExtension(item.label || `moodboard_cat_${i + 1}`, mime, 'png');
         const fallbackPath = `media/images/moodboard/${sanitizeName(item.categoryId) || 'uncategorized'}/${sanitizeName(item.id) || `item_${i + 1}`}.${ext}`;
         return renderTemplatePath(fallbackPath, {
@@ -1908,7 +1913,9 @@ const saveSnapshot = async (folderPath: string, snapshot: ProjectSnapshot, nameO
         record.filmingReferences = [];
         for (const ref of filmingReferences) {
           const { url, ...refRest } = ref;
-          const kept = url ? keptTakePath(url) : null;
+          // Its file was not opened: nothing to copy.
+          if (!url) { record.filmingReferences.push(refRest); continue; }
+          const kept = keptTakePath(url);
           if (kept) {
             record.filmingReferences.push({ ...refRest, path: kept });
             continue;
@@ -2052,6 +2059,9 @@ const saveSnapshot = async (folderPath: string, snapshot: ProjectSnapshot, nameO
     videoRunwayPendingTasks: snapshot.videoRunwayPendingTasks?.length ? snapshot.videoRunwayPendingTasks : undefined,
     sceneWall: snapshot.sceneWall,
   };
+
+  // Copies: what was written here may be an object of the app itself.
+  for (const key of ['mediaItems', 'references', 'projectHub', 'storyBible', 'reviewData'] as const) if (projectFile[key]) (projectFile as Record<string, unknown>)[key] = restoreUnopenedPaths(projectFile[key]);
 
   // Save As: files that only a removed part of the app, or an unknown field, names go to the copy too (#95).
   if (openFolderUrl && openFolderUrl !== takeFolderUrl && api.statProjectPath) {
@@ -2219,6 +2229,7 @@ export const loadProjectFromFolder = async (folderPath: string, { ask = false }:
   const resolvedFolderPath = resolveProjectFolderPath(folderPath);
   const { project: loaded, taskJournals, hasLinksOutside, recoveredFromBackup, recoveryReason, unreadableKept, projectId, saveCount } = (await api.loadProject({ folderPath: resolvedFolderPath, ask })) as { project: ProjectLoadResult; taskJournals?: Record<string, unknown>; hasLinksOutside?: boolean; recoveredFromBackup?: boolean; recoveryReason?: string; unreadableKept?: boolean; projectId?: string; saveCount?: number };
   const project = dropEmptyEntries(loaded);
+  const unopenedPaths = markUnopenedPaths(project.mediaItems, project.references, project.projectHub?.shotPrompts, project.storyBible, project.reviewData?.shotAnnotations);
   const addresses = new Set<string>(); // of files a save copies
   const resolveAssetUrl = (value?: string | null) => {
     if (typeof value !== 'string' || !value) return null; // a list with an address in it is not an address (#176)
@@ -2487,6 +2498,8 @@ export const loadProjectFromFolder = async (folderPath: string, { ask = false }:
     reviewData,
     namingTemplates: project.namingTemplates,
     sceneWall: project.sceneWall,
+    /** Paths outside the folder that are not addresses: not opened, and kept as they are in the file (#181). */
+    unopenedPaths,
     /** Files a save would copy that are outside the project folder: the user decides (#78). */
     outsideFiles: [] as string[],
     /** With `ask`: from now on this is the open project, and saves leave its outside files where they are. */

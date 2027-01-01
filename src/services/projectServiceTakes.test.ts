@@ -762,6 +762,42 @@ test('a path that leaves the project folder is not turned into an address (#20)'
   assert.ok(loaded.mediaItems[1].url.endsWith('/pT/media/images/y.png'));
 });
 
+test('a path outside the folder is not opened, and a save keeps it where it was (#181)', async () => {
+  const project = {
+    version: 3, name: 'P',
+    mediaItems: [{ id: 'm1', type: 'image', name: 'x', path: '/home/me/a.png' }, { id: 'm2', type: 'image', name: 'y', path: 'media/images/y.png' }],
+    references: [{ id: 'r1', type: 'character', name: 'Maya', imagePath: 'C:\\Films\\a.png', imageVersionPaths: ['media/v1.png', 'C:\\Films\\a.png'], selectedVersionIndex: 0, multiAnglePaths: ['../angles/1.png'], outfits: [{ id: 'o1', name: 'Coat', imagePath: '\\\\nas\\coat.png', clothingReferencePaths: ['../c.png'] }] }],
+    storyBible: { title: 'P', posterUrl: '../../a.png', moodboard: [{ id: 'b', url: '../../b.png' }, { id: 'c', url: 'media/c.png' }], categorizedMoodboard: { items: [{ id: 'd', kind: 'image', url: '/d.png' }] } },
+    projectHub: { shotPrompts: [{ shot: 1, prompt: 'A lamp', startFramePath: '/f/start.png', videoPath: '/f/v.mp4', videoVersionPaths: ['/f/v.mp4'], voiceoverPath: '../v.mp3', filmingReferences: [{ id: 'f', label: 'F', path: '../f.png' }], filmingAudioReferences: [{ id: 'au', label: 'A', path: '../a.mp3' }] }] },
+  };
+  for (const path of ['media/images/y.png', 'media/v1.png', 'media/c.png']) disk.set(`/pU/${path}`, bytes(1));
+  saved['/pU'] = project;
+  const opened = await loadProjectFromFolder('/pU', { ask: true });
+  assert.deepEqual(new Set(opened.unopenedPaths), new Set(['/home/me/a.png', 'C:\\Films\\a.png', '../angles/1.png', '\\\\nas\\coat.png', '../c.png', '../../a.png', '../../b.png', '/d.png', '/f/start.png', '/f/v.mp4', '../v.mp3', '../f.png', '../a.mp3']));
+  assert.equal(opened.mediaItems[0].url, '');
+  for (let round = 0; round < 2; round += 1) {
+    const now = await loadProjectFromFolder('/pU', { ask: true });
+    await saveProjectToFolder('/pU', { ...snapshot([]), mediaItems: now.mediaItems, references: now.references, storyBible: now.storyBible, projectHub: now.projectHub } as any);
+    const file = saved['/pU'];
+    assert.deepEqual(file.mediaItems.map((item: any) => item.path), ['/home/me/a.png', 'media/images/y.png']);
+    const [ref] = file.references;
+    assert.deepEqual([ref.imageVersionPaths, ref.multiAnglePaths, ref.outfits[0].imagePath, ref.outfits[0].clothingReferencePaths], [['media/v1.png', 'C:\\Films\\a.png'], ['../angles/1.png'], '\\\\nas\\coat.png', ['../c.png']]);
+    assert.equal(ref.unopenedPaths.imagePath, 'C:\\Films\\a.png', 'another version took its place');
+    assert.equal(file.storyBible.posterUrl, '../../a.png');
+    assert.deepEqual(file.storyBible.moodboard.map((entry: any) => entry.url), ['../../b.png', 'media/c.png']);
+    assert.equal(file.storyBible.categorizedMoodboard.items[0].url, '/d.png');
+    const [first] = file.projectHub.shotPrompts;
+    assert.deepEqual([first.startFramePath, first.videoPath, first.videoVersionPaths, first.voiceoverPath, first.filmingReferences[0].path, first.filmingAudioReferences.map((clip: any) => clip.path)], ['/f/start.png', '/f/v.mp4', ['/f/v.mp4'], '../v.mp3', '../f.png', ['../a.mp3']]);
+    assert.equal(first.unopenedPaths, undefined);
+  }
+  // (an empty address is the page itself in a browser)
+  assert.deepEqual(fetched.filter((url) => !url.includes('/pU/')), [], 'none was read');
+  // A file the user puts in its place wins.
+  const now = await loadProjectFromFolder('/pU', { ask: true });
+  await saveProjectToFolder('/pU', { ...snapshot([]), mediaItems: [{ ...now.mediaItems[0], url: now.mediaItems[1].url }] } as any);
+  assert.equal(saved['/pU'].mediaItems[0].path, 'media/images/y.png');
+});
+
 test('opening a project brings the tasks a provider took right before the app closed, once (#118)', async () => {
   const task = (taskId: string) => ({ taskId, provider: 'fal', kind: 'video', label: 'fal · Kling', startedAt: '2026-12-28T10:00:00Z', duration: 5 });
   saved['/paid'] = { version: 3, name: 'P', videoRunwayPendingTasks: [task('known')] };
