@@ -479,6 +479,44 @@ describe('the server', () => {
     assert.equal((await fetch(`${server.origin}/api/v1/projects/AAAAAAAAAAAAAAAAAAAAAA/files/a.png`, { headers: player })).status, 404);
   });
 
+  test('a folder changed for a link in the middle of a save is not followed (#276)', async (t) => {
+    const folderPath = await makeProject('Swapped');
+    const away = join(root, 'away from it');
+    mkdirSync(away, { recursive: true });
+    await page.client.project!.loadProject({ folderPath, ask: true });
+    const swap = (folder: string) => { renameSync(join(folderPath, folder), join(folderPath, `${folder} before`)); symlinkSync(away, join(folderPath, folder)); };
+    const rename = fsPromises.rename;
+    let isSwapped = false;
+    t.mock.method(fsPromises, 'rename', async (from: string, to: string) => {
+      await rename(from, to);
+      if (!isSwapped && String(to).endsWith('one.png')) { isSwapped = true; swap('media/images'); }
+    });
+    const assets = ['one.png', 'two.pth'].map((name) => ({ relativePath: `media/images/${name}`, data: new Uint8Array(PNG) }));
+    await assert.rejects(page.client.project!.saveProject({ folderPath, project: { version: 3 }, assets }), /leads to another place now/);
+    assert.ok(isSwapped);
+    assert.deepEqual(readdirSync(away), []);
+    t.mock.restoreAll();
+
+    // The folder of the project itself, after its files and before its project.json.
+    const whole = await makeProject('Swapped whole');
+    await page.client.project!.loadProject({ folderPath: whole, ask: true });
+    isSwapped = false;
+    t.mock.method(fsPromises, 'rename', async (from: string, to: string) => {
+      await rename(from, to);
+      if (!isSwapped && String(to).endsWith('last.png')) { isSwapped = true; renameSync(whole, `${whole} before`); symlinkSync(away, whole); }
+    });
+    await assert.rejects(page.client.project!.saveProject({ folderPath: whole, project: { version: 3 }, assets: [{ relativePath: 'media/images/last.png', data: new Uint8Array(PNG) }] }));
+    assert.ok(isSwapped);
+    assert.deepEqual(readdirSync(away), []);
+  });
+
+  test('a folder that is not a project yet is not taken over through its links (#275)', async () => {
+    const folderPath = join(films, 'Given to me');
+    mkdirSync(folderPath);
+    symlinkSync(join(root, 'nowhere', 'p.json'), join(folderPath, 'project.backup.json'));
+    assert.equal((await page.client.project!.probeFolder({ folderPath })).exists, true, 'a link with that name is seen, not followed');
+  });
+
   test('a file of the project that is a link out of it is not played, unless the user said yes when it was opened', async () => {
     const folderPath = await makeProject('Links');
     const disk = join(films, 'other disk');

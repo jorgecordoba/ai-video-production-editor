@@ -569,6 +569,12 @@ function writeDiscovery() {
   }
 }
 
+/** For the chats of the app: the address and the token in a file of this user, as what starts a program can be read by others. */
+const writeConnection = (file) => {
+  const { mcpUrl, token: current } = getInfo();
+  fs.writeFileSync(file, JSON.stringify({ mcpUrl, token: current }), { mode: 0o600, flag: 'wx' });
+};
+
 /** Another program of the app writes the same file, and takes it away when it ends. One that was killed leaves it there. */
 let watch = null;
 const isDiscoveryLost = () => {
@@ -602,4 +608,5 @@ const getUrl = () => (server ? `http://127.0.0.1:${port}/mcp` : null);
 const getToken = () => ensureToken();
 const getActivity = () => activity.slice();
 
-module.exports = { register, setFileGuard, workIn, setChatStopped, handleRequest, attach, stop, getUrl, getToken, getInfo, getActivity, regenerateToken, callTool, discoveryFile };
+module.exports = {
+  writeConnection, register, setFileGuard, workIn, setChatStopped, handleRequest, attach, stop, getUrl, getToken, getInfo, getActivity, regenerateToken, callTool, discoveryFile };

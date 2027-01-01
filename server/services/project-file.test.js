@@ -181,7 +181,7 @@ test('the copy is made before the files of a save', async (t) => {
   assert.equal(read(PRE_V3_BACKUP_NAME), '{"version":2}');
   const main = fs.readFileSync(path.join(__dirname, 'studio-services.js'), 'utf8');
   const save = main.slice(main.indexOf("ipc.handle('project:save'"));
-  assert.ok(save.indexOf('prepareProjectSave(') > 0 && save.indexOf('prepareProjectSave(') < save.indexOf('writeFile('));
+  assert.ok(save.indexOf('prepareProjectSave(') > 0 && save.indexOf('prepareProjectSave(') < save.indexOf('writeInProject('));
 });
 
 test('a file the disk does not give now is not taken for a damaged one', async (t) => {

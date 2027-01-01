@@ -17,8 +17,8 @@ const { spawn } = require('child_process');
 const { readMediaFacts } = require('./media-facts');
 const { prepareVideoProxy, resolveSourcePath, setFileGuard, ffmpegBinaryPath } = require('./ffmpeg-handler');
 const { isMockFile } = require('./mock/mock-media');
-const { resolveProjectTarget, replaceLink, openPlainFile } = require('./project-paths');
-const { createFileAccess, hostNameOf, isLoopback } = require('./file-access');
+const { resolveProjectTarget, openPlainFile } = require('./project-paths');
+const { createFileAccess, hostNameOf, isLoopback, realPathOf } = require('./file-access');
 const { oneByOne, showable, escaped, createProgramConsent, createNetworkGate, createFileConsent } = require('./consent');
 const { createOutputFolders, assertSameFolder, realFolderOf } = require('./output-folders');
 const { findLinks, computersOf, holdsProject, someLeaves, linksOutside } = require('./project-links');
@@ -72,13 +72,13 @@ const {
   assertOwnName,
   isFileOfApp,
   writeInCheckedFolder,
+  inCheckedFolder,
   assertFolderNotNewer,
   prepareProjectSave,
   inTurn,
   writeProjectJsonNow,
   openProjectFile,
   repairProjectFile,
-  writeWhole,
 } = require('./project-file');
 const { messageOfError } = require('./disk-errors');
 const { applyPulledFiles, clearPulledFiles, fingerprintProjectFile, stagePulledFile } = require('./cloud-files');
@@ -330,31 +330,42 @@ const createStudioServices = ({ ipc, dataFolder, openRoots, documents, providerM
       throw error;
     }
   };
+  /** The folder that is written at the end of a save, with its links followed once: it can be changed for a link meanwhile (#276). */
+  const folderToWrite = async (folderPath) => {
+    const real = await realFolderOf(path.resolve(folderPath));
+    if (!isInRoots(real)) throw new Error(`${folderPath} leads outside the folders this server may use.`);
+    fileAccess.assertWritable(projectFilePath(real));
+    return real;
+  };
   /** One at a time in each project, with what the file has at that moment (task-journal.js). */
   const changeTasks = (event, folderPath, next) => inTurn(folderPath, async () => {
-    const { target } = resolveProjectTarget(folderPath, PENDING_TASKS_NAME);
-    fileAccess.assertWritable(target);
+    fileAccess.assertWritable(resolveProjectTarget(folderPath, PENDING_TASKS_NAME).target);
+    const real = await folderToWrite(folderPath);
     await assertFolderNotNewer(folderPath);
     await assertFolderThere(folderPath);
-    await outputFolders.allowInside(folderPath, path.dirname(target), event.sender);
-    await makeFolderOf(folderPath, path.dirname(target));
+    await outputFolders.allowInside(folderPath, path.resolve(folderPath), event.sender);
+    await makeFolderOf(folderPath, path.resolve(folderPath));
+    await inCheckedFolder(real, (folder, fsHere) => changeTasksIn(folder, next, fsHere));
+    return { ok: true };
+  });
+  const changeTasksIn = async (folder, next, fsHere) => {
+    const target = path.join(folder, PENDING_TASKS_NAME);
     // Whole or not at all: a file cut short by a crash would lose every task in it. A link in its place is replaced, not followed.
     const temp = `${target}.${randomUUID()}.tmp`;
     try {
-      let text = await textOfTasks(folderPath);
+      let text = await textOfTasks(folder);
       // Another server, or the old desktop app, can have the same project: what it wrote meanwhile is read again.
       for (let tries = 0; ; tries += 1) {
         let written = null;
         try { written = JSON.parse(text?.replace(/^\uFEFF/, '') ?? 'null'); } catch { /* cut short */ }
         await fs.writeFile(temp, JSON.stringify(next(written)), { encoding: 'utf8', flush: true });
-        const now = await textOfTasks(folderPath);
+        const now = await textOfTasks(folder);
         if (now === text || tries === 9) break;
         text = now;
       }
-      await fs.rename(temp, target);
+      await fsHere.rename(temp, target);
     } catch (error) { await fs.rm(temp, { force: true }).catch(() => undefined); throw error; }
-    return { ok: true };
-  });
+  };
   ipc.handle('project:writeTasks', async (event, { folderPath, journal, known, taken } = {}) => {
     if (journal?.version !== 1) throw new Error('This is not a list of tasks.');
     return changeTasks(event, folderPath, (written) => writeOver(journal, written, { known, taken }));
@@ -374,7 +385,17 @@ const createStudioServices = ({ ipc, dataFolder, openRoots, documents, providerM
 
   const isBelowFolder = (file, folder) => Boolean(folder) && path.relative(folder, file) !== '' && !path.relative(folder, file).startsWith('..') && !path.isAbsolute(path.relative(folder, file));
   /** `folder/name` with the links of the folder followed; the file itself may not be there yet. */
-  const realTargetOf = async (file) => path.join(await fs.realpath(path.dirname(file)), path.basename(file));
+  const realTargetOf = async (file) => path.join(await realPathOf(path.dirname(file)), path.basename(file));
+  /**
+   * A file of the project, in the folder that was checked a moment before (#276): a save of many files takes a while, and
+   * whoever shares the folder could change one of its folders for a link. A link with the name of the file is replaced.
+   */
+  const writeInProject = async (folderPath, file, data) => {
+    const real = await realTargetOf(file);
+    if (!isInRoots(path.dirname(real)) || !await outputFolders.isAllowedInside(folderPath, path.dirname(real))) throw new Error(`${path.dirname(file)} leads to another place now, so nothing was written there. Save again.`);
+    fileAccess.assertWritable(real);
+    await writeInCheckedFolder(real, data);
+  };
   const isOfChat = async (real, ownFolder) => {
     if (!isBelowFolder(real, await fs.realpath(ownFolder).catch(() => ''))) return false;
     // Its programs can swap a folder there for a link at any moment, and only Linux lets the app notice in time.
@@ -580,7 +601,8 @@ const createStudioServices = ({ ipc, dataFolder, openRoots, documents, providerM
     await allowComputers(event, fileAccess.unknownComputerOf(folderPath), { mayAsk: true, what: 'folder' });
     // A folder with only the backup holds a project too (Open recovers it from there).
     fileAccess.assertWritable(projectFilePath(folderPath)); // nor is it said what a private folder has
-    const exists = fsSync.existsSync(projectFilePath(folderPath)) || fsSync.existsSync(projectBackupFilePath(folderPath));
+    // Without following a link with one of these names: on Windows that can contact another computer.
+    const exists = await holdsProject(folderPath, [PROJECT_FILE_NAME, PROJECT_FILE_BACKUP_NAME]);
     // #31: a new project or a "Save as" never takes over a folder that already holds something.
     let folderExists = false;
     let empty = true;
@@ -596,8 +618,13 @@ const createStudioServices = ({ ipc, dataFolder, openRoots, documents, providerM
 
   ipc.handle('project:init', async (event, { folderPath }) => {
     fileAccess.assertWritable(projectFilePath(folderPath));
+    const real = await realFolderOf(path.resolve(folderPath));
+    // Before any link is followed: a folder from somebody else can have them, without being a project yet.
+    for (const folder of ['media', ...PROJECT_FOLDERS]) fileAccess.assertKnownComputer(path.join(folderPath, folder));
+    fileAccess.assertKnownComputer(projectBackupFilePath(folderPath));
     await assertMayReplaceProject(folderPath);
     await ownFolders(folderPath);
+    if (await realFolderOf(path.resolve(folderPath)) !== real) throw new Error('This folder was changed for another one meanwhile. Choose it again.');
     fileAccess.allowFolder(folderPath); // a new project of the user
     if (!fsSync.existsSync(projectFilePath(folderPath))) await saveSeen(event.sender, folderPath, await savesOf(folderPath)); // there may have been another one here
     return { ok: true };
@@ -606,6 +633,7 @@ const createStudioServices = ({ ipc, dataFolder, openRoots, documents, providerM
   /** `isFilesOnly`: the project.json that names them comes in another request (#158). */
   const saveProject = (event, { folderPath, project, assets }, mediaTargets, mayWrite, isFilesOnly) => inTurn(folderPath, async () => {
     await assertFolderThere(folderPath);
+    const real = await folderToWrite(folderPath);
     await assertNotSavedElsewhere(event.sender, folderPath);
     await assertMediaInside(folderPath, mediaTargets);
     if (isFilesOnly) await assertMayReplaceProject(folderPath);
@@ -622,14 +650,13 @@ const createStudioServices = ({ ipc, dataFolder, openRoots, documents, providerM
         // The script is in project.json too: without this copy the project is still whole.
         if (!isMediaPath(normalized) && !(mayWrite.has(path.dirname(targetPath)) && await outputFolders.isAllowedInside(folderPath, path.dirname(targetPath)))) continue;
         await makeFolderOf(folderPath, path.dirname(targetPath));
-        await replaceLink(targetPath);
         // On the disk before the project.json that names it.
-        await writeWhole(targetPath, typeof asset.data === 'string' ? Buffer.from(asset.data, asset.encoding || 'utf8') : asset.data instanceof Uint8Array ? asset.data : Buffer.from(asset.data));
+        await writeInProject(folderPath, targetPath, typeof asset.data === 'string' ? Buffer.from(asset.data, asset.encoding || 'utf8') : asset.data instanceof Uint8Array ? asset.data : Buffer.from(asset.data));
       }
     }
     if (isFilesOnly) return { ok: true };
 
-    await writeProjectJsonNow(folderPath, project);
+    await inCheckedFolder(real, (folder, fsHere) => writeProjectJsonNow(folder, project, fsHere));
     await countSave(event.sender, folderPath);
     await setOpenProject(event.sender, folderPath);
     return { ok: true };
@@ -768,8 +795,9 @@ const createStudioServices = ({ ipc, dataFolder, openRoots, documents, providerM
     if (normalizedRelativePath.toLowerCase() === PROJECT_FILE_NAME && resolvedEncoding === 'utf8') {
       const parsedProject = parseProjectJson(data, PROJECT_FILE_NAME);
       await inTurn(folderPath, async () => {
+        const real = await folderToWrite(folderPath);
         await assertNotSavedElsewhere(event.sender, folderPath);
-        await writeProjectJsonNow(folderPath, parsedProject);
+        await inCheckedFolder(real, (folder, fsHere) => writeProjectJsonNow(folder, parsedProject, fsHere));
         await countSave(event.sender, folderPath);
       });
       return { ok: true };
@@ -782,8 +810,7 @@ const createStudioServices = ({ ipc, dataFolder, openRoots, documents, providerM
     await outputFolders.allowInside(folderPath, path.dirname(targetPath), event.sender);
     if (isOutput) await fs.mkdir(path.dirname(targetPath), { recursive: true });
     else await makeFolderOf(folderPath, path.dirname(targetPath));
-    await replaceLink(targetPath);
-    await writeWhole(targetPath, typeof data === 'string' ? Buffer.from(data, resolvedEncoding) : data);
+    await writeInProject(folderPath, targetPath, typeof data === 'string' ? Buffer.from(data, resolvedEncoding) : data);
     return { ok: true };
   });
 
@@ -877,9 +904,10 @@ const createStudioServices = ({ ipc, dataFolder, openRoots, documents, providerM
       const file = await pick(event.sender, { kind: 'save', title: 'Export Storyboard PDF', defaultPath: path.join(defaultDirectory, safeFileName), filters: [{ name: 'PDF', extensions: ['pdf'] }] });
       if (!file) return { ok: false, canceled: true };
       fileAccess.assertWritable(file);
-      const pdf = await printPdf(html);
-      await replaceLink(file);
-      await fs.writeFile(file, pdf);
+      // The folder as it is now: printing takes a while, and whoever shares it could put a link in its place meanwhile.
+      const real = await realTargetOf(file);
+      fileAccess.assertWritable(real);
+      await writeInCheckedFolder(real, await printPdf(html));
       return { ok: true, outputPath: file };
     } catch (error) {
       const reason = messageOfError(error);

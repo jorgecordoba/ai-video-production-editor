@@ -27,6 +27,9 @@ const readDiscovery = () => {
 
 let sessionId = null;
 
+/** The app's own chats say which tab and conversation they are of. */
+const OWN = { ...(process.env.STUDIO_PAGE ? { 'X-Studio-Page': process.env.STUDIO_PAGE } : {}), ...(process.env.STUDIO_CHAT ? { 'X-Studio-Chat': process.env.STUDIO_CHAT } : {}) };
+
 const post = (info, payload) => new Promise((resolve, reject) => {
   const url = new URL(info.mcpUrl);
   const body = Buffer.from(JSON.stringify(payload));
@@ -40,6 +43,7 @@ const post = (info, payload) => new Promise((resolve, reject) => {
       Accept: 'application/json, text/event-stream',
       Authorization: `Bearer ${info.token}`,
       'Content-Length': body.length,
+      ...OWN,
       ...(sessionId ? { 'Mcp-Session-Id': sessionId } : {}),
     },
   }, (res) => {
@@ -66,7 +70,9 @@ const offline = (id) => ({
 });
 
 const rl = readline.createInterface({ input: process.stdin });
-let queue = Promise.resolve();
+/** The first answer gives the session; after it the calls go side by side, as one that films can take minutes. */
+let started = Promise.resolve();
+const running = new Set();
 
 rl.on('line', (line) => {
   const trimmed = line.trim();
@@ -78,8 +84,7 @@ rl.on('line', (line) => {
     write({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } });
     return;
   }
-  // Keep request order; the editor answers each call when its tool finishes.
-  queue = queue.then(async () => {
+  const sent = started.then(async () => {
     const info = readDiscovery();
     const expectsReply = message && message.id !== undefined;
     if (!info) {
@@ -92,7 +97,9 @@ rl.on('line', (line) => {
     } catch (error) {
       if (expectsReply) write({ jsonrpc: '2.0', id: message.id, error: { code: -32000, message: `Editor unreachable: ${error.message}` } });
     }
-  });
+  }).finally(() => running.delete(sent));
+  running.add(sent);
+  if (message && message.method === 'initialize') started = sent;
 });
 
-rl.on('close', () => { queue.then(() => process.exit(0)); });
+rl.on('close', () => { Promise.all(running).then(() => process.exit(0)); });

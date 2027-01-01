@@ -361,6 +361,18 @@ class AcpConnection {
     return true;
   }
 
+  /**
+   * The tools of the editor, through the bridge (studio-mcp-stdio.js). An agent can pass what it gets here to another
+   * program in its arguments, which every account of the computer can read: the token goes in a file instead.
+   */
+  studioServer() {
+    const variables = {
+      STUDIO_CONNECT_FILE: this.connectionFile,
+      ...(this.owner ? { STUDIO_PAGE: String(nameOf(this.owner)), STUDIO_CHAT: this.chatId } : {}),
+    };
+    return { name: 'studio', command: process.execPath, args: [path.join(__dirname, 'studio-mcp-stdio.js')], env: Object.entries(variables).filter(([, value]) => value).map(([name, value]) => ({ name, value })) };
+  }
+
   async initialize(cwd, mcpUrl) {
     await this.request('initialize', {
       protocolVersion: ACP_PROTOCOL_VERSION,
@@ -370,7 +382,7 @@ class AcpConnection {
     const session = await this.request('session/new', {
       ...(this.textOnly ? agentUtils.textOnlySessionParams(this.id) : agentUtils.chatSessionParams(this.id)),
       cwd,
-      mcpServers: mcpUrl && !this.textOnly ? [{ name: 'studio', type: 'http', url: mcpUrl, headers: [{ name: 'Authorization', value: `Bearer ${studioMcp.getToken()}` }, ...(this.owner ? [{ name: 'X-Studio-Page', value: String(nameOf(this.owner)) }, { name: 'X-Studio-Chat', value: this.chatId }] : [])] }] : [],
+      mcpServers: mcpUrl && !this.textOnly ? [this.studioServer()] : [],
     });
     this.sessionId = session.sessionId;
     return session;
@@ -452,8 +464,12 @@ const ensureSession = async (id, { cwd, owner = null, check = () => undefined } 
   const own = !cwd && chatsFolder ? fs.mkdtempSync(path.join(chatsFolder, 'chat-')) : null;
   const folder = cwd || own || HOME;
   connection.ownFolder = own;
+  if (own && mcpUrl) {
+    connection.connectionFile = `${own}.json`; // beside its folder, not in it
+    studioMcp.writeConnection(connection.connectionFile);
+  }
   connection.start(folder);
-  if (own) connection.proc.once('close', () => fs.rm(own, { recursive: true, force: true }, () => undefined));
+  if (own) connection.proc.once('close', () => { for (const left of [own, `${own}.json`]) fs.rm(left, { recursive: true, force: true }, () => undefined); });
   sessions.set(connection.key, connection);
   // Loading a window again goes on with the conversation; closing it ends it.
   const started = connection;

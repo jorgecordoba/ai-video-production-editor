@@ -24,12 +24,24 @@ const agent = (LOG) => {
   const say = (message) => process.stdout.write(`${JSON.stringify({ jsonrpc: '2.0', ...message })}\n`);
   const asked = new Map();
   let studio;
-  const callTool = async (id, method, params) => {
-    const headers = { 'Content-Type': 'application/json', 'Mcp-Session-Id': studio.session ?? '', ...Object.fromEntries(studio.headers.map(({ name, value }) => [name, value])) };
-    const response = await fetch(studio.url, { method: 'POST', headers, body: JSON.stringify({ jsonrpc: '2.0', id, method, params }) });
-    studio.session ??= response.headers.get('mcp-session-id');
-    return response.json();
-  };
+  // The tools of the editor are a program that the agent starts, with the variables it was given.
+  let bridge;
+  const toldBy = new Map();
+  const callTool = (id, method, params) => new Promise((resolve, reject) => {
+    if (!bridge) {
+      bridge = process.getBuiltinModule('node:child_process').spawn(studio.command, studio.args, { env: { PATH: process.env.PATH, HOME: process.env.HOME, ...Object.fromEntries(studio.env.map(({ name, value }) => [name, value])) }, stdio: ['pipe', 'pipe', 'ignore'] });
+      let heard = '';
+      bridge.stdout.on('data', (chunk) => {
+        const lines = (heard + chunk).split('\n');
+        heard = lines.pop();
+        for (const line of lines.filter(Boolean)) { const answer = JSON.parse(line); toldBy.get(answer.id)?.(answer); toldBy.delete(answer.id); }
+      });
+      bridge.on('error', reject);
+      process.on('exit', () => bridge.kill());
+    }
+    toldBy.set(id, resolve);
+    bridge.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`);
+  });
   const answers = {
     initialize: () => ({ protocolVersion: 1 }),
     'session/new': async (params) => { note({ session: params }); if (existsSync(`${process.env.HOME}/slow-start`)) await pause(600); [studio] = params.mcpServers; return { sessionId: 'fake-session', modes: { currentModeId: 'default', availableModes: [{ id: 'default', name: 'Default' }, { id: 'read-only', name: 'Read only' }] } }; },

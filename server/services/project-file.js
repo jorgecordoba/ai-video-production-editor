@@ -4,7 +4,7 @@ const { randomUUID } = require('crypto');
 const { constants, realpathSync } = require('fs');
 const fsPromises = require('fs/promises');
 const { openPlainFile, replaceLink, resolveProjectTarget } = require('./project-paths');
-const { fold, realPathOf } = require('./file-access');
+const { fold, realPathOf, resolveLink } = require('./file-access');
 const { messageOfError } = require('./disk-errors');
 
 const PROJECT_FILE_NAME = 'project.json';
@@ -65,31 +65,41 @@ const replaceFile = async (target, temp, data, fs = fsPromises) => {
 const writeWhole = (target, data, fs = fsPromises) => replaceFile(target, path.join(path.dirname(target), `.${randomUUID()}.part`), data, fs);
 
 /**
- * The same in a folder whose links were followed and checked, for a program that could change that folder for a link
- * meanwhile (#163). Linux writes through the open folder; elsewhere its name is looked at again before the last step.
+ * Runs `write` in a folder whose links were followed and checked before: who shares it could change it for a link
+ * meanwhile (#163, #276). Linux writes through the open folder; elsewhere its name is looked at again, also before each
+ * file takes its name: `write` uses the `rename` and `link` it gets.
  */
+const inCheckedFolder = async (folder, write) => {
+  const assertSame = async (name) => { if (await realPathOf(name) !== folder) throw new Error('This folder was changed while the file was written. Try again.'); };
+  if (process.platform !== 'linux') {
+    await assertSame(folder);
+    const checked = (step) => async (from, to) => { await assertSame(folder); await fsPromises[step](from, to); };
+    return write(folder, { ...fsPromises, rename: checked('rename'), link: checked('link') });
+  }
+  const open = await fsPromises.open(folder, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
+  const held = `/proc/self/fd/${open.fd}`;
+  try {
+    await assertSame(held);
+    return await write(held, fsPromises);
+  } catch (error) {
+    if (error?.path?.startsWith?.(held)) { error.path = folder + error.path.slice(held.length); delete error.dest; }
+    throw error;
+  } finally { await open.close(); }
+};
+/** A file whole or not at all in such a folder. */
 const writeInCheckedFolder = async (real, data, { isNew = false, assertAsShown = async () => undefined } = {}) => {
   const folder = path.dirname(real);
-  const assertSame = async (name) => { if (await fsPromises.realpath(name) !== folder) throw new Error('This folder was changed while the file was written. Try again.'); };
   /** A new file never takes the place of one that came meanwhile. */
-  const place = !isNew ? async (from, to) => { await assertAsShown(); await fsPromises.rename(from, to); } : async (from, to) => {
-    try { await fsPromises.link(from, to); } catch (error) {
+  const place = ({ rename, link }) => (!isNew ? async (from, to) => { await assertAsShown(); await rename(from, to); } : async (from, to) => {
+    try { await link(from, to); } catch (error) {
       const isThere = error.code === 'EEXIST' || await fsPromises.lstat(to).then(() => true, () => false);
       if (isThere) throw new Error('Another program made this file meanwhile, so it was not replaced.');
-      await fsPromises.rename(from, to); // a disk without links, such as a memory card
+      await rename(from, to); // a disk without links, such as a memory card
       return;
     }
     await fsPromises.unlink(from);
-  };
-  if (process.platform !== 'linux') return writeWhole(real, data, { ...fsPromises, rename: async (from, to) => { await assertSame(folder); await place(from, to); } });
-  const open = await fsPromises.open(folder, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
-  try {
-    await assertSame(`/proc/self/fd/${open.fd}`);
-    await writeWhole(`/proc/self/fd/${open.fd}/${path.basename(real)}`, data, { ...fsPromises, rename: place });
-  } catch (error) {
-    if (error?.path) { error.path = real; delete error.dest; }
-    throw error;
-  } finally { await open.close(); }
+  });
+  await inCheckedFolder(folder, (held, fsHere) => writeWhole(path.join(held, path.basename(real)), data, { ...fsHere, rename: place(fsHere) }));
 };
 
 /** By the text of the links, before following any: on Windows following one can contact another computer (#82). */
@@ -98,7 +108,7 @@ const assertLinksStay = async (rootPath, filePath) => {
   for (let hops = 0; hops < 40; hops += 1) {
     const target = await fsPromises.readlink(current).catch(() => null);
     if (target === null) return; // not a link, or missing
-    current = path.resolve(path.dirname(current), target);
+    current = resolveLink(path.dirname(current), target);
     const folder = path.dirname(current);
     if (folder !== path.resolve(rootPath) && folder !== await realPathOf(rootPath)) break;
   }
@@ -384,7 +394,7 @@ const placeInFolder = async (source, realFolder, name, { copyName, onCopy = (_pa
 };
 
 module.exports = {
-  placeInFolder, isFileOfApp, writeInCheckedFolder,
+  placeInFolder, isFileOfApp, writeInCheckedFolder, inCheckedFolder,
   PROJECT_FILE_NAME,
   PROJECT_FILE_BACKUP_NAME,
   PRE_V3_BACKUP_NAME,

@@ -4,7 +4,10 @@ import { execFileSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { request as httpRequest } from 'node:http';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
+import { PassThrough } from 'node:stream';
+import { runInThisContext } from 'node:vm';
 import { join } from 'node:path';
 import { after, before, beforeEach, describe, test } from 'node:test';
 import { pathToFileURL } from 'node:url';
@@ -28,6 +31,11 @@ type Server = Awaited<ReturnType<typeof startStudioServer>>;
 type Tab = HttpConnection & { calls: Array<{ name: string; args: any; folders?: Array<{ folderPath: string; projectId: string }> }>; asked: string[]; says?: (message: string) => boolean | Promise<boolean>; cookie: string };
 const wait = (ms: number) => new Promise((resolve) => { setTimeout(resolve, ms); });
 const until = async (check: () => unknown, what: string) => { for (let time = 0; time < 200; time += 1) { if (await check()) return; await wait(20); } assert.fail(what); };
+/** What the bridge of a chat sends with each call. */
+const headersOf = (session: any): Record<string, string> => {
+  const env = Object.fromEntries(session.mcpServers[0].env.map(({ name, value }: any) => [name, value]));
+  return { Authorization: `Bearer ${JSON.parse(readFileSync(env.STUDIO_CONNECT_FILE, 'utf8')).token}`, 'X-Studio-Page': env.STUDIO_PAGE, 'X-Studio-Chat': env.STUDIO_CHAT };
+};
 const send = (server: Server, method: string, path: string, headers: Record<string, string> = {}, body?: unknown) => new Promise<{ status: number; headers: Record<string, any>; json: any }>((resolve, reject) => {
   const { hostname, port } = new URL(server.origin);
   const sent = httpRequest({ hostname, port, method, path, headers }, (response) => {
@@ -269,11 +277,24 @@ describe('with agents', () => {
     const heard: string[][] = [[], []];
     [one, two].forEach((page, index) => page.client.localAgents!.onEvent((event) => { heard[index].push(event.type); }));
     assert.equal((await one.client.localAgents!.prompt({ agent: 'codex', text: 'Hello' })).stopReason, 'end_turn');
-    const { session } = codex.read().find((entry) => entry.session);
+    const { session } = codex.read().findLast((entry) => entry.session);
     assert.deepEqual(codex.read().filter(({ modeId }) => modeId).map(({ modeId }) => modeId).slice(-1), ['read-only'], 'it asks the user, not a model (#260)');
     assert.ok(session.cwd.startsWith(join(dataFolder, `agents/${process.pid}/chat-`)), 'an empty folder of its own, not the home');
-    assert.equal(session.mcpServers[0]?.url, `${server.origin}/mcp`);
-    assert.deepEqual(session.mcpServers[0].headers.slice(0, 1), [{ name: 'Authorization', value: `Bearer ${token}` }]);
+    // What starts a program can be read by every account of the computer: the token is in a file of this user (#276).
+    assert.ok(!JSON.stringify(session).includes(token), 'the token is where others can read it');
+    const [{ command, args, env }] = session.mcpServers;
+    const variables = Object.fromEntries(env.map(({ name, value }: any) => [name, value]));
+    assert.equal(JSON.parse(readFileSync(variables.STUDIO_CONNECT_FILE, 'utf8')).mcpUrl, `${server.origin}/mcp`);
+    if (process.platform !== 'win32') assert.equal(statSync(variables.STUDIO_CONNECT_FILE).mode & 0o77, 0);
+    assert.equal(command, process.execPath);
+    // In this process, as only it may reach the server of the test.
+    const stdin = new PassThrough();
+    const answers: any[] = [];
+    runInThisContext(`(function (require, process) {${readFileSync(args[0], 'utf8').replace(/^#!.*/, '')}\n})`)(createRequire(args[0]), { env: variables, stdin, stdout: { write: (line: string) => answers.push(JSON.parse(line)) }, exit: () => undefined });
+    stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { clientInfo: { name: 'codex' } } })}\n${JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'ping' })}\n`);
+    await until(() => answers.length === 2, 'the bridge did not answer');
+    stdin.end();
+    assert.deepEqual(answers.map(({ id, error }) => [id, error]), [[1, undefined], [2, undefined]]);
     assert.equal((await one.client.studioConnect!.status()).server.worksIn, 'here');
     await until(() => heard[0].includes('update'), 'the answer was not shown');
     assert.deepEqual(heard[1], [], 'the other tab has another conversation');
@@ -295,7 +316,7 @@ describe('with agents', () => {
     const turn = one.client.localAgents!.prompt({ agent: 'codex', text: 'WAIT 600' });
     await until(() => codex.read().some(({ prompt }) => prompt === 'WAIT 600'), 'it never began');
     // As the agent would (its process may call nothing in a unit test): the headers are those it was given.
-    const headers = Object.fromEntries(started().at(-1).session.mcpServers[0].headers.map(({ name, value }: any) => [name, value]));
+    const headers = headersOf(started().at(-1).session);
     const change = async () => (await send(server, 'POST', '/mcp', headers, { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'project_update_story' } })).json.result.content[0].text;
     const two = await tab('two'); // before the first thing that the agent does
     assert.match(await change(), /Nothing was done: this conversation belongs to a tab/);
@@ -320,7 +341,7 @@ describe('with agents', () => {
     // One that is stopped does nothing more, also while it has not noticed.
     const stubborn = two.client.localAgents!.prompt({ agent: 'codex', text: 'STUBBORN too' });
     await until(() => codex.read().some(({ prompt }) => prompt === 'STUBBORN too'), 'it never began');
-    Object.assign(headers, Object.fromEntries(started().at(-1).session.mcpServers[0].headers.map(({ name, value }: any) => [name, value])));
+    Object.assign(headers, headersOf(started().at(-1).session));
     assert.equal(await change(), 'two: project_update_story');
     await two.client.localAgents!.cancel({ agent: 'codex' });
     assert.match(await change(), /the user stopped this turn/);
