@@ -312,6 +312,9 @@ export const pickBestTake = (takes: string[], reviews: ShotVideoReview[], compar
   return { bestVideoUrl: top.url, reason: reviews.find((review) => review.videoUrl === top.url)?.summary || `Highest score (${top.score}/10).`, ranking: scoreRanking(), decidedBy: 'scores', ...base };
 };
 
+/** The last ones, when the takes of a shot are compared. */
+export const MOST_TAKES_COMPARED = 6;
+
 /** The shot's takes, oldest first (videoVersions, or the single videoUrl). */
 export const shotTakes = (shot: Pick<ShotPrompt, 'videoUrl' | 'videoVersions'>) => {
   const versions = (shot.videoVersions || []).filter(Boolean);

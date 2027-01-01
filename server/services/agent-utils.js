@@ -223,6 +223,24 @@ const tomlKeyPart = (raw) => {
   if ((text.startsWith('"') && text.endsWith('"')) || (text.startsWith("'") && text.endsWith("'"))) return text.slice(1, -1);
   return text;
 };
+/** A name in double quotes with a letter written in another way: it would be read as another name. */
+const ESCAPED = /"[^"]*\\/;
+/** The keys of `{ a = …, "b" = { … } }` in one line, or null when it is not one whole. */
+const inlineTableKeys = (text) => {
+  const keys = [];
+  let [depth, quote, from] = [0, '', 0];
+  for (let at = 0; at < text.length; at += 1) {
+    const letter = text[at];
+    if (quote) { if (letter === '\\' && quote === '"') at += 1; else if (letter === quote) quote = ''; continue; }
+    if (letter === '"' || letter === "'") quote = letter;
+    else if (letter === '{' || letter === '[') { depth += 1; if (depth === 1) from = at + 1; }
+    else if (letter === '}' || letter === ']') { depth -= 1; if (!depth) return /^\s*(#.*)?$/.test(text.slice(at + 1)) ? keys : null; }
+    else if (letter === ',' && depth === 1) from = at + 1;
+    else if (letter === '=' && depth === 1 && from >= 0) { if (ESCAPED.test(text.slice(from, at))) return null; keys.push(splitTomlKey(text.slice(from, at).trim())[0]); from = -1; }
+  }
+  return null;
+};
+const NOT_READ = 'The MCP servers in the config.toml of Codex are written in a way this app cannot read, so it could not turn them off and nothing was sent. Write each one as a [mcp_servers.name] table.';
 const splitTomlKey = (key) => (key.match(/"[^"]*"|'[^']*'|[^.]+/g) || []).map(tomlKeyPart);
 
 /**
@@ -231,20 +249,30 @@ const splitTomlKey = (key) => (key.match(/"[^"]*"|'[^']*'|[^.]+/g) || []).map(to
  * mcp_servers.NAME.key = ... at the top level. Comment lines are skipped.
  */
 const codexMcpServerNames = (tomlText) => {
+  // A name with its letters written by their numbers would not be seen.
+  if (/^\s*(?:\[\[?\s*)?"[^"\n]*\\u/im.test(String(tomlText || ''))) throw new Error(NOT_READ);
   const names = new Set();
   let table = [];
   for (const rawLine of String(tomlText || '').split(/\r?\n/)) {
     const line = rawLine.trim();
     if (!line || line.startsWith('#')) continue;
-    const header = line.match(/^\[\[?\s*([^\]]+?)\s*\]\]?/);
+    const header = line.match(/^\[\[?\s*((?:"(?:[^"\\]|\\.)*"|'[^']*'|[^\]"'])+?)\s*\]\]?/);
     if (header) {
       table = splitTomlKey(header[1]);
+      if (table[0] === 'mcp_servers' && ESCAPED.test(header[1])) throw new Error(NOT_READ);
       if (table[0] === 'mcp_servers' && table[1]) names.add(table[1]);
       continue;
     }
-    const assignment = line.match(/^((?:"[^"]*"|'[^']*'|[^="'])+?)\s*=/);
+    const assignment = line.match(/^((?:"(?:[^"\\]|\\.)*"|'[^']*'|[^="'])+?)\s*=/);
     if (!assignment) continue;
     const key = [...table, ...splitTomlKey(assignment[1])];
+    if (key[0] === 'mcp_servers' && ESCAPED.test(assignment[1])) throw new Error(NOT_READ);
+    if (key[0] === 'mcp_servers' && key.length === 1) {
+      const inside = inlineTableKeys(line.slice(assignment[0].length).trim());
+      if (!inside) throw new Error(NOT_READ);
+      inside.forEach((name) => names.add(name));
+      continue;
+    }
     if (key[0] === 'mcp_servers' && key[1] && key.length >= 2) names.add(key[1]);
   }
   return [...names];
@@ -257,12 +285,12 @@ const codexMcpServerNames = (tomlText) => {
  * Each server the user's config.toml defines is turned off by name (enabled = false: checked, none
  * starts), this editor's tool server included. Only names that exist are listed: an override for
  * an unknown server makes the thread fail to start. web_search = "disabled" at the top level is the
- * key Codex names for this. Sign-in is untouched (Codex reads its own login).
+ * key Codex names for this. No AGENTS.md of the folders around is read, and it gets no shell: a step that only writes text needs none (#273). Sign-in is untouched (Codex reads its own login).
  */
 const textOnlyEnv = (agentId, { codexConfigText } = {}) => {
   if (agentId !== 'codex') return {};
   const servers = Object.fromEntries(codexMcpServerNames(codexConfigText).map((name) => [name, { enabled: false }]));
-  return { CODEX_CONFIG: JSON.stringify({ ...(Object.keys(servers).length ? { mcp_servers: servers } : {}), web_search: 'disabled' }) };
+  return { CODEX_CONFIG: JSON.stringify({ ...(Object.keys(servers).length ? { mcp_servers: servers } : {}), web_search: 'disabled', project_doc_max_bytes: 0, project_root_markers: [], features: { shell_tool: false } }) };
 };
 
 /** The settings of a folder can run commands (hooks), and the folder may come from someone else (#120): only the user's own. */

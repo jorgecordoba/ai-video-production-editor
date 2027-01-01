@@ -9,6 +9,8 @@ const { buildHandoff, RESOLVE_FORMATS } = require('../../src/utils/resolveFiles.
 const { filmName } = require('../../src/utils/filmSettings.ts');
 const { projectFileUrl, projectRelativePath } = require('../../src/utils/fileUrl.ts');
 const { onHost } = require('../../src/utils/hostFolder.ts');
+const { realPathOf } = require('./file-access');
+const { inCheckedFolder } = require('./project-file');
 
 const FOLDER = 'deliver';
 /** A page can send anything: no project comes near this. */
@@ -47,27 +49,33 @@ const createHandoff = ({ look, guard, around = null }) => {
 
       await mayWrite(); // a folder may have changed meanwhile
       await fs.mkdir(folder, { recursive: true });
+      // With its links followed once, and held until the last name: it can become a link to another place at any moment (#272).
+      const real = await realPathOf(folder);
+      for (const fileName of fileNames) guard.assertWritable(path.join(real, fileName));
+      await guard.allowInside?.(folderPath, real, sender);
       const contents = [...files.map((file) => file.text), ...formats.map(() => paths)];
-      const partials = fileNames.map(() => path.join(folder, `.${randomBytes(6).toString('hex')}.partial`));
-      const replaced = [];
-      try {
-        // All of them whole before the first one takes the place of an earlier file, or of a link with its name.
-        for (const [index, partial] of partials.entries()) await fs.writeFile(partial, contents[index], { flag: 'wx' });
-        for (const [index, fileName] of fileNames.entries()) {
-          const target = path.join(folder, fileName);
-          const isThere = await fs.lstat(target).then(() => true, () => false);
-          if (isThere) await fs.rename(target, `${partials[index]}.earlier`);
-          replaced.push({ target, earlier: isThere ? `${partials[index]}.earlier` : null });
-          await fs.rename(partials[index], target);
+      await inCheckedFolder(real, async (held, fsHere) => {
+        const partials = fileNames.map(() => path.join(held, `.${randomBytes(6).toString('hex')}.partial`));
+        const replaced = [];
+        try {
+          // All of them whole before the first one takes the place of an earlier file, or of a link with its name.
+          for (const [index, partial] of partials.entries()) await fs.writeFile(partial, contents[index], { flag: 'wx' });
+          for (const [index, fileName] of fileNames.entries()) {
+            const target = path.join(held, fileName);
+            const isThere = await fs.lstat(target).then(() => true, () => false);
+            if (isThere) await fsHere.rename(target, `${partials[index]}.earlier`);
+            replaced.push({ target, earlier: isThere ? `${partials[index]}.earlier` : null });
+            await fsHere.rename(partials[index], target);
+          }
+        } catch (error) {
+          // All of them or none: another program may hold one of the earlier files.
+          for (const { target, earlier } of replaced.splice(0)) await (earlier ? fsHere.rename(earlier, target) : fs.rm(target, { force: true })).catch(() => undefined);
+          throw error;
+        } finally {
+          for (const partial of partials) await fs.rm(partial, { force: true });
+          for (const { earlier } of replaced) if (earlier) await fs.rm(earlier, { force: true }).catch(() => undefined);
         }
-      } catch (error) {
-        // All of them or none: another program may hold one of the earlier files.
-        for (const { target, earlier } of replaced.splice(0)) await (earlier ? fs.rename(earlier, target) : fs.rm(target, { force: true })).catch(() => undefined);
-        throw error;
-      } finally {
-        for (const partial of partials) await fs.rm(partial, { force: true });
-        for (const { earlier } of replaced) if (earlier) await fs.rm(earlier, { force: true }).catch(() => undefined);
-      }
+      });
       return { files: fileNames.map((fileName) => `${FOLDER}/${fileName}`), notes: files.map(({ note }) => note), ...(includeText === true ? { texts: files.map((file) => file.text) } : {}) };
     };
     await mayWrite(); // before the work. It can wait for the user, and nobody else waits for that

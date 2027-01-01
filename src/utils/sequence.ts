@@ -287,6 +287,9 @@ const spread = (clips: Placed[]): Placed[][] => {
   return lines;
 };
 
+/** No system opens a file with a longer one. */
+const LONGEST_ADDRESS = 32_768;
+
 /** The active clips of the active tracks. Muted ones, and those next to a solo one, are not exported, as in the film itself. */
 export const sequenceFromTimeline = async (input: TimelineSequenceInput, sources: SequenceSources): Promise<Sequence> => {
   const rate = sequenceRate(input.fps);
@@ -297,6 +300,12 @@ export const sequenceFromTimeline = async (input: TimelineSequenceInput, sources
   const count = { text: 0, look: 0, ramp: 0, nowhere: 0, held: 0 };
   const problems = new Set<string>();
   const starts = new Map<Placed, number>();
+  // Once for each item: thousands of clips can use the same one (#278).
+  const known = new Map<TimelineSequenceInput['mediaItems'][number], Placed['urls']>();
+  const urlsOf = (item: TimelineSequenceInput['mediaItems'][number]): Placed['urls'] => {
+    if (!known.has(item)) known.set(item, [item.url, item.sourceUrl, item.originUrl].some((url) => typeof url === 'string' && (url.length <= LONGEST_ADDRESS || /^data:/i.test(url)) && sources.projectPath(asFileUrl(url)) !== null) ? [item.url, item.sourceUrl, item.originUrl] : [item.sourceUrl, item.originUrl, item.url]);
+    return known.get(item)!;
+  };
   const inFrames = (seconds: number) => (seconds * rate.num) / rate.den;
   for (const clip of input.timelineClips) {
     if (!clip || clip.disabled === true) continue;
@@ -327,7 +336,7 @@ export const sequenceFromTimeline = async (input: TimelineSequenceInput, sources
     const placed: Placed = {
       id: label(clip.id) || `clip-${place.clips.length + 1}`, name, mediaId: label(item.id), kind: item.type,
       // Outside the project, the original comes before the copy made to play it.
-      urls: [item.url, item.sourceUrl, item.originUrl].some((url) => typeof url === 'string' && sources.projectPath(asFileUrl(url)) !== null) ? [item.url, item.sourceUrl, item.originUrl] : [item.sourceUrl, item.originUrl, item.url],
+      urls: urlsOf(item),
       start, duration, sourceIn: Math.round(firstFrame), sourceEnd, whole: { start, sourceIn: firstFrame, sourceEnd },
       volume: muted ? 0 : (Number.isFinite(clip.volume) ? Math.min(1, Math.max(0, clip.volume!)) : 1) * volumeOfTrack(place.track), speed,
       ...(Number.isFinite(item.fromShot) ? { shot: item.fromShot } : {}),

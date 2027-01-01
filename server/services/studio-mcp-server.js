@@ -40,11 +40,16 @@ const CLIENT_LABELS = [
   [/claude/i, 'Claude'],
   [/cursor/i, 'Cursor'],
 ];
-const labelForClient = (name) => {
+/** The chats that the app started. Their ids are random, and only what it started gets them. */
+const appChats = new Set();
+const setAppChat = (chat, isOpen) => { if (isOpen) appChats.add(chat); else appChats.delete(chat); };
+/** `isOfApp`: only a chat of the app is called by the name of its product. Any other program with the token can say that it is Claude Code (#273). */
+const labelForClient = (name, isOfApp = false) => {
   if (!name) return 'Agent';
   const match = CLIENT_LABELS.find(([pattern]) => pattern.test(name));
   // It is what the program says of itself: letters that cannot pose as a part of a question, and never one of the app's own names.
-  return match ? match[1] : `Program "${String(name).replace(/[^\p{L}\p{N} ._-]/gu, '').trim().slice(0, 40)}"`;
+  if (match) return isOfApp ? match[1] : `Program "${match[1]}"`;
+  return `Program "${String(name).replace(/[^\p{L}\p{N} ._-]/gu, '').trim().slice(0, 40)}"`;
 };
 
 /**
@@ -149,7 +154,7 @@ const callTool = async (name, args, source = 'agent', client = null, only = null
   const { args: resolvedArgs, reads, folder: outputFolder, isProject } = await outputOf(name, resolveFileArgs(args || {}, fileGuard), fileGuard);
   // The open project is always saved in its own folder: naming it is no reason to refuse.
   if (name === 'project_save' && outputFolder && isOpenProject(asking.webContents, outputFolder.real)) return callTool(name, { ...args, folderPath: undefined }, source, client, page.opening, chat, caller);
-  const context = { sender: asking.webContents, by: `"${(source === 'api' ? 'Script' : labelForClient(client)).replace(/[^\p{L}\p{N} ._-]/gu, '').slice(0, 40)}" (${String(name).slice(0, 60)})` };
+  const context = { sender: asking.webContents, by: `"${(source === 'api' ? 'Script' : client ?? 'Agent').replace(/[^\p{L}\p{N} ._-]/gu, '').slice(0, 40)}" (${String(name).slice(0, 60)})` };
   const named = await filesNamedIn(reads, fileGuard);
   await allowFiles(named, context);
   if (outputFolder) await allowOutput(outputFolder, { ...context, isProject });
@@ -178,7 +183,7 @@ const allowFilesOfPage = async (event, args) => {
 
 const sendCall = (target, name, resolvedArgs, source, client, folders = [], caller = null) => new Promise((resolve, reject) => {
   const callId = `call-${++callSeq}`;
-  const clientLabel = source === 'api' ? 'Script' : labelForClient(client);
+  const clientLabel = source === 'api' ? 'Script' : client ?? 'Agent';
   broadcast({ phase: 'start', callId, tool: name, source, client: clientLabel, at: new Date().toISOString() });
   const giveUp = (why) => { clearTimeout(timer); pendingCalls.delete(callId); reject(new Error(why)); };
   const timer = setTimeout(() => { stopWatching(); giveUp(`Tool ${name} timed out.`); }, CALL_TIMEOUT_MS);
@@ -395,13 +400,13 @@ const handleRpc = async (message, context = {}) => {
       const isMoved = hasMoved(session);
       if (isMoved) refuseSent(session);
       if (isMoved || context.at <= session?.refusedUntil) return rpcResult(id, { content: [{ type: 'text', text: MOVED }], isError: true });
-      const client = session?.client || null;
+      const client = labelForClient(session?.client, appChats.has(context.chat));
       // The user changed of tab while it ran: it has been told now.
       const wasTold = (error) => { if (error?.message === MOVED && session) { session.page = activePage()?.opening ?? null; refuseSent(session); } };
       if (BUILTIN_TOOLS.some((tool) => tool.name === name)) {
         try {
           const result = await runBuiltinTool(name, params.arguments || {});
-          recordActivity({ callId: `builtin-${++callSeq}`, tool: name, source: 'mcp', client: labelForClient(client), ok: true });
+          recordActivity({ callId: `builtin-${++callSeq}`, tool: name, source: 'mcp', client, ok: true });
           return rpcResult(id, { content: result.__mcpContent, isError: false });
         } catch (error) {
           wasTold(error);
@@ -441,9 +446,13 @@ const isAuthorized = (req) => {
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 };
 
+/** That this is the program with the token, for the bridge: it sends the token to nobody else (#273). With the port, so that another program cannot pass the question on. */
+const proofOf = (challenge) => crypto.createHmac('sha256', ensureToken()).update(`studio-bridge:${port}:${challenge}`).digest('hex');
+
 const handleRest = async (req, res, url) => {
   if (url.pathname === '/api/health') {
-    return sendJson(res, 200, { ok: true, app: 'ai-video-production-editor', tools: toolsNow().length });
+    const challenge = url.searchParams?.get('challenge') ?? '';
+    return sendJson(res, 200, { ok: true, app: 'ai-video-production-editor', tools: toolsNow().length, ...(/^[0-9a-f]{64}$/.test(challenge) ? { proof: proofOf(challenge) } : {}) });
   }
   if (url.pathname === '/api/tools' && req.method === 'GET') {
     await waitForTools();
@@ -609,4 +618,4 @@ const getToken = () => ensureToken();
 const getActivity = () => activity.slice();
 
 module.exports = {
-  writeConnection, register, setFileGuard, workIn, setChatStopped, handleRequest, attach, stop, getUrl, getToken, getInfo, getActivity, regenerateToken, callTool, discoveryFile };
+  writeConnection, register, setAppChat, setFileGuard, workIn, setChatStopped, handleRequest, attach, stop, getUrl, getToken, getInfo, getActivity, regenerateToken, callTool, discoveryFile };

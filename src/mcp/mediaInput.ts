@@ -4,6 +4,8 @@
  * URLs) or the id of a media bin item; services want base64 payloads.
  */
 import type { StudioToolContext } from './toolModules.ts';
+import { asFileUrl } from '../utils/fileUrl.ts';
+import { agentMediaUrl } from '../utils/libraryImages.ts';
 
 export type Base64Payload = { base64: string; mimeType: string };
 
@@ -51,11 +53,13 @@ export const payloadToDataUrl = (payload: Base64Payload) => `data:${payload.mime
  */
 export function pickMediaUrl(ctx: StudioToolContext, args: Record<string, unknown>, prefix: string): string | null {
   const url = args[`${prefix}Url`];
-  if (typeof url === 'string' && url.trim()) return url.trim();
+  if (typeof url === 'string' && url.trim()) {
+    const { mediaItems, projectPath } = ctx.getState();
+    return mediaItems.some((item) => item.url === url.trim()) ? url.trim() : agentMediaUrl(url, projectPath); // the rule of every other page (#268, #269)
+  }
   const path = args[`${prefix}Path`];
   if (typeof path === 'string' && path.trim()) {
-    const value = path.trim();
-    return /^[a-z]+:/i.test(value) ? value : `file://${value}`;
+    return agentMediaUrl(asFileUrl(path.trim()), ctx.getState().projectPath, prefix.toLowerCase().includes('video') ? 'video' : prefix.toLowerCase().includes('audio') ? 'audio' : 'image');
   }
   const mediaId = args[`${prefix}MediaId`];
   if (typeof mediaId === 'string' && mediaId.trim()) {

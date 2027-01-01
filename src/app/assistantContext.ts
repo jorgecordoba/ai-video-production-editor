@@ -1,8 +1,11 @@
+import { mediaOfUrl } from '../utils/fileUrl.ts';
+import { agentMediaUrl } from '../utils/libraryImages.ts';
 import type { StudioAgentCapabilityId, Workspace } from '../types';
 import { boardOf, changeBoard, imagesOf } from '../utils/moodboards.ts';
 import { app, setAssistantPrefill, setIsAssistantVisible, setStudioAgentYieldedToManualControl } from './appState.ts';
 import { getTimelineClips, projectStore, setStoryBible } from '../project/session.ts';
 import { derived } from '../state/store.ts';
+import { cleanName } from '../utils/projectName.ts';
 import { assistantExplicitAgentIntentRef, getActiveStudioAgentTask, getActiveStudioAgentTaskSummary, studioAgent } from './studioAgent.ts';
 import { getAllowedWorkspaces, getProjectName } from './access.ts';
 
@@ -135,9 +138,10 @@ export const resolveAssistantImageUrl = (requestedImageUrl?: string) => {
     const assistantImageTarget = getAssistantImageTarget();
     const trimmed = typeof requestedImageUrl === 'string' ? requestedImageUrl.trim() : '';
     if (trimmed) {
+        const { mediaItems } = projectStore.now();
         return {
-            imageUrl: trimmed,
-            label: 'provided image target',
+            imageUrl: mediaItems.some((item) => item.url === trimmed) ? trimmed : agentMediaUrl(trimmed, app.now().projectPath)!,
+            label: mediaOfUrl(trimmed).name,
         };
     }
     return assistantImageTarget;
@@ -154,6 +158,9 @@ export const handleAssistantTurnStart = (message: string) => {
         /autonom/.test(normalized);
     setStudioAgentYieldedToManualControl(false);
 };
+
+/** One line each, and nothing that ends the block they go in: names come from the project, which can be of someone else (#273). */
+const contextLine = (line: string) => line.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+/gu, ' ').replace(/[<>]/g, ' ').slice(0, 400);
 
 export const getAssistantContext = derived(() => {
     const { storyBible, mediaItems, references, shotPrompts } = projectStore.get();
@@ -184,7 +191,7 @@ export const getAssistantContext = derived(() => {
         `Storyboard shots: ${shotPrompts.length}`,
         `Moodboard images: ${moodboardCount}`,
         `Selected clip: ${selectedClipId || 'none'}`,
-        `Selected clip media: ${selectedTimelineMedia ? `${selectedTimelineMedia.name} (${selectedTimelineMedia.type})` : 'none'}`,
+        `Selected clip media: ${selectedTimelineMedia ? `${cleanName(selectedTimelineMedia.name)} (${selectedTimelineMedia.type})` : 'none'}`,
         `Assistant image target: ${assistantImageTarget?.label || 'none'}`,
         `Playhead: ${playheadPosition.toFixed(2)}s`,
         `Studio agent mode: ${startupPreferences.studioAgentMode}`,
@@ -198,7 +205,7 @@ export const getAssistantContext = derived(() => {
         `Studio agent run queue: ${activeStudioAgentTask ? `${activeStudioAgentTask.title} (${activeStudioAgentTask.status})` : 'none'}`,
         `Studio agent run summary: ${activeStudioAgentTaskSummary || 'none'}`,
         `Studio agent approval bundle: ${studioAgentApprovalBundle ? `${studioAgentApprovalBundle.title} active` : 'none'}`,
-    ].join('\n');
+    ].map(contextLine).join('\n');
 });
 
 export const getAssistantWorkspaceEnum = derived<Workspace[]>(() => getAllowedWorkspaces());

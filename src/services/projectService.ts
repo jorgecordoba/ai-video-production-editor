@@ -1,3 +1,4 @@
+import { KEPT_KEY } from '../backend/providerKeys.ts';
 import { newerProjectVersion, SUPPORTED_PROJECT_VERSION } from '../utils/projectVersion.ts';
 import { backend, type ProjectBackend } from '../backend/client.ts';
 import { isPublicHttpsUrl } from '../utils/publicUrl.ts';
@@ -323,9 +324,13 @@ const markSlow = (key: string, isHost = false) => {
 };
 const newBudget = (): DownloadBudget => ({ quiet: new Set(), bytes: 0, first: { timeouts: 0, msLeft: 2 * DOWNLOAD_MS }, again: { timeouts: 0, msLeft: DOWNLOAD_MS } });
 
+const decodedText = (text: string) => { let all = text; for (let times = 0; times < 3; times += 1) try { all = decodeURIComponent(all); } catch { break; } return all; };
+
 type DownloadLimits = { budget?: DownloadBudget; totalMs?: number; image?: boolean };
 
 const download = async (url: string, { budget: shared, totalMs = DOWNLOAD_MS, image = false }: DownloadLimits) => {
+  // The server puts the key of the user in its place, and no address of a picture needs one (#269).
+  if (decodedText(url).includes(KEPT_KEY)) throw new Error('This address asks for a key of yours, so it was not loaded.');
   const budget = shared ?? newBudget();
   const { host } = new URL(url);
   // Its other files wait for the next save, instead of a minute each now.
@@ -368,6 +373,7 @@ const download = async (url: string, { budget: shared, totalMs = DOWNLOAD_MS, im
     // A public link must not lead to a service of this computer or network.
     if (isPublicHttpsUrl(url) && response.url && !isPublicHttpsUrl(response.url)) throw new Error('This link leads to a private address.');
     const mime = (response.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+    if (/^(text\/html|application\/json)$/.test(mime)) { controller.abort(); throw new Error('This address answers with a page or a text, not with a picture, a video or a sound.'); }
     if (mime.startsWith('image/')) isImage = true;
     checkSize(Number(response.headers.get('content-length')) || 0);
     if (!response.body) {

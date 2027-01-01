@@ -1,3 +1,4 @@
+import { providerResult } from '../utils/providerMedia.ts';
 import { httpError } from './providerTasks.ts';
 import { submitPaid, untilCollectableEnds } from './paidSubmit.ts';
 import { forItsProject } from './paidMedia.ts';
@@ -57,6 +58,7 @@ const readError = async (response: Response) => {
 
 /** Upload an image and return the "@input/…" reference MachGen accepts in src_image_urls. */
 export const uploadToMachgen = async (image: { base64: string; mimeType: string }, name = 'reference.png') => {
+  assertProviderOn('machgen'); // Settings → Models: nothing is uploaded to a provider that is off
   const bytes = Uint8Array.from(atob(image.base64), (c) => c.charCodeAt(0));
   const form = new FormData();
   form.append('file', new Blob([bytes], { type: image.mimeType || 'image/png' }), name);
@@ -135,7 +137,7 @@ export const runMachgenTask = async <T,>(input: Record<string, unknown>, label: 
 const downloadAsset = async (state: MachgenTaskStatus, kind: 'image' | 'video') => {
   const assetUrl = state.task_output?.[kind] || Object.values(state.task_output || {})[0] || `${BASE_URL}/api/v0/assets/${state.task_id}`;
   const url = assetUrl.startsWith('http') ? assetUrl : `${BASE_URL}${assetUrl.startsWith('/') ? '' : '/'}${assetUrl}`;
-  const response = await fetch(url, { headers: isProviderAddress(url, [new URL(BASE_URL).host]) ? authHeaders() : {} });
+  const response = await fetch(providerResult(url, 'MachGen'), { headers: isProviderAddress(url, [new URL(BASE_URL).host]) ? authHeaders() : {} });
   if (!response.ok) throw new Error(`MachGen download failed (${response.status}).`);
   return URL.createObjectURL(await response.blob());
 };

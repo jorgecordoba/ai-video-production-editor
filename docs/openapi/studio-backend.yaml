@@ -1646,6 +1646,7 @@ components:
         project: { $ref: '#/components/schemas/Timeline' }
         settings: { type: object, required: [filename, width, height, fps, quality], properties: { filename: { type: string }, width: { type: integer }, height: { type: integer }, fps: { type: number }, quality: { type: string } } }
         jobId: { type: string }
+        outside: { type: array, items: { type: string }, description: 'Addresses of originals that came with the project and are outside it: the user is asked before the film is made with them' }
     ExportedFilm: { type: object, required: [ok], properties: { ok: { type: boolean }, outputPath: { type: string }, seconds: { type: number }, frames: { type: integer }, cancelled: { type: boolean }, error: { type: string } } }
     ProviderModeState: { type: object, required: [mode, ceiling, chosen], properties: { mode: { $ref: '#/components/schemas/ProviderMode' }, ceiling: { $ref: '#/components/schemas/ProviderMode' }, chosen: { $ref: '#/components/schemas/ProviderMode' }, live: { type: array, items: { type: string }, description: 'The open routes of the mixed mode. Over HTTP the page reads this answer before it starts, since `mode` and `live` are plain values of the client' } } }
     ProviderMode: { enum: [mock, mixed, live] }

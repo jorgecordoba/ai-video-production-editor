@@ -54,9 +54,9 @@ const agentEnv = (agentId, { source = process.env, platform = process.platform }
   }));
 };
 
-const SECRET_NAME = /(^|[_-]|API|ACCESS|PRIVATE|SECRET)KEYS?([_-]|\d|$)|TOKENS?([_-]|\d|$)|SECRET|PASSW|PASSPHRASE|CREDENTIAL|COOKIE|WEBHOOK|(^|[_-])(PASS|PWD|AUTH|OAUTH2?|PAT|DSN|JWT|BEARER|CREDS|NETRC|KUBECONFIG)([_-]|$)|^PGPASS|^GPG_AGENT_INFO$/i;
-/** user:password@ inside an address, as in DATABASE_URL. A proxy or a package index needs its own to work. */
-const SECRET_VALUE = /:\/\/[^/\s:@]*:[^/\s@]+@|(^|[;\s])(password|pwd)=|^(ghp_|github_pat_|glpat-|sk-|xox[bp]-|hf_|AIza|AKIA|ASIA)[\w-]{12}|-----BEGIN /i;
+const SECRET_NAME = /(^|[_-]|API|ACCESS|PRIVATE|SECRET)KEYS?([_-]|\d|$)|TOKENS?([_-]|\d|$)|SECRET|PASSW|PASSPHRASE|CREDENTIAL|COOKIE|WEBHOOK|(^|[_-])(PASS|PWD|AUTH|OAUTH2?|PAT|DSN|JWT|BEARER|CREDS|NETRC|KUBECONFIG)([_-]|$)|CONN(ECTION)?_?STR(ING)?|^PGPASS|^GPG_AGENT_INFO$/i;
+/** user:password@ or a token@ inside an address, as in DATABASE_URL. A proxy or a package index needs its own to work. */
+const SECRET_VALUE = /:\/\/[^/\s@]+@|(^|[;\s?&])(password|pwd|AccountKey|SharedAccessKey|SharedAccessSignature)=|^(gh[opusr]_|github_pat_|glpat-|npm_|sk-|sk_live_|xox[a-z]-|hf_|AIza|AKIA|ASIA)[\w-]{12}|-----BEGIN /i;
 const NEEDS_SIGN_IN = /PROXY$|INDEX_URL$/i;
 
 /**

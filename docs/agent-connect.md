@@ -71,7 +71,10 @@ renderer; `folderPath` gets `~` expanded. Edits go through the history stacks, s
 ## Safety and visibility
 
 - The open project belongs to the user. The server instructions and `project_get_overview` (`hasContent`) tell agents to start their own project with `project_new` unless asked to edit the open one.
-- Every call shows up in the Activity center as "Claude Code · Writing shots" (client name from the MCP `initialize`, kept per session; the stdio bridge forwards the session id).
+- Every call shows up in the Activity center as "Claude Code · Writing shots" (client name from the MCP `initialize`, kept per session; the stdio bridge forwards the session id). A name is what the program says of itself, so one that is not a chat of this app is shown as `Program "Claude Code"`.
+- The bridge gives its token only to the editor: before it, the editor proves that it knows it (`/health?challenge=`).
+- A ComfyUI workflow of an agent is asked about once, with its nodes and the files it reads.
+- Each question about money names the model, the shots or the picture, and the price. Work on several shots stops at a shot whose text, model or settings changed after the yes.
 - Errors the Project Hub would only show in its banner are returned to the agent.
 
 ## Pieces

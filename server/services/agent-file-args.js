@@ -7,7 +7,7 @@ const { decode, parseFileUrl, realPathOf } = require('./file-access');
 
 const { realFolderOf } = require('./output-folders');
 
-const MEDIA_PATH_KEY = /^(file|image|video|audio|sketch|mask|frame|startFrame|endFrame)Path$/;
+const MEDIA_PATH_KEY = /^(file|image|video|audio|source|sketch|mask|frame|startFrame|endFrame)Path$/;
 const FOLDER_KEY = /^(folder|directory|projectFolder|outputFolder)(Path)?$/;
 /** No system takes a path this long, and working one out takes seconds. */
 const MAX_PATH = 32 * 1024;
@@ -20,6 +20,14 @@ const expandHome = (value) => resolved(value.replace(/^~(?=$|\/)/, os.homedir())
 /** On macOS and Linux "\" is a letter of a name, but the page and the list of opened folders take it for the start of another folder. */
 const assertNoBackslash = (value) => { if (path.sep === '/' && value.includes('\\')) throw new Error('This path cannot have a "\\".'); };
 
+/** Where it is, or would be: the links of the folders that exist are followed. */
+const placeOf = (file) => {
+  try { return fs.realpathSync(file); } catch {
+    const parent = path.dirname(file);
+    return parent === file ? file : path.join(placeOf(parent), path.basename(file));
+  }
+};
+
 /** Local media files become file:// URLs the renderer can load (the page is a file:// one, or runs with webSecurity off in development); folders get ~ expanded. */
 const resolveFileArgs = (args, guard) => {
   if (!args || typeof args !== 'object') return args || {};
@@ -28,6 +36,8 @@ const resolveFileArgs = (args, guard) => {
     if (typeof value === 'string' && value && MEDIA_PATH_KEY.test(key) && !/^(https?|data|file|blob):/i.test(value)) {
       const absolute = expandHome(value);
       guard.assertReadable(absolute); // before the disk, or another computer, is touched
+      // The same answer whether it is there or not: outside, an agent learns nothing of the disk (#268).
+      if (guard.isInRoots && !guard.isInRoots(placeOf(absolute))) throw new Error(`${absolute} is outside the folders this server may use.`);
       if (!fs.existsSync(absolute)) throw new Error(`File not found: ${absolute}`);
       out[key] = pathToFileURL(absolute).href;
     } else if (typeof value === 'string' && value && FOLDER_KEY.test(key)) {

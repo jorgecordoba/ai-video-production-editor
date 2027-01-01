@@ -22,6 +22,8 @@
  * Generation requests are never sent twice: they are not idempotent and every send is billed.
  */
 
+import { isPublicHttpsUrl } from '../utils/publicUrl.ts';
+import { providerResult, uploadPlace } from '../utils/providerMedia.ts';
 import { httpError } from './providerTasks.ts';
 import { givenTaskId, submitPaid } from './paidSubmit.ts';
 import type { RunwayPendingTask } from '../types';
@@ -207,8 +209,8 @@ const uploadWaveSpeed = async (media: Magi2Media, name: string, key: string, f: 
   if (!ticket.ok) throw new Error(`WaveSpeed upload failed (${ticket.status}): ${await readError(ticket)}`);
   const data = ((await ticket.json()) as { data?: { download_url?: string; upload?: { method?: string; url?: string; headers?: Record<string, string> } } }).data;
   if (!data?.download_url || !data.upload?.url) throw new Error('WaveSpeed upload returned no upload URL.');
-  // The signed PUT gets no Authorization header.
-  const put = await f(data.upload.url, { method: data.upload.method || 'PUT', headers: data.upload.headers || {}, body: blob });
+  const place = uploadPlace(data.upload as { url: string }, 'WaveSpeed');
+  const put = await f(place.url, { method: 'PUT', headers: place.headers, body: blob });
   if (!put.ok) throw new Error(`WaveSpeed upload failed (${put.status}).`);
   return data.download_url;
 };
@@ -337,7 +339,7 @@ const waitForMagi2Job = async (job: { host: Magi2Host; id: string; key: string; 
         if (!isTransientProviderError(statusError) || failedChecks > MAX_STATUS_CHECK_FAILURES) throw statusCheckFailed('magi2', label, id, statusError);
         continue;
       }
-      if (state.url) return state.url;
+      if (state.url) return providerResult(state.url, hostName(host));
       if (state.failed) throw new Error(`${label} ${state.failed}`);
       const rendering = state.status === 'running' || state.status === 'processing';
       status(`${label}: ${rendering ? 'rendering…' : 'waiting in queue…'}`);
@@ -373,5 +375,5 @@ export const checkMagi2Job = async (pending: RunwayPendingTask, deps: Pick<Deps,
   }
   if (state.failed) throw new Error(`${label} job ${pending.taskId} ended without a result (${state.failed}).`);
   if (!state.url) throw waitRanOut('magi2', label, pending.taskId, state.status);
-  return state.url;
+  return providerResult(state.url, hostName(host));
 };

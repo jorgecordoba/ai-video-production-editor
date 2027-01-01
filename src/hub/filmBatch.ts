@@ -15,6 +15,7 @@ import {
     geminiOmniShotAudioWarning,
 } from '../services/geminiOmniVideo';
 import { isRunwayVideoModel, RUNWAY_API_MODEL } from '../services/runwayVideoModels';
+import { videoModelSpec } from '../services/videoModels';
 import { runwayInputImageCount } from '../services/runwayVideoRequest';
 import { isGeminiEmbedding2Configured } from '../services/geminiEmbeddingService';
 import { filmingBatchSummary, shotsStillReady } from '../utils/filmingReview';
@@ -71,11 +72,11 @@ export const filmingLine = (shot: ShotPrompt, videoModel?: string) => {
             hasEnd: shotSendsEndFrame(shot, filming),
             referenceCount: selectShotFilmingImages(shot, filming).filter((image) => !image.isStartFrame).length,
         })
-        : 0;
+        : videoModelSpec(model)?.imagesIncluded ? selectShotFilmingImages(shot, filming).length : 0;
     const files = filesOf(shot, burst);
     const take = filmingTakeLength(model, seconds, files);
     const credits = filmingTakeCredits(model, filming, seconds, imageCount, burst);
-    const usd = filmingTakeUsd(model, filming, seconds, files);
+    const usd = filmingTakeUsd(model, filming, seconds, files, imageCount);
     return {
         shotLabel: `Shot ${formatShotLabel(shot)}`,
         modelLabel: model === 'auto' ? 'Auto (picked per shot when filmed; no price until then, the provider bills it)' : FILMING_VIDEO_MODEL_OPTIONS.find((option) => option.id === model)?.label || flatName(model),
@@ -148,7 +149,7 @@ export const filmShotsInTurnNow = async (candidates: ShotPrompt[], loadingMessag
             warnings: omniWarnings,
             note: omniMixed.length ? `Shot${omniMixed.length === 1 ? '' : 's'} ${omniMixed.map(formatShotLabel).join(', ')}: ${GEMINI_OMNI_MIX_NOTE} Each shot's Advanced window shows its images and Final prompt.` : undefined,
         };
-        if (useGeminiContextMemory && isGeminiEmbedding2Configured()) summary.cost += ' Smart reference matching may add reference images at film time (Runway models that bill per image cost more then).';
+        if (useGeminiContextMemory && isGeminiEmbedding2Configured()) summary.cost += ' Smart reference matching may add reference images at film time (models that bill per image, such as Runway or MiniMax H3 Reference, can cost more then).';
         if (!await reviewGate.askBatch(summary)) {
             pushUiStatus('Filming cancelled, no video was rendered.');
             return { generatedCount: 0, error: 'Filming cancelled, no video was rendered.' };

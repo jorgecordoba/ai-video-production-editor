@@ -33,6 +33,9 @@ one chosen in the panel. Unanswered requests time out after ten minutes as `canc
 Codex chats run in its `read-only` mode: Codex asks you before it changes a file or uses the network. Its usual mode lets a
 model approve instead. In that mode its commands can still read files of this computer.
 
+The writers (script, prompts) that run on Claude Code or Codex have no tools, and work in an empty folder of the app's data
+(`writers`): files that a project brings with instructions are not read.
+
 **Internet addresses.** Before a tool of the editor runs with an address that the project does not use yet, the page shows it
 whole and asks, as an address can carry text out. You can allow a site until the app closes. Without an open page or without
 an answer, the tool does not run.

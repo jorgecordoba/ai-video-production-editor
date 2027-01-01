@@ -217,6 +217,7 @@ class AcpConnection {
     this.owner = owner;
     this.key = keyOf(id, owner);
     this.chatId = randomUUID();
+    if (!textOnly) studioMcp.setAppChat(this.chatId, true);
     this.id = id;
     this.agent = agent;
     this.adapterPath = adapterPath;
@@ -475,6 +476,7 @@ const ensureSession = async (id, { cwd, owner = null, check = () => undefined } 
   const started = connection;
   const stopWatching = watchClosed(owner, () => { void started.stop(); });
   connection.proc.once('close', stopWatching);
+  connection.proc.once('close', () => studioMcp.setAppChat(connection.chatId, false));
   try {
     const session = await connection.initialize(folder, mcpUrl);
     const plan = agentUtils.chatModePlan(id, session?.modes);
@@ -549,7 +551,7 @@ const openLogin = async ({ agent }) => {
   }
   if (process.platform === 'win32') {
     // loginCommand is one of the constants above, never user input.
-    spawn(`start "" cmd /k ${meta.loginCommand}`, { shell: true, detached: true, stdio: 'ignore' }).unref();
+    spawn(`start "" cmd /k ${meta.loginCommand}`, { shell: true, detached: true, stdio: 'ignore', env: { ...agentEnv(agent), PATH: pathWithExtras() } }).unref(); // as every other start (#273)
     return { ok: true, hint: meta.loginHint };
   }
   return { ok: false, hint: meta.loginHint };

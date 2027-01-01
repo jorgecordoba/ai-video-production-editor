@@ -10,6 +10,7 @@ const { execFile, spawn } = require('child_process');
 const { randomUUID } = require('crypto');
 const { ffmpegBinaryPath, inspectVideoStream, resolveExportSourcePath, resolveSourcePath, needsLibvpxAlphaDecode, buildColorMetadataOptions, getFileGuard } = require('./ffmpeg-handler');
 const { onlyFile } = require('./media-facts');
+const { createHeldFiles } = require('./held-files');
 const { realPathOf } = require('./file-access');
 const { untilRendererResets } = require('./renderer-lifecycle');
 const { placeInFolder } = require('./project-file');
@@ -25,6 +26,8 @@ const SAMPLE_RATE = 48000;
 /** A damaged or hostile project could fill the disk or open more files than the system allows. */
 const MOST_SECONDS = 24 * 3600;
 const MOST_CLIPS = 1000;
+/** Of all its images, which stay in memory until the end: some 12 GB. */
+const MOST_IMAGE_PIXELS = 4e9;
 
 const number = (value, precision = 9) => Number(value).toFixed(precision).replace(/\.?0+$/, '');
 const evenSize = (value, fallback) => Math.round(Math.min(8192, Math.max(16, Number(value) || fallback)) / 2) * 2;
@@ -138,7 +141,7 @@ const soundFilter = ({ clip, input }, index) => {
 /** Everything FFmpeg is told, but the output. */
 const filmCommand = (plan, { width, height, rate }) => {
     const inputs = [];
-    const add = (entry, options = []) => { inputs.push([...options, ...onlyFile(entry.source)]); return { ...entry, input: inputs.length - 1 }; };
+    const add = (entry, options = []) => { inputs.push([...options, ...onlyFile(entry.openAs ?? entry.source)]); return { ...entry, input: inputs.length - 1 }; };
     const pictures = plan.pictures.map((entry) => {
         const { count, skip } = frameWindow(entry.clip.start, entry.clip.end, rate.fps);
         return add(entry, entry.kind === 'image' ? ['-loop', '1', '-t', number((count + skip) / rate.fps + 1)] : entry.isVp9Alpha ? ['-c:v', 'libvpx-vp9'] : []);
@@ -198,13 +201,22 @@ const exportFilm = async (folderPath, project, settings = {}, { onProgress, sign
     const height = evenSize(settings.height, 1080);
     const quality = QUALITIES[settings.quality] || QUALITIES.high;
     const plan = planFilm(folderPath, project);
+    const held = createHeldFiles(guard);
+    try { return await renderFilm({ plan, held, guard, rate, width, height, quality, folderPath, settings, onProgress, signal, sender, notes }); } finally { await held.close(); }
+};
+
+const renderFilm = async ({ plan, held, guard, rate, width, height, quality, folderPath, settings, onProgress, signal, sender, notes }) => {
+    for (const entry of [...plan.pictures, ...plan.sounds]) entry.openAs = await held.hold(entry.source);
+    let imagePixels = 0;
     for (const entry of plan.pictures) {
-        if (entry.kind !== 'video') continue;
-        entry.info = await inspectVideoStream(entry.source, signal);
+        const info = await inspectVideoStream(entry.source, signal, entry.openAs);
         if (signal?.aborted) throw new Error(CANCELLED);
+        if (entry.kind !== 'video') { imagePixels += info?.pixels ?? 0; continue; }
+        entry.info = info;
         entry.hasAudio = Boolean(entry.info?.hasAudio);
         entry.isVp9Alpha = needsLibvpxAlphaDecode(entry.info);
     }
+    if (imagePixels > MOST_IMAGE_PIXELS) throw new Error('The images of this film are too large to keep in memory together. Use smaller ones, or send the film to DaVinci Resolve.');
     const { inputs, graph, video, seconds, frames } = filmCommand(plan, { width, height, rate });
 
     const folder = path.join(folderPath, 'exports');
@@ -233,6 +245,7 @@ const exportFilm = async (folderPath, project, settings = {}, { onProgress, sign
             ...buildColorMetadataOptions(plan.pictures.find((entry) => entry.info)?.info).flatMap((option) => option.split(' ')),
             '-c:a', 'aac', '-b:a', quality.audio, '-movflags', '+faststart', partial,
         ], { seconds, onProgress, signal, onStart: (encoder) => { try { leaveNote({ encoder }); } catch (error) { console.warn('[export] no note of the encoder', error); } } });
+        await held.assertSame();
         // The folder can be another one by now.
         guard.assertWritable(path.join(folder, 'film.mp4'));
         const realFolder = await realPathOf(folder);
@@ -292,12 +305,12 @@ const partials = new Set();
 const works = new Set();
 
 /** The exports that are running, by the id the page gives them. */
-const registerFilmExportIpc = (ipcMain, { dataFolder, assertFolderThere } = {}) => {
+const registerFilmExportIpc = (ipcMain, { dataFolder, assertFolderThere, allowOriginals = async (_folderPath, project) => project } = {}) => {
     const notes = dataFolder ? path.join(dataFolder, 'exports') : null;
     if (notes) fs.mkdirSync(notes, { recursive: true, mode: 0o700 });
     const cleaned = notes ? cleanLeftExports(notes) : Promise.resolve();
     const running = new Map();
-    ipcMain.handle('project:exportFilm', async (event, { folderPath, project, settings, jobId } = {}) => {
+    ipcMain.handle('project:exportFilm', async (event, { folderPath, project, settings, jobId, outside } = {}) => {
         const id = String(jobId || '');
         if (running.size) return { ok: false, error: 'A film is already being exported.' };
         const controller = new AbortController();
@@ -306,12 +319,19 @@ const registerFilmExportIpc = (ipcMain, { dataFolder, assertFolderThere } = {}) 
             await cleaned;
             await assertFolderThere?.(folderPath);
             // Nobody could stop it after the page is loaded again.
-            const made = await untilRendererResets(event.sender, () => controller.abort(), () => exportFilm(folderPath, project, settings, {
+            const made = await untilRendererResets(event.sender, () => controller.abort(), async () => {
+              // Cancelled while the user is asked: the film does not wait for that answer, which allows nothing then.
+              const cancelled = new Promise((resolve) => { controller.signal.addEventListener('abort', () => resolve(null), { once: true }); });
+              const allowed = await Promise.race([allowOriginals(folderPath, project, outside, event.sender, controller.signal), cancelled]);
+              if (!allowed) controller.abort();
+              if (controller.signal.aborted) throw new Error(CANCELLED);
+              return exportFilm(folderPath, allowed, settings, {
                 notes,
                 signal: controller.signal,
                 sender: event.sender,
                 onProgress: (percent) => { if (!event.sender.isDestroyed()) event.sender.send('export:progress', { jobId: id, percent }); },
-            }));
+              });
+            });
             return { ok: true, ...made };
         } catch (error) {
             return { ok: false, cancelled: controller.signal.aborted, error: messageOfError(error) };

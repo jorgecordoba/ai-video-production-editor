@@ -73,3 +73,26 @@ test('when one file cannot be replaced, the earlier export stays whole (#117)', 
   assert.deepEqual(all().map(([name]) => `deliver/${name}`), [...files].sort());
   assert.notDeepEqual(all(), before);
 });
+
+test('a deliver folder changed for a link after it was checked gets nothing (#272)', { skip: process.platform === 'win32' }, async (t) => {
+  for (const swapAt of [2, 3]) {
+    const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'studio-contract-handoff-')));
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+    const [folderPath, away] = ['film', 'away'].map((name) => { fs.mkdirSync(path.join(root, name)); return path.join(root, name); });
+    const deliver = path.join(folderPath, 'deliver');
+    fs.mkdirSync(deliver);
+    fs.writeFileSync(path.join(away, 'Film.otio'), 'of somebody');
+    let checks = 0;
+    const allowInside = async (_root, folder) => {
+      if (!fs.realpathSync(folder).startsWith(folderPath)) throw new Error('outside');
+      checks += 1;
+      if (checks === swapAt) { fs.renameSync(deliver, `${deliver} before`); fs.symlinkSync(away, deliver); }
+    };
+    const write = createHandoff({ look: async () => ({ exists: true, duration: null, width: 64, height: 36 }), guard: { assertWritable: () => undefined, allowInside } });
+    const project = { mediaItems: [{ id: 'm', name: 'a', type: 'image', url: `file://${folderPath}/media/a.png` }], timelineTracks: [{ id: 'v', type: 'video' }], timelineClips: [{ id: 'c', mediaId: 'm', trackId: 'v', start: 0, end: 1 }] };
+    await assert.rejects(write({ folderPath, project, formats: ['otio'], settings: { filename: 'Film', width: 64, height: 36, fps: 24 } }));
+    assert.equal(checks, swapAt);
+    assert.deepEqual(fs.readdirSync(away), ['Film.otio']);
+    assert.equal(fs.readFileSync(path.join(away, 'Film.otio'), 'utf8'), 'of somebody');
+  }
+});

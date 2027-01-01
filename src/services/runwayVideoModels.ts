@@ -1,3 +1,4 @@
+import { providerResult } from '../utils/providerMedia.ts';
 import type { MediaItem, RunwayPendingTask, TaskProvider } from '../types';
 import type { GenerationCostEstimate } from '../utils/generationPricing';
 import { collectMediaIntoProject } from './projectService.ts';
@@ -43,6 +44,7 @@ export const runwayApiReadiness = (modelId: string): { detail: string; state: 'r
  * still works for a while, and project saves store it as a file (or keep it pending) from there.
  */
 export const keepRunwayVideo = async (item: MediaItem, projectPath?: string | null, onStatus?: (message: string) => void, providerName = 'Runway'): Promise<MediaItem> => {
+  if (!/^blob:/i.test(item.url)) providerResult(item.url, providerName); // it is read below, and again by the next save
   try {
     if (projectPath) {
       const collected = await collectMediaIntoProject({ folderPath: projectPath, item });

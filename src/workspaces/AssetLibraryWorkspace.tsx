@@ -1,3 +1,6 @@
+import { isOnTheWeb } from '../utils/projectSites.ts';
+import { visible } from '../utils/showable.ts';
+import { fileDownload } from '../utils/imageLink';
 import { loadedProjectLabel } from '../utils/projectName.ts';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { backend } from '../backend/client.ts';
@@ -73,6 +76,9 @@ type LibraryAsset = {
   auto: AutoTag[];
   folderId?: string;
 };
+
+/** On the internet, in a project that is not open: nobody was asked about its sites (#269). */
+const isOfAnotherSite = ({ origin, url }: Pick<LibraryAsset, 'origin' | 'url'>) => origin === 'recent' && Boolean(url) && isOnTheWeb(url!);
 
 type QuickLook = { url: string; name: string; kind: LibraryAssetKind; frame?: FrameSource; projectPath?: string | null; add?: (item: MediaItem) => void };
 
@@ -178,7 +184,6 @@ const isLikelyImageUrl = (url: string) => {
 };
 
 /** A link may only point at media, never run something (URLs can come from agents and imported projects). */
-const isLinkableUrl = (url?: string | null) => Boolean(url && /^(https?:|file:|blob:|data:(image|video|audio)\/)/i.test(url));
 
 const isArchiveAsset = (asset: Pick<LibraryAsset, 'url' | 'name' | 'generatedBy'>) =>
   Boolean(asset.url && /\.(zip|exr|glb|gltf|fbx|obj)(?:$|[?#])/i.test(asset.url)) ||
@@ -245,6 +250,7 @@ const AssetLibraryWorkspace: React.FC<AssetLibraryWorkspaceProps> = ({
   /** Quick look of an asset; a video of the current project can save frames. */
   const openQuickLook = (asset: Pick<LibraryAsset, 'url' | 'name' | 'kind' | 'origin' | 'media' | 'id' | 'generatedBy'> | null) => {
     if (!asset?.url) { setQuickLook(null); return; }
+    if (isOfAnotherSite(asset)) { setNotice('This file is on the internet. Open its project to see it.'); return; }
     const canSaveFrame = asset.kind === 'video' && asset.origin === 'current' && !isArchiveAsset(asset);
     setQuickLook({
       url: asset.url,
@@ -508,6 +514,8 @@ const AssetLibraryWorkspace: React.FC<AssetLibraryWorkspaceProps> = ({
   }, [filteredAssets, onAddGeneratedMedia, quickLook, selected, selectedId]);
 
   const renderPreview = (asset: LibraryAsset) => {
+    // Looking at the Library must not contact the sites that a project which is not open names (#269).
+    if (isOfAnotherSite(asset)) return <div className="lib-card__placeholder" title="This file is on the internet. Open its project to see it."><BoxIcon className="w-7 h-7" /><span>On the web</span></div>;
     if (isExrMedia(asset)) return <div className="lib-card__placeholder"><ImageIcon className="w-7 h-7" /><span>EXR</span></div>;
     if ((asset.kind === 'image' || asset.kind === 'reference') && asset.url && !isArchiveAsset(asset) && isLikelyImageUrl(asset.url)) {
       return <img src={asset.url} className="lib-card__media" alt="" loading="lazy" draggable={false} />;
@@ -841,7 +849,7 @@ const AssetLibraryWorkspace: React.FC<AssetLibraryWorkspaceProps> = ({
                           <span className="lib-card__badge"><Icon className="w-3 h-3" />{asset.detail || asset.kind}</span>
                           {asset.origin === 'recent' && <span className="lib-card__origin">{asset.projectName}</span>}
                           <div className="lib-card__hover">
-                            {asset.url && isLinkableUrl(asset.url) && <a href={asset.url} download className="lib-card__action" onClick={(e) => e.stopPropagation()} title="Download"><DownloadIcon className="w-3.5 h-3.5" /></a>}
+                            {!isOfAnotherSite(asset) && fileDownload(asset.url) && <a {...fileDownload(asset.url)} className="lib-card__action" onClick={(e) => e.stopPropagation()} title="Download"><DownloadIcon className="w-3.5 h-3.5" /></a>}
                           </div>
                         </div>
                         <div className="lib-card__meta">
@@ -898,11 +906,12 @@ const AssetLibraryWorkspace: React.FC<AssetLibraryWorkspaceProps> = ({
             ) : tagNames(selected).length > 0 && <div className="lib-tags"><div className="lib-tags__list">{tagNames(selected).map((tag) => <span key={tag} className="lib-tag lib-tag--auto">{tag}</span>)}</div></div>}
             {selectedItem && onUpdateMedia && folders.length > 0 && <FolderSelect folders={folders} value={selectedItem.folderId ?? null} onMove={(folderId) => moveAssets([selected], folderId)} />}
             {selectedItem && onRestoreToShot && !isArchiveAsset(selected) && <RestoreActions key={`shots-${selectedItem.id}`} item={selectedItem} shots={shotPrompts} onRestore={(target) => setNotice(onRestoreToShot(selectedItem.id, target))} />}
+            {isOfAnotherSite(selected) && <p className="lib-note [overflow-wrap:anywhere]">This file is on the internet, at {visible(new URL(selected.url!, window.location.href).host)}. Open “{visible(selected.projectName)}” to see or use it.</p>}
             <div className="lib-inspector__actions">
-              {selected.url && <button type="button" className="app-button app-primary text-xs" onClick={() => openQuickLook(selected)}>Quick look</button>}
+              {selected.url && !isOfAnotherSite(selected) && <button type="button" className="app-button app-primary text-xs" onClick={() => openQuickLook(selected)}>Quick look</button>}
               {selectedItem && onAddToTimeline && <button type="button" className="app-button app-secondary text-xs" onClick={() => { if (onAddToTimeline(selectedItem.id)) setNotice(`"${selected.name}" is on the timeline.`); }} data-automation-id="library.addToTimeline">Add to timeline</button>}
-              {selected.origin === 'recent' && selected.url && onAddFromProject && <button type="button" className="app-button app-secondary text-xs" disabled={isImporting} onClick={() => { void addFromProject(selected); }} data-automation-id="library.addToProject">Add to this project</button>}
-              {selected.url && isLinkableUrl(selected.url) && <a href={selected.url} download className="app-button app-tertiary text-xs">Download</a>}
+              {selected.origin === 'recent' && selected.url && !isOfAnotherSite(selected) && onAddFromProject && <button type="button" className="app-button app-secondary text-xs" disabled={isImporting} onClick={() => { void addFromProject(selected); }} data-automation-id="library.addToProject">Add to this project</button>}
+              {!isOfAnotherSite(selected) && fileDownload(selected.url) && <a {...fileDownload(selected.url)} className="app-button app-tertiary text-xs">Download</a>}
             </div>
           </div>
         </aside>

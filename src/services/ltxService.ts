@@ -1,3 +1,4 @@
+import { providerResult } from '../utils/providerMedia.ts';
 import { httpError } from './providerTasks.ts';
 import { submitPaid } from './paidSubmit.ts';
 import type { MediaItem, RunwayPendingTask, UsageEntry } from '../types';
@@ -137,7 +138,7 @@ const extractExrFramesUrl = (job: LtxJobResponse) => {
   if (!url || typeof url !== 'string') {
     throw new Error('LTX HDR job completed without result.exr_frames_url.');
   }
-  return url;
+  return providerResult(url, 'LTX');
 };
 
 const buildMediaItem = (opts: {

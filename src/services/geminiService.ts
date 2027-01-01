@@ -392,10 +392,11 @@ const generateVideoWithVeoInner = async (
     onProgress: (message: string) => void,
     aspectRatio: '16:9' | '9:16',
     referenceImage?: { base64: string; mimeType: string; },
-    model: string = 'veo-3.1-fast-generate-preview'
+    model: string = 'veo-3.1-fast-generate-preview',
+    duration = 8,
 ): Promise<MediaItem> => {
     if (shouldUseReplicateForGoogleModels()) {
-        return generateVideoWithVeoReplicate(prompt, aspectRatio, model, referenceImage, onProgress);
+        return generateVideoWithVeoReplicate(prompt, aspectRatio, model, referenceImage, onProgress, duration);
     }
     return forItsProject(async (atEnd) => {
     onProgress(`Initializing video generation (${model})...`);
@@ -408,6 +409,7 @@ const generateVideoWithVeoInner = async (
             numberOfVideos: 1,
             resolution: '720p',
             aspectRatio,
+            durationSeconds: duration,
         }
     };
 
@@ -508,14 +510,15 @@ export const generateVideoWithVeo = (
     onProgress: (message: string) => void,
     aspectRatio: '16:9' | '9:16',
     referenceImage?: { base64: string; mimeType: string; },
-    model: string = 'veo-3.1-fast-generate-preview'
+    model: string = 'veo-3.1-fast-generate-preview',
+    duration = 8,
 ): Promise<MediaItem> =>
     // Google shut Veo down in the Gemini API (review 4, L9): stop before any request, so nothing is
     // charged; through Replicate the same ids still work.
     !shouldUseReplicateForGoogleModels() && isGeminiVeoModel(model)
         ? Promise.reject(new Error(geminiVeoShutdownMessage(model)))
         : trackTask({ label: model.includes('fast') ? 'Veo 3.1 Fast' : 'Veo 3.1', kind: 'video', provider: 'gemini', estimatedMs: 150_000, message: 'Generating…' }, (task) =>
-        generateVideoWithVeoInner(prompt, (message) => { task.update({ message }); onProgress(message); }, aspectRatio, referenceImage, model));
+        generateVideoWithVeoInner(prompt, (message) => { task.update({ message }); onProgress(message); }, aspectRatio, referenceImage, model, duration));
 
 /** One synchronous Omni request; a 15 s 4K clip can take several minutes. */
 const GEMINI_OMNI_REQUEST_TIMEOUT_MS = 12 * 60_000;

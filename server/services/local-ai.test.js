@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const http = require('http');
 const https = require('https');
 const { Readable } = require('stream');
 const { createFileAccess } = require('./file-access');
@@ -84,4 +85,23 @@ test('a file asked for twice is downloaded once, and both wait for it (#110)', a
   await handlers['localModels:cancel']({ id: 'stop' });
   asked[1](Object.assign(Readable.from([Buffer.from('abc')]), { statusCode: 200, headers: {} }));
   assert.equal((await cancelled).cancelled, true, 'also before the server answers');
+});
+
+test('an answer cut in the middle ends, and one too large does not stop the server (#278)', async (t) => {
+  const { handlers } = setup(t);
+  const server = http.createServer((request, response) => {
+    if (request.url === '/cut') { response.writeHead(200, { 'content-length': '1000' }); response.write('ten bytes!'); setTimeout(() => response.destroy(), 20); return; }
+    const block = Buffer.alloc(16 * 1024 * 1024);
+    const more = () => { while (!response.destroyed && response.write(block)); };
+    response.on('drain', more);
+    response.on('error', () => undefined);
+    more();
+  });
+  await new Promise((done) => { server.listen(0, '127.0.0.1', done); });
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const { port } = server.address();
+  const ask = (name) => handlers['localAi:request']({ url: `http://127.0.0.1:${port}/${name}` });
+  const [cut, large] = await Promise.all([ask('cut'), ask('large')]);
+  assert.equal(cut.ok, false);
+  assert.match(large.error, /too large/);
 });

@@ -1,5 +1,6 @@
 // The local server over real HTTP: the contract of every backend, and who and what it refuses (#116).
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import https from 'node:https';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync, promises as fsPromises } from 'node:fs';
@@ -11,6 +12,7 @@ import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { gunzipSync } from 'node:zlib';
+import ffmpegPath from 'ffmpeg-static';
 import { contract, operations, testBackendContract, usable } from '../src/backend/backendContract.ts';
 import { connectHttpBackend, takeStreamOf, type HttpConnection } from '../src/backend/httpAdapter.ts';
 import { HTTP_EVENTS, HTTP_OPERATIONS } from '../src/backend/httpOperations.ts';
@@ -82,6 +84,83 @@ test('the contract has every operation and event of the server, and the server t
   const own = ['events.stream', 'media.read', 'session.open', 'session.start', 'calls.answer', 'calls.stop', 'providers.request', 'mcp.message'];
   assert.deepEqual([...operations.values()].filter((entry) => !later(entry)).map((entry) => entry.operationId).sort(), [...HTTP_OPERATIONS, ...own].sort());
   assert.deepEqual(Object.entries(contract['x-events']).filter(([, entry]) => !later(entry)).map(([name]) => name).sort(), [...HTTP_EVENTS, 'calls.onDone'].sort());
+});
+
+test('a film is made with an original outside the project only after a yes to it (#268)', async (t) => {
+  const { root, films, dataFolder, dist } = makeFolders();
+  const server = await startStudioServer({ dataFolder, dist, roots: [films], port: 0, env: {} });
+  const page = await open(server, await signIn(server));
+  t.after(async () => { page.close(); await wait(50); await server.close(); rmSync(root, { recursive: true, force: true }); });
+  const run = (...args: string[]) => execFileSync(ffmpegPath as unknown as string, ['-v', 'error', ...args]);
+  const folderPath = join(films, 'Film');
+  const away = join(films, 'Elsewhere');
+  for (const folder of [join(folderPath, 'media'), away]) mkdirSync(folder, { recursive: true });
+  const solid = (color: string, file: string) => run('-f', 'lavfi', '-i', `color=${color}:s=32x32:r=24`, '-t', '0.2', '-pix_fmt', 'yuv420p', file);
+  solid('red', join(folderPath, 'media/a.mp4'));
+  solid('blue', join(away, 'a.mov'));
+  const url = (file: string) => pathToFileURL(file).href;
+  const sourceUrl = url(join(away, 'a.mov'));
+  const project = { version: 3, mediaItems: [{ id: 'm', name: 'a', type: 'video', path: 'media/a.mp4', url: url(join(folderPath, 'media/a.mp4')), sourceUrl }], timelineTracks: [{ id: 'v1', type: 'video' }], timelineClips: [{ id: 'c', mediaId: 'm', trackId: 'v1', start: 0, end: 0.2 }] };
+  writeFileSync(join(folderPath, 'project.json'), JSON.stringify(project));
+  await page.client.project!.loadProject({ folderPath, ask: true });
+
+  const asked: BackendQuestion[] = [];
+  let answer: object = { accepted: false };
+  let isSlow = false;
+  page.client.consent!.onQuestion((question) => { asked.push(question); if (!isSlow) void page.client.consent!.answer({ questionId: question.questionId, accepted: true, ...answer } as never); });
+  /** Which one was used: the colour of its first frame. */
+  const film = async (more = {}) => {
+    const made = await page.client.project!.exportFilm({ folderPath, project, settings: { filename: 'f', width: 32, height: 32, fps: 24, quality: 'small' }, jobId: randomUUID(), ...more } as never);
+    if (!made.ok) return made.cancelled ? 'cancelled' : made.error;
+    const [red, green, blue] = run('-i', made.outputPath!, '-frames:v', '1', '-vf', 'scale=1:1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-');
+    return green > 128 ? 'shown' : red > blue ? 'copy' : 'original';
+  };
+  assert.equal(await film(), 'cancelled');
+  assert.match(asked[0].detail!, /Elsewhere[\\/]a\.mov/);
+  assert.equal(existsSync(join(folderPath, 'exports')) && readdirSync(join(folderPath, 'exports')).length > 0, false, 'no film');
+  // Cancelled while the question is open: the answer that comes later allows nothing.
+  isSlow = true;
+  const waiting = film({ jobId: 'waits' });
+  await until(() => asked.length === 2, 'the question');
+  assert.deepEqual(await page.client.project!.cancelExport!({ jobId: 'waits' }), { ok: true });
+  assert.equal(await waiting, 'cancelled');
+  isSlow = false;
+  await page.client.consent!.answer({ questionId: asked[1].questionId, accepted: true, remember: true });
+  answer = { remember: false };
+  assert.equal(await film(), 'copy');
+  answer = { remember: true };
+  assert.equal(await film(), 'original');
+  assert.equal(await film({ outside: [sourceUrl] }), 'original');
+  assert.equal(asked.length, 4, 'a yes lasts until the server stops');
+
+  // A link in the project that leads to another place once the question was read.
+  solid('lime', join(away, 'shown.mov'));
+  const link = join(folderPath, 'media/link.mov');
+  symlinkSync(join(away, 'shown.mov'), link);
+  project.mediaItems[0].sourceUrl = url(link);
+  isSlow = true;
+  const swapped = film({ outside: [url(link)] });
+  await until(() => asked.length === 5, 'the question of the link');
+  assert.match(asked[4].detail!, /leads to .*shown\.mov/);
+  rmSync(link);
+  symlinkSync(join(away, 'a.mov'), link);
+  await page.client.consent!.answer({ questionId: asked[4].questionId, accepted: true, remember: true });
+  assert.equal(await swapped, 'shown', 'not where the link leads now');
+  isSlow = false;
+  rmSync(link);
+
+  // The only file of a clip, in the folder of another project that is open: nothing of it is on the screen.
+  const other = join(films, 'Client');
+  mkdirSync(other);
+  solid('blue', join(other, 'cut.mp4'));
+  writeFileSync(join(other, 'project.json'), JSON.stringify({ version: 3 }));
+  await page.client.project!.loadProject({ folderPath: other, ask: true });
+  await page.client.project!.loadProject({ folderPath, ask: true });
+  const only = url(join(other, 'cut.mp4'));
+  project.mediaItems[0] = { ...project.mediaItems[0], path: 'media/missing.mp4', url: '', sourceUrl: only };
+  answer = { remember: false };
+  assert.match(String(await film({ outside: [only] })), /missing or offline/);
+  assert.match(asked.at(-1)!.detail!, /Client[\\/]cut\.mp4/);
 });
 
 test('in a container, the files for Resolve name the media as the computer around it does, and the desktop app gives its settings (#122)', async (t) => {

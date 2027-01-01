@@ -105,7 +105,11 @@ const checks = {
       await regenerate.waitFor();
     };
     try {
+      // Its take is on a site, which opening the project would contact (#269).
+      let asked = '';
+      page.once('dialog', (dialog) => { asked = dialog.message(); void dialog.accept(); });
       await openProject(session, folder);
+      assert.match(asked, /loads pictures, videos or sounds from the internet:\s+gone\.example\.com\s/);
       await toStoryboard();
       await regenerate.click();
       await review.waitFor();

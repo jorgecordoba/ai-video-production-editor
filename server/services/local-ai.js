@@ -27,6 +27,9 @@ let isInRoots = (_real) => true;
  * - resumable model downloads from Hugging Face into a models folder (ComfyUI layout).
  */
 
+/** Of an answer, and of a line of one that comes in parts: a text of 512 MB cannot be made, and that would stop the server (#278). */
+const MOST_BYTES = 256 * 1024 * 1024;
+const MOST_LINE = 16 * 1024 * 1024;
 const clientFor = (url) => (url.protocol === 'https:' ? https : http);
 
 const request = ({ url, method = 'GET', headers = {}, body, timeoutMs = 120000 } = {}) => new Promise((resolve) => {
@@ -45,7 +48,13 @@ const request = ({ url, method = 'GET', headers = {}, body, timeoutMs = 120000 }
     timeout: timeoutMs,
   }, (res) => {
     const chunks = [];
-    res.on('data', (chunk) => chunks.push(chunk));
+    let size = 0;
+    res.on('data', (chunk) => {
+      size += chunk.length;
+      if (size > MOST_BYTES) res.destroy(new Error('The answer of the local program is too large.')); else chunks.push(chunk);
+    });
+    // Also when it closes in the middle: there is no other event then, and this would wait for ever (#278).
+    res.on('error', (error) => resolve({ ok: false, status: 0, error: error.message }));
     res.on('end', () => {
       const status = res.statusCode || 0;
       const contentType = String(res.headers['content-type'] || '');
@@ -84,9 +93,13 @@ const stream = ({ id, url, method = 'POST', body } = {}) => new Promise((resolve
     method,
     headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(payload) },
   }, (res) => {
+    res.on('error', (error) => {
+      if (!streams.delete(id)) return; // cancelled
+      broadcast('localAi:streamEvent', { id, error: error.message });
+    });
     if ((res.statusCode || 0) >= 400) {
       let text = '';
-      res.on('data', (chunk) => { text += chunk; });
+      res.on('data', (chunk) => { if (text.length < 100_000) text += chunk; });
       res.on('end', () => {
         streams.delete(id);
         broadcast('localAi:streamEvent', { id, error: text || `HTTP ${res.statusCode}` });
@@ -99,6 +112,7 @@ const stream = ({ id, url, method = 'POST', body } = {}) => new Promise((resolve
       const parsed = parseNdjsonChunk(buffer + chunk);
       buffer = parsed.rest;
       for (const data of parsed.items) broadcast('localAi:streamEvent', { id, data });
+      if (buffer.length > MOST_LINE) res.destroy(new Error('The answer of the local program is too large.'));
     });
     res.on('end', () => {
       streams.delete(id);

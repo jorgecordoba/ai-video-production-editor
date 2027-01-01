@@ -17,6 +17,8 @@ const TIMELINE_FPS = 24;
 const COLOR_IDS = MARKER_COLORS.map((entry) => entry.id);
 
 const markersOf = (ctx: StudioToolContext): SequenceMarker[] => normalizeMarkers(ctx.getState().extras.markers);
+/** Only what the user sees of it: another field of a project from someone else could hold hidden instructions (#273). */
+const shownMarker = ({ id, time, name, color, comment, duration }: SequenceMarker) => ({ id, time, name, color, comment, duration });
 const saveMarkers = (ctx: StudioToolContext, markers: SequenceMarker[]) => ctx.actions.setExtra('markers', markers);
 const sequenceEnd = (ctx: StudioToolContext) => ctx.getState().timelineClips.reduce((max, clip) => Math.max(max, clip.end), 0);
 const LONGEST = 24 * 3600;
@@ -91,7 +93,7 @@ export const TIMELINE_TOOL_MODULE: StudioToolModule = {
             description: `List sequence markers (id, time in seconds, name, color, comment, duration). Colors: ${COLOR_IDS.join(', ')}.`,
             parameters: { type: 'object', properties: {} },
             // Only what the app shows: a field of another version could hold hidden instructions (#95).
-            handler: (_args, ctx) => ({ fps: TIMELINE_FPS, markers: markersOf(ctx).map(({ id, time, name, color, comment, duration }) => ({ id, time, name, color, comment, duration })) }),
+            handler: (_args, ctx) => ({ fps: TIMELINE_FPS, markers: markersOf(ctx).map(shownMarker) }),
         },
         {
             name: 'timeline_marker_add',
@@ -118,7 +120,7 @@ export const TIMELINE_TOOL_MODULE: StudioToolModule = {
                 let markers = result.markers;
                 if (args.duration !== undefined) markers = updateMarker(markers, result.marker.id, { duration: numArg(args, 'duration') }, TIMELINE_FPS);
                 saveMarkers(ctx, markers);
-                return { created: result.created, marker: markers.find((marker) => marker.id === result.marker.id) ?? result.marker };
+                return { created: result.created, marker: shownMarker(markers.find((marker) => marker.id === result.marker.id) ?? result.marker) };
             },
         },
         {
@@ -149,7 +151,7 @@ export const TIMELINE_TOOL_MODULE: StudioToolModule = {
                     duration: args.duration !== undefined ? numArg(args, 'duration') : undefined,
                 }, TIMELINE_FPS);
                 saveMarkers(ctx, next);
-                return { marker: next.find((marker) => marker.id === markerId) };
+                return { marker: shownMarker(next.find((marker) => marker.id === markerId)!) };
             },
         },
         {
@@ -178,7 +180,7 @@ export const TIMELINE_TOOL_MODULE: StudioToolModule = {
                     : args.direction === 'previous' ? previousMarker(markers, time, TIMELINE_FPS) : nextMarker(markers, time, TIMELINE_FPS);
                 if (!target) return { moved: false, playhead: time };
                 ctx.actions.setPlayhead(target.time);
-                return { moved: true, playhead: target.time, marker: target };
+                return { moved: true, playhead: target.time, marker: shownMarker(target) };
             },
         },
 

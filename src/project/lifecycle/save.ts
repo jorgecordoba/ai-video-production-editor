@@ -1,3 +1,4 @@
+import { rememberSites, sitesOf } from '../../utils/projectSites.ts';
 import type { TakeFailureDecision } from '../../utils/shotTakes';
 import { changedSinceSnapshot, createSerialRunner } from '../../utils/saveCoordinator';
 import {
@@ -247,6 +248,7 @@ export const saveProjectNow = async (folderPath: string, isNewFolder: boolean, o
         if (opts?.asNew) setProjectSync((prev) => syncForSaveAsCopy(prev));
         // Delivered results recorded before the save started are in project.json now.
         unsavedDeliveries.clearThrough(deliveredMark);
+        rememberSites(folderPath, sitesOf([stateAtStart.mediaItems, stateAtStart.shotPrompts, stateAtStart.references, stateAtStart.storyBible, stateAtStart.reviewData])); // they were on the screen here
         paidMedia.saved([stateAtStart.mediaItems, stateAtStart.shotPrompts, stateAtStart.references, stateAtStart.storyBible], startedAt);
         setChangesAfterSave(false);
         setSaveIssue(unreadableIssue(unreadableAssets));

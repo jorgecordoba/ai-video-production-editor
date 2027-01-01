@@ -148,7 +148,7 @@ export const OutsideFilesQuestion = observer(function OutsideFilesQuestion() {
                 },
             }}
         >
-            They are on this computer, on another disk or on your network. Copied files become part of the project on the next save, and of its cloud copy if it has one.
+            They are on this computer, on another disk, on your network or on the internet. Copied files become part of the project on the next save, and of its cloud copy if it has one.
             If the project comes from someone else, copy them only if you know every one.
             {openedOutsideFiles.length > OUTSIDE_FILES_SHOWN && ` These are the first ${OUTSIDE_FILES_SHOWN}; the others are asked about next.`}
         </OpenedProjectDialog>

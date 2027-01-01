@@ -15,6 +15,7 @@ import { buildSceneBurstAnalysisInstruction, burstShotLines, checkBurstFrameProm
 import { buildBurstPromptForModel, getBurstModel, resolveBurstParams, type BurstParams } from './burstModels.ts';
 import { BURST_PROVENANCE, buildSceneBurstShots, burstShotNaming, type BurstStill } from './burstStoryboard.ts';
 import type { BurstSplit } from './burstCuts.ts';
+import { getProjectSession } from '../project/session.ts';
 
 export type BurstJobStatus = 'analyzing' | 'generating' | 'splitting' | 'ready' | 'failed' | 'cancelled';
 
@@ -43,6 +44,8 @@ export type BurstJobStill = BurstStill & { label: string };
 
 export type BurstJob = {
   id: string;
+  /** The project it was started in: another one neither sees it nor gets its files (#277). */
+  project: number;
   sceneNumber: number;
   sceneSlugline?: string;
   sourceShot: number | null;
@@ -88,7 +91,7 @@ const trackers = new Map<string, ReturnType<NonNullable<BurstJobDeps['track']>>>
 const listeners = new Set<(jobs: BurstJob[]) => void>();
 let counter = 0;
 
-const snapshot = () => [...jobs.values()].sort((a, b) => b.createdAt - a.createdAt);
+const snapshot = () => [...jobs.values()].filter(({ project }) => project === getProjectSession()).sort((a, b) => b.createdAt - a.createdAt);
 const emit = () => listeners.forEach((listener) => { try { listener(snapshot()); } catch { /* listener errors stay local */ } });
 const patch = (id: string, next: Partial<BurstJob>) => {
   const job = jobs.get(id);
@@ -98,7 +101,7 @@ const patch = (id: string, next: Partial<BurstJob>) => {
 };
 
 export const listBurstJobs = () => snapshot();
-export const getBurstJob = (id: string) => jobs.get(id) ?? null;
+export const getBurstJob = (id: string) => { const job = jobs.get(id); return job && job.project === getProjectSession() ? job : null; };
 export const subscribeBurstJobs = (listener: (jobs: BurstJob[]) => void) => {
   listeners.add(listener);
   listener(snapshot());
@@ -149,6 +152,7 @@ export function startBurstSceneJob(request: BurstSceneRequest, deps: BurstJobDep
   const now = Date.now();
   const job: BurstJob = {
     id,
+    project: getProjectSession(),
     sceneNumber: request.sceneNumber,
     sceneSlugline: request.sceneSlugline,
     sourceShot: request.sourceShot ?? null,
@@ -177,7 +181,11 @@ export function startBurstSceneJob(request: BurstSceneRequest, deps: BurstJobDep
 }
 
 async function runJob(id: string, request: BurstSceneRequest, deps: BurstJobDeps, tracker: ReturnType<NonNullable<BurstJobDeps['track']>> | undefined) {
-  const guard = () => { if (cancelled.has(id)) throw new BurstCancelled(); };
+  const { project } = jobs.get(id)!;
+  const guard = () => {
+    if (cancelled.has(id)) throw new BurstCancelled();
+    if (getProjectSession() !== project) throw new Error('Another project was opened, so this Burst Frame was stopped.');
+  };
   const say = (message: string, status?: BurstJobStatus) => {
     if (cancelled.has(id)) return;
     patch(id, { message, ...(status ? { status } : {}) });

@@ -84,6 +84,8 @@ const createOutputFolders = ({ storePath, isOpened, ask, fs = nodeFs, isInRoots 
     },
     /** The user picked it, or said yes to an agent. */
     remember: async (folder) => keep(await realFolderOf(path.resolve(folder))),
+    /** The same, with its links followed before the question: the name can lead to another folder by now (#272). */
+    rememberReal: (real) => keep(real),
   };
 };
 

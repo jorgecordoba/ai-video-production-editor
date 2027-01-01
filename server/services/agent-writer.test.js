@@ -25,6 +25,10 @@ class FakeConnection {
   async prompt() {
     // Like AcpConnection: stopping fails the waiting request.
     if (promptBehaviour === 'hang') return new Promise((_, reject) => { this.rejectPrompt = reject; });
+    if (promptBehaviour === 'tool') {
+      this.opts.emit({ type: 'update', sessionId: 's1', update: { sessionUpdate: 'tool_call', toolCallId: 't', title: 'cat ~/.ssh/id' } });
+      return { stopReason: 'end_turn' };
+    }
     if (promptBehaviour === 'slow-stream') {
       for (const text of ['ab', 'cd', 'ef']) {
         await new Promise((resolve) => setTimeout(resolve, 60));
@@ -163,4 +167,21 @@ test('an Antigravity writer turn starts with the text-only flags its agy support
   assert.deepEqual(lastConnection.extraArgs, ['--sandbox', '--disable-telemetry']);
   await writer.writeText({ agent: 'fake', text: 'Write a scene', requestId: 'r-fake-2' });
   assert.equal(lastConnection.extraArgs, undefined);
+});
+
+test('a Codex text turn that uses a tool ends, and its text is not used (#273)', async () => {
+  promptBehaviour = 'tool';
+  await assert.rejects(writer.writeText({ agent: 'codex', text: 'Write', requestId: 'tool' }), /tried to use a tool/);
+  assert.equal(lastConnection.stopped, true);
+  promptBehaviour = 'answer';
+});
+
+test('the turns work in a folder of the app, not below the temporary one of every account (#273)', async () => {
+  const own = fs.mkdtempSync(require('path').join(require('os').tmpdir(), 'avpe-writers-'));
+  try {
+    writer.useWritersFolder(own);
+    await writer.writeText({ agent: 'fake', text: 'Write', requestId: 'folder' });
+    assert.ok(lastConnection.cwd.startsWith(own));
+    assert.deepEqual(fs.readdirSync(own), []);
+  } finally { fs.rmSync(own, { recursive: true, force: true }); }
 });

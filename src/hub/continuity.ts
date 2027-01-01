@@ -230,6 +230,9 @@ export const reviewShotFrameVisually = async (shotNumber: number, options?: { ca
 };
 
 /** One new view of a reference from a camera yaw (e.g. 180° = the reverse side of a room), stored with its angles. */
+/** Views that the app made of a place by itself, each with the id of the place: a yes to several images holds with them (#277). */
+export const viewsMadeHere = new Map<string, string>();
+
 export const generateReferenceAngleForYaw = async (reference: ReferenceItem, yaw: number, note?: string, options?: { stillCurrent?: () => boolean }) => {
     const stylePrompt = getStylePrompt();
     const setReferences = getSessionWriters().setReferences;
@@ -260,6 +263,7 @@ export const generateReferenceAngleForYaw = async (reference: ReferenceItem, yaw
         label: reverse ? `Reverse (${yaw}°)` : `${yaw}°`,
         description: note?.trim() || undefined,
     };
+    viewsMadeHere.set(url, reference.id);
     // A new view for (nearly) the same angle replaces the old one instead of piling up beside it.
     setReferences((prev) => prev.map((ref) => {
         if (ref.id !== reference.id) return ref;

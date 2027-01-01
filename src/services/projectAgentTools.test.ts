@@ -17,13 +17,13 @@ test('upsertReference creates a new character and requires name and type', () =>
 });
 
 test('upsertReference matches by type + name and appends an image version', () => {
-  const first = upsertReference([], { type: 'environment', name: 'Rooftop', imageUrl: 'https://a/1.png' }, ids());
-  const second = upsertReference(first.references, { type: 'environment', name: 'rooftop ', description: 'Night, rain', imageUrl: 'https://a/2.png' }, ids());
+  const first = upsertReference([], { type: 'environment', name: 'Rooftop', imageUrl: 'https://a.example.com/1.png' }, ids());
+  const second = upsertReference(first.references, { type: 'environment', name: 'rooftop ', description: 'Night, rain', imageUrl: 'https://a.example.com/2.png' }, ids());
   assert.equal(second.created, false);
   assert.equal(second.references.length, 1);
   assert.equal(second.reference.description, 'Night, rain');
-  assert.deepEqual(second.reference.imageVersions, ['https://a/1.png', 'https://a/2.png']);
-  assert.equal(second.reference.imageUrl, 'https://a/2.png');
+  assert.deepEqual(second.reference.imageVersions, ['https://a.example.com/1.png', 'https://a.example.com/2.png']);
+  assert.equal(second.reference.imageUrl, 'https://a.example.com/2.png');
   assert.equal(second.reference.selectedVersionIndex, 1);
 });
 
@@ -550,4 +550,10 @@ test('project_creature_workshop refuses a busy creature untouched, and keeps edi
   busy = false;
   await executor.project_creature_workshop({ referenceId: 'c1', concept: 'an ogre', steps: ['face'], wait: true });
   assert.deepEqual(references[0].creature, { concept: 'an ogre', bodyCovering: 'edited meanwhile', faceUrl: 'face' });
+});
+
+test('the files an agent adds follow the rule of every other tool (#269)', () => {
+  for (const imageUrl of ['javascript:alert(1)', 'http://192.168.1.5/a.png', 'https://localhost/a.png', 'data:text/html,x', '/api/v1/projects/p1/files/a.png']) {
+    assert.throws(() => upsertReference([], { type: 'environment', name: 'Roof', imageUrl }, ids()), /not allowed|not open|address/i, imageUrl);
+  }
 });

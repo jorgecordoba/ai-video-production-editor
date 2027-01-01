@@ -30,6 +30,9 @@ import { addTimelineTrack, splitAtPlayhead } from './timelineActions.ts';
 import { isProjectHubPhase } from './appConfig.ts';
 import { WORLD_IS_GONE } from '../utils/worldNotes.ts';
 
+/** The picture that was in the question of the payment (agentPayments.ts). */
+type AgreedPicture = NonNullable<ReturnType<typeof resolveAssistantImageUrl>>;
+
 export const getStudioAgentStatusPayload = () => {
     const {
         startupPreferences,
@@ -287,8 +290,8 @@ export const aiToolExecutor = {
         }
         return runStudioAgentCapability('research_web', { query: trimmedQuery, kind });
     },
-    studioAgentAnalyzeImage: async ({ imageUrl, objective }: { imageUrl?: string; objective?: string }) => {
-        const target = resolveAssistantImageUrl(imageUrl);
+    studioAgentAnalyzeImage: async ({ imageUrl, objective, __picture }: { imageUrl?: string; objective?: string; __picture?: AgreedPicture }) => {
+        const target = __picture ?? resolveAssistantImageUrl(imageUrl);
         if (!target?.imageUrl) {
             return {
                 success: false,
@@ -308,16 +311,18 @@ export const aiToolExecutor = {
         imageUrl,
         prompt,
         referenceImageUrl,
+        __picture,
     }: {
         imageUrl?: string;
         prompt?: string;
         referenceImageUrl?: string;
+        __picture?: AgreedPicture;
     }) => {
         const trimmedPrompt = typeof prompt === 'string' ? prompt.trim() : '';
         if (!trimmedPrompt) {
             return { success: false, message: 'Edit prompt is required.' };
         }
-        const target = resolveAssistantImageUrl(imageUrl);
+        const target = __picture ?? resolveAssistantImageUrl(imageUrl);
         if (!target?.imageUrl) {
             return {
                 success: false,
@@ -328,7 +333,7 @@ export const aiToolExecutor = {
             imageUrl: target.imageUrl,
             prompt: trimmedPrompt,
             referenceImageUrl: typeof referenceImageUrl === 'string' && referenceImageUrl.trim()
-                ? referenceImageUrl.trim()
+                ? resolveAssistantImageUrl(referenceImageUrl)!.imageUrl
                 : undefined,
         });
         return {
@@ -336,12 +341,12 @@ export const aiToolExecutor = {
             message: `${target.label}: ${result.message}`,
         };
     },
-    studioAgentRelightImage: async ({ imageUrl, prompt }: { imageUrl?: string; prompt?: string }) => {
+    studioAgentRelightImage: async ({ imageUrl, prompt, __picture }: { imageUrl?: string; prompt?: string; __picture?: AgreedPicture }) => {
         const trimmedPrompt = typeof prompt === 'string' ? prompt.trim() : '';
         if (!trimmedPrompt) {
             return { success: false, message: 'Relight prompt is required.' };
         }
-        const target = resolveAssistantImageUrl(imageUrl);
+        const target = __picture ?? resolveAssistantImageUrl(imageUrl);
         if (!target?.imageUrl) {
             return {
                 success: false,

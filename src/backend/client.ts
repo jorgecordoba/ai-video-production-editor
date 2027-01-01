@@ -94,7 +94,7 @@ export interface ProjectBackend {
     durationSeconds?: number | null;
   }>;
   openFolder: (payload: { folderPath: string }) => Promise<{ ok: boolean; error: string | null }>;
-  exportFilm: (payload: { folderPath: string; project: { mediaItems: MediaItem[]; timelineClips: TimelineClip[]; timelineTracks: TimelineTrack[] }; settings: { filename: string; width: number; height: number; fps: number; quality: string }; jobId: string }) => Promise<{ ok: boolean; outputPath?: string; seconds?: number; frames?: number; cancelled?: boolean; error?: string }>;
+  exportFilm: (payload: { folderPath: string; project: { mediaItems: MediaItem[]; timelineClips: TimelineClip[]; timelineTracks: TimelineTrack[] }; settings: { filename: string; width: number; height: number; fps: number; quality: string }; jobId: string; /** Originals outside the project, which are asked about. */ outside?: string[] }) => Promise<{ ok: boolean; outputPath?: string; seconds?: number; frames?: number; cancelled?: boolean; error?: string }>;
   cancelExport: (payload: { jobId: string }) => Promise<{ ok: boolean }>;
   exportStoryboardPdf: (payload: { folderPath?: string | null; defaultFileName?: string; html: string }) => Promise<{ ok: boolean; canceled?: boolean; outputPath?: string; error?: string }>;
   onExportProgress: (callback: (progress: { jobId: string; percent: number }) => void) => () => void;

@@ -12,6 +12,7 @@ const os = require('os');
 const path = require('path');
 const http = require('http');
 const readline = require('readline');
+const crypto = require('crypto');
 
 const DISCOVERY_FILE = process.env.STUDIO_CONNECT_FILE || path.join(os.homedir(), '.ai-video-production-editor', 'studio-connect.json');
 
@@ -29,6 +30,27 @@ let sessionId = null;
 
 /** The app's own chats say which tab and conversation they are of. */
 const OWN = { ...(process.env.STUDIO_PAGE ? { 'X-Studio-Page': process.env.STUDIO_PAGE } : {}), ...(process.env.STUDIO_CHAT ? { 'X-Studio-Chat': process.env.STUDIO_CHAT } : {}) };
+
+/** The file can be of an editor that was killed, and another program, or another account, can have its port by now: the token goes only to one that knows it (#273). */
+const isEditor = (info) => new Promise((resolve, reject) => {
+  const { hostname, port: given } = new URL(info.mcpUrl);
+  const port = given || '80'; // a URL leaves the usual one out
+  const challenge = crypto.randomBytes(32).toString('hex');
+  const expected = crypto.createHmac('sha256', String(info.token)).update(`studio-bridge:${port}:${challenge}`).digest();
+  const req = http.get({ hostname, port, path: `/api/health?challenge=${challenge}`, timeout: 10_000 }, (res) => {
+    let text = '';
+    res.setEncoding('utf8');
+    res.on('data', (chunk) => { text += chunk; if (text.length > 10_000) req.destroy(new Error('it is another program')); });
+    res.on('error', reject);
+    res.on('end', () => {
+      let proof = Buffer.alloc(0);
+      try { proof = Buffer.from(String(JSON.parse(text).proof), 'hex'); } catch { /* another program */ }
+      resolve(proof.length === expected.length && crypto.timingSafeEqual(proof, expected));
+    });
+  });
+  req.on('timeout', () => req.destroy(new Error('it does not answer')));
+  req.on('error', reject);
+});
 
 const post = (info, payload) => new Promise((resolve, reject) => {
   const url = new URL(info.mcpUrl);
@@ -92,6 +114,7 @@ rl.on('line', (line) => {
       return;
     }
     try {
+      if (!(await isEditor(info))) { if (expectsReply) write(offline(message.id)); return; }
       const response = await post(info, message);
       if (response && expectsReply) write(response);
     } catch (error) {

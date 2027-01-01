@@ -68,6 +68,14 @@ const INCOMPLETE_STOP_REASONS = {
   refusal: 'refused to write this reply',
 };
 
+/** Where the turns work: a folder of the app that no other account can write above, or the temporary one in tests (#273). */
+let writersFolder = null;
+const useWritersFolder = (folder) => {
+  fs.mkdirSync(folder, { recursive: true, mode: 0o700 });
+  writersFolder = folder;
+  sweepStaleFolders(Date.now(), folder);
+};
+
 const writeText = async ({ agent: id, text, requestId }, { totalMs = WRITER_TIMEOUT_MS, idleMs = WRITER_IDLE_TIMEOUT_MS } = {}) => {
   const agent = AGENTS[id];
   if (!agent) throw new Error(`Unknown agent: ${id}`);
@@ -83,10 +91,14 @@ const writeText = async ({ agent: id, text, requestId }, { totalMs = WRITER_TIME
   }
 
   // An empty scratch folder as the working directory: there are no project files to look at.
-  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), TEMP_PREFIX));
+  const cwd = fs.mkdtempSync(path.join(writersFolder ?? os.tmpdir(), TEMP_PREFIX));
   let output = '';
   let stderrTail = '';
   let lastActivity = Date.now();
+  let usedTool = false;
+  let stopForTool = () => undefined;
+  const noTools = new Promise((_, reject) => { stopForTool = reject; });
+  noTools.catch(() => undefined);
   const activity = activityBatcher(key);
   const connection = new AcpConnection(id, agent, adapter, binary, {
     textOnly: true,
@@ -95,6 +107,8 @@ const writeText = async ({ agent: id, text, requestId }, { totalMs = WRITER_TIME
         lastActivity = Date.now();
         output += agentUtils.messageChunkText(event.update);
         activity.push(agentUtils.writerActivity(event.update));
+        // Codex reads files without asking, and a step that only writes text needs no tool: what it read does not reach the project (#273).
+        if (id === 'codex' && event.update?.sessionUpdate === 'tool_call' && !usedTool) { usedTool = true; connection.cancel(); stopForTool(new Error('tried to use a tool in a step that only writes text, so it was stopped and its text was not used. Try again')); }
       }
       else if (event.type === 'log' && event.text) stderrTail = agentUtils.appendTail(stderrTail, `${event.text}\n`);
     },
@@ -136,7 +150,7 @@ const writeText = async ({ agent: id, text, requestId }, { totalMs = WRITER_TIME
         if (quiet >= idleMs) reject(new Error(`sent nothing for ${idleMs >= 60000 ? `${Math.round(idleMs / 60000)} minutes` : `${Math.round(idleMs / 1000)} s`}; the turn was stopped`));
       }, Math.max(10, Math.min(15000, Math.round(idleMs / 4))));
     });
-    const result = await Promise.race([turn, timeout]);
+    const result = await Promise.race([turn, timeout, noTools]);
     if (connection.cancelled) throw new Error('cancelled');
     if (result && result.stopReason === 'cancelled') throw new Error('stopped the turn after a blocked tool request; script writing is text-only');
     // ACP stop reasons other than end_turn mean the reply is not finished. A script cut off at the
@@ -206,4 +220,4 @@ const register = (ipcMain, { refuse = () => undefined } = {}) => {
   sweepStaleFolders();
 };
 
-module.exports = { register, writeText, cancelWrite, dispose, setActivityBroadcast };
+module.exports = { useWritersFolder, register, writeText, cancelWrite, dispose, setActivityBroadcast };

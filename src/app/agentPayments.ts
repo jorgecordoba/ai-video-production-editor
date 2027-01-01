@@ -8,6 +8,8 @@ import { filmingBatchSummary } from '../utils/filmingReview';
 import { filmingLine, shotFilmingBlocker } from '../hub/filmBatch.ts';
 import { findEnvironmentTargets, getModelsTool, getStoryboardOptionsTool } from '../hub/automation.ts';
 import { resolveAngleModel } from '../hub/angles.ts';
+import { alignShotToConcept } from '../hub/conceptMatch.ts';
+import { viewsMadeHere } from '../hub/continuity.ts';
 import { chosenCreatureModels } from '../hub/characterSheets.ts';
 import { ANGLE_MODEL_OPTIONS, OUTFIT_MODEL_OPTIONS, outfitModelForImageModel, REFERENCE_MODEL_LABELS, STORYBOARD_CONTINUITY_AUTO_REFINE_MAX_ATTEMPTS } from '../hub/models.ts';
 import { resolveOutfitModel } from '../hub/outfits.ts';
@@ -15,12 +17,18 @@ import type { AspectRatioOption } from '../hub/types.ts';
 import { assertSheetModel, sheetInputs, sheetModelOf } from '../hub/sheetModels.ts';
 import { getAgentConceptFallbackModel, isReferenceModelBaseImageOnly, projectImagePrice } from '../hub/referenceModels.ts';
 import { hub } from '../hub/state.ts';
+import { resolveShotCharacterViews, resolveShotFilmingReferences } from '../hub/wardrobe.ts';
 import { getProjectSession, projectStore } from '../project/session.ts';
 import { askWithQuote, checkedArgs } from '../mcp/paidGuard.ts';
 import { getAssistantTools } from './assistantTools.ts';
 import { buildStudioAgentProjectRunTask } from '../services/studioAgentTaskService.ts';
 import { approveStudioAgentAction, describeStepRef, findIncompleteStudioAgentTask, studioAgent } from './studioAgent.ts';
 import { getProjectName } from './access.ts';
+import { fileAddress } from '../utils/fileUrl.ts';
+import { resolveAssistantImageUrl } from './assistantContext.ts';
+import { isReplicateGoogleProvider } from '../services/googleModelProvider.ts';
+import { imagePrice } from '../utils/imagePrices.ts';
+import { MOST_TAKES_COMPARED, shotTakes } from '../utils/videoReview.ts';
 import { latest } from '../state/store.ts';
 import { app } from './appState.ts';
 import type { ShotPrompt, StudioAgentCapabilityId } from '../types';
@@ -184,6 +192,29 @@ const imagesQuote = (args: Record<string, unknown>, images: ImageWork[]): PaidQu
     };
 };
 
+/** What these do to one picture, and the model that does it (studioAgent.ts). Without an address it is the one on screen, so the question names it. */
+const PICTURE_TOOLS: Readonly<Record<string, { model: string; price: () => number | null | undefined }>> = {
+    studioAgentAnalyzeImage: { model: 'Gemini Flash', price: () => null },
+    studioAgentEditImage: { model: 'Nano Banana 2', price: () => imagePrice('nano', { imageSize: '1K', aspectRatio: '16:9', images: 1 })?.usd },
+    studioAgentRelightImage: { model: 'Gemini 3 Pro Image', price: () => imagePrice('gemini-pro', { imageSize: '2K', aspectRatio: '16:9', images: 1, host: isReplicateGoogleProvider() ? 'replicate' : undefined })?.usd },
+};
+const pictureOf = (name: string, args: Record<string, unknown>) => (Object.hasOwn(PICTURE_TOOLS, name) ? resolveAssistantImageUrl(text(args.imageUrl)) ?? undefined : undefined);
+const pictureQuote = (name: string, args: Record<string, unknown>): PaidQuote => {
+    const { model, price } = PICTURE_TOOLS[name];
+    const usd = price();
+    const picture = pictureOf(name, args);
+    return { details: [`Model: ${model}. Picture: ${picture?.label ?? 'none selected'}`, ...firstLines(argumentLines(args))], price: usd ? `from US$ ${usd.toFixed(3)} for the image` : null };
+};
+/** Each take that is watched is a paid request, and so is their comparison. */
+const reviewQuote = (args: Record<string, unknown>): PaidQuote => {
+    const numbers = new Set(args.shots as number[] | undefined);
+    const calls = projectStore.now().shotPrompts.filter(({ shot }) => numbers.has(shot)).reduce((sum, shot) => {
+        const takes = Math.min(shotTakes(shot).length, args.compareVersions === true ? MOST_TAKES_COMPARED : 1);
+        return sum + takes + (takes > 1 ? 1 : 0);
+    }, 0);
+    return { details: [`Gemini watches the takes: up to ${calls} paid request${calls === 1 ? '' : 's'}`, `Shots: ${firstLines([...numbers].map(String)).join(', ')}`, ...(args.compareVersions === true ? ['Compare takes: yes'] : []), ...firstLines(argumentLines({ ...args, shots: undefined, compareVersions: undefined }))], price: null };
+};
+
 /** The shots, the model and the price, for the tools that say which ones they are. */
 const projectQuote = (name: string, args: Record<string, unknown>): PaidQuote => {
     if (isFilming(name, args)) {
@@ -218,10 +249,32 @@ const projectQuote = (name: string, args: Record<string, unknown>): PaidQuote =>
         const [now, later] = [false, true].map((isLater) => steps.filter(({ capabilityId }) => needsYes(capabilityId) === isLater).flatMap(({ capabilityId, input }) => stepLines(capabilityId, input)));
         return { details: steps.length ? ['This yes is for:', ...now, 'These ask again before they start:', ...later] : firstLines(argumentLines(args)) };
     }
+    if (Object.hasOwn(PICTURE_TOOLS, name)) return pictureQuote(name, args);
+    if (name === 'project_review_videos') return reviewQuote(args);
     const images = imagesToMake(name, args);
     return images ? imagesQuote(args, images) : { details: firstLines(argumentLines(args)) };
 };
 
+/** What a shot asks the model for. Not its addresses, which a save changes, nor what the app writes in it by itself. */
+const wordsOf = (shot: ShotPrompt | undefined) => shot && JSON.stringify([shot.prompt, shot.motionPrompt, shot.filmingContinuityRefinedPrompt, shot.description, shot.characters, shot.environment, shot.voiceoverText].map((value) => value ?? ''));
+/** The pictures of the cast, places and props that the app sends with a shot: its own list, or those of Concept. */
+const referencesSent = (shot: ShotPrompt) => latest(() => resolveShotFilmingReferences(shot)).map(({ url }) => url);
+const addressesOf = (urls: Array<string | null | undefined>) => urls.map((url) => fileAddress(url ?? ''));
+/** The files that a take is made from, whatever address the app gives them now. */
+const filesOfTake = (shot: ShotPrompt | undefined) => (shot ? addressesOf([shot.imageUrl, shot.startFrameUrl, shot.endFrameUrl, shot.motionReferenceUrl, shot.voiceoverUrl, ...referencesSent(shot), ...[...(shot.contextReferences ?? []), ...(shot.burstFrame?.references ?? [])].map(({ imageUrl }) => imageUrl)]) : []);
+/** The same for a storyboard image, which is not made from the one it has. */
+const filesOfImage = (shot: ShotPrompt | undefined) => (shot ? addressesOf([...referencesSent(shot), ...latest(() => resolveShotCharacterViews(alignShotToConcept(shot, projectStore.get().references))).map(({ url }) => url), ...(shot.contextReferences ?? []).map(({ imageUrl }) => imageUrl)]) : []);
+/** Another file in the place of one, or one more. A save leaves these addresses as they are, so any other one is a change. */
+const isSwapped = (before: string[], now: string[]) => before.length !== now.length || before.some((file, index) => file !== now[index]);
+/** The place that each of its pictures is of, as it is now. */
+const placesNow = () => new Map(projectStore.now().references.filter(({ type }) => type === 'environment').flatMap(({ id, imageUrl, multiAngleUrls = [] }) => [imageUrl, ...multiAngleUrls].map((url) => [fileAddress(url ?? ''), id] as const)));
+/** The same for images: the review of one can make a view of a place, which the next ones use in place of its other picture. `places`: at the yes. */
+const isImageSwapped = (before: string[], now: string[], places: Map<string, string>) => {
+    if (!isSwapped(before, now)) return false;
+    const ofBefore = new Set(before.flatMap((file) => places.get(file) ?? []));
+    const viewed = new Set(now.flatMap((file) => { const place = viewsMadeHere.get(file); return !before.includes(file) && place && ofBefore.has(place) ? [place] : []; }));
+    return now.some((file) => !before.includes(file) && !viewed.has(viewsMadeHere.get(file) ?? '')) || before.some((file) => !now.includes(file) && !viewed.has(places.get(file) ?? ''));
+};
 /**
  * For work of several shots after the yes: false when a shot would now be made with another model or settings than those
  * the user read, or in another project, because something changed them meanwhile.
@@ -230,13 +283,23 @@ const approvedShots = (name: string, args: Record<string, unknown>) => {
     const project = getProjectSession();
     const isHere = () => getProjectSession() === project;
     if (isFilming(name, args)) {
-        const line = (shot: ShotPrompt | undefined, model?: string) => (shot ? JSON.stringify(filmingLine(shot, model)) : '');
+        const line = (shot: ShotPrompt | undefined, model?: string) => (shot ? `${JSON.stringify(filmingLine(shot, model))} ${wordsOf(shot)}` : '');
         const lines = new Map(shotsOf(args, () => true).map((shot) => [shot.shot, line(shot, args.model as string | undefined)]));
-        return (number: unknown) => isHere() && lines.get(number as number) === line(projectStore.now().shotPrompts.find((shot) => shot.shot === number));
+        const files = new Map(shotsOf(args, () => true).map((shot) => [shot.shot, filesOfTake(shot)]));
+        return (number: unknown) => {
+            const shot = projectStore.now().shotPrompts.find((one) => one.shot === number);
+            return isHere() && lines.get(number as number) === line(shot) && !isSwapped(files.get(number as number) ?? [], filesOfTake(shot));
+        };
     }
     if (isDrawing(name, args)) {
         const settings = JSON.stringify(imageSettings(args));
-        return () => isHere() && JSON.stringify(imageSettings({})) === settings;
+        const words = new Map(projectStore.now().shotPrompts.map((shot) => [shot.shot, wordsOf(shot)]));
+        const files = new Map(projectStore.now().shotPrompts.map((shot) => [shot.shot, filesOfImage(shot)]));
+        const places = placesNow();
+        return (number: unknown) => {
+            const shot = projectStore.now().shotPrompts.find((one) => one.shot === number);
+            return isHere() && JSON.stringify(imageSettings({})) === settings && words.get(number as number) === wordsOf(shot) && !isImageSwapped(files.get(number as number) ?? [], filesOfImage(shot), places);
+        };
     }
     if (name === 'studioAgentRunProjectWorkflow' || name === 'studioAgentResumeTaskQueue') {
         // The shots and references can come from an earlier step; the model that makes their images is what the user read.
@@ -263,7 +326,7 @@ const approvedShots = (name: string, args: Record<string, unknown>) => {
 };
 
 /** What the app does by itself while a question is open: an image that arrives, a save that gives a file another address. */
-const CHANGES_ALONE = /^is[A-Z]|[Ss]tatus|[Pp]rogress|[Ee]rror|[Vv]ersion|[Hh]istory|[Tt]akes?|At$|^last|^selectedV|[Rr]eview|Records$|^runway(?:Drafts|PendingTasks)|IsGenerating$|^retouching/;
+const CHANGES_ALONE = /^is(?!Creature$)[A-Z]|[Ss]tatus|[Pp]rogress|[Ee]rror|[Vv]ersion|[Hh]istory|[Tt]akes?|At$|^last|^selectedV|[Rr]eview|Records$|^runway(?:Drafts|PendingTasks)|IsGenerating$|^retouching/;
 const isAddress = (value: unknown) => typeof value === 'string' && /^(?:blob|data|file|https?):|^\/api\//.test(value);
 const byHand = (value: unknown) => JSON.stringify(value, (key, entry) => (CHANGES_ALONE.test(key) || isAddress(entry) ? undefined : entry));
 /** All that decides what a tool of the project sends and how much of it: another call may change it while the user reads the question. */
@@ -294,7 +357,9 @@ export const askBeforePaidTool = async (name: string, given: Record<string, unkn
     assertModelIsKnown(name, args);
     // A yes to nothing could be used for what an agent asks for next.
     if (name === 'approveStudioAgentAction' && !studioAgent.getState().pendingApproval) throw new Error('No approval is pending, so nothing was asked or paid.');
-    await askWithQuote(() => ({ ...projectQuote(name, args), basis: whatRuns(name, args) }), (quote) => askToPayFor(name, args, meta, quote));
+    await askWithQuote(() => ({ ...projectQuote(name, args), basis: JSON.stringify([whatRuns(name, args), pictureOf(name, args)?.imageUrl, isFilming(name, args) ? shotsToFilm(args).map(filesOfTake) : isDrawing(name, args) ? shotsToDraw(args).map(filesOfImage) : 0]) }), (quote) => askToPayFor(name, args, meta, quote));
+    const picture = pictureOf(name, args);
+    if (picture) return { ...args, __picture: picture }; // what is on screen can change before it runs
     const isApproved = approvedShots(name, args);
     return isApproved ? { ...args, __isApproved: isApproved } : args;
 };

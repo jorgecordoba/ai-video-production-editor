@@ -100,7 +100,7 @@ export const connectHttpBackend = async (base: string, key: string, request: typ
     if (response.status === 401 && !isFirst && (sentKey !== own['X-Studio-Key'] || await comeBack())) return send(path, init);
     if (response.status === 401 && !isFirst) end();
     const answer = await response.json().catch(() => null);
-    throw Object.assign(new Error(answer?.error?.message ?? 'The app\'s server gave no reason for refusing this.'), { isRefusal: response.status < 500 && response.status !== 408 }); // otherwise it may have gone on
+    throw Object.assign(new Error(answer?.error?.message ?? 'The app\'s server gave no reason for refusing this.'), { status: response.status, isRefusal: response.status < 500 && response.status !== 408 }); // otherwise it may have gone on
   };
   const postJson = (path: string, payload?: unknown, isFirst = false) => send(path, { method: 'POST', ...(payload === undefined ? {} : hasBytes(payload) ? { body: formOf(payload) } : { body: JSON.stringify(payload), headers: { 'Content-Type': 'application/json' } }) }, isFirst);
 
@@ -232,7 +232,8 @@ export const connectHttpBackend = async (base: string, key: string, request: typ
       return true;
     } catch (error) {
       own['X-Studio-Key'] = before;
-      end((error as Error).message);
+      // A key that the server does not know says nothing of the one that this page has (#274).
+      if ((error as { status?: number }).status !== 401) end((error as Error).message);
       return false;
     }
   })().finally(() => { coming = null; }));
@@ -267,18 +268,36 @@ export const connectHttpBackend = async (base: string, key: string, request: typ
 
 const KEY = 'studio-server-key';
 
+/**
+ * `given`: the key in the address. Any website can open this page with one it made up, so it only takes the place of the one
+ * that this browser has, which the other tabs use, when the server has accepted it (#274).
+ */
+export const connectWithKey = async <T>(given: string | undefined, storage: Pick<Storage, 'getItem' | 'setItem'>, connect: (key: string, latestKey: () => string) => Promise<T>): Promise<T> => {
+  const kept = () => storage.getItem(KEY) ?? '';
+  if (!given || given === kept()) return connect(kept(), kept);
+  let isAccepted = false;
+  try {
+    const connection = await connect(given, () => (isAccepted ? kept() : given));
+    storage.setItem(KEY, given); // of this origin, with its port, for its other tabs too
+    isAccepted = true;
+    return connection;
+  } catch (error) {
+    if (!kept() || (error as { status?: number }).status !== 401) throw error;
+    return connect(kept(), kept);
+  }
+};
+
 /** Before the app starts: the page of the local server names it. Without one there is nothing to do. */
 export const startHttpBackend = async () => {
   const path = document.querySelector('meta[name="studio-backend"]')?.getAttribute('content');
   if (!path) return;
   const [, given] = /^#studio-key=([\w-]+)$/.exec(window.location.hash) ?? [];
   if (given) {
-    localStorage.setItem(KEY, given); // of this origin, with its port, for its other tabs too
     window.history.replaceState(null, '', window.location.pathname + (window.location.search || '')); // the key goes, ?dev stays
   }
   const own = window.fetch.bind(window);
   try {
-    const { client, keys, ask, comeBack } = await connectHttpBackend(new URL(path, window.location.origin).href, localStorage.getItem(KEY) ?? '', own, () => localStorage.getItem(KEY) ?? '', navigator.locks && takeStreamOf(navigator.locks));
+    const { client, keys, ask, comeBack } = await connectWithKey(given, localStorage, (key, latestKey) => connectHttpBackend(new URL(path, window.location.origin).href, key, own, latestKey, navigator.locks && takeStreamOf(navigator.locks)));
     // The address of a server that was started again, opened in another tab.
     window.addEventListener('storage', (event) => { if (event.key === KEY) void comeBack(); });
     installKeptKeys(Storage.prototype, await moveKeysToServer(localStorage, client.providers!, keys), client.providers!.onKeys);

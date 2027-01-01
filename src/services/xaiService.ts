@@ -1,3 +1,4 @@
+import { providerResult } from '../utils/providerMedia.ts';
 import { httpError } from './providerTasks.ts';
 import { submitPaid } from './paidSubmit.ts';
 import { forItsProject } from './paidMedia.ts';
@@ -76,6 +77,7 @@ export const generateImageWithGrok = async (prompt: string): Promise<MediaItem> 
   if (!imageUrl) {
     throw new Error('xAI did not return an image URL.');
   }
+  providerResult(imageUrl, 'xAI');
 
   recordUsage({
     provider: 'xai',
@@ -122,7 +124,7 @@ const readGrokVideoState = (payload: any): { url?: string; failed?: string } => 
   const normalized = String(status || '').toLowerCase();
   if (error) return { failed: typeof error === 'string' ? error : error?.message || JSON.stringify(error) };
   if (normalized === 'failed' || normalized === 'expired' || normalized === 'cancelled' || normalized === 'canceled') return { failed: normalized };
-  if (url) return { url };
+  if (url) return { url: providerResult(url, 'xAI') };
   if (normalized === 'completed' || normalized === 'succeeded' || normalized === 'done') return { failed: 'completed but returned no URL' };
   return {};
 };

@@ -880,6 +880,8 @@ export type ChatMessage = {
   toolResponses?: any;
   grounding?: { uri: string; title: string; }[];
   rating?: 'up' | 'down';
+  /** Said by the app, not by the model: there is nothing to rate. */
+  isNotice?: boolean;
   createdAt?: string;
 };
 

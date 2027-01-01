@@ -21,12 +21,13 @@ export type TakePrice = {
 };
 
 /** `seconds`: null when the length is that of a file nobody could measure. `usdPerSecond`: the list price. */
-export const takePrice = ({ spec, usdPerSecond, seconds, follows, resolution }: { spec: VideoModelSpec | undefined; usdPerSecond: number; seconds: number | null; follows: 'audio' | 'video' | null; resolution?: string }): TakePrice => {
+export const takePrice = ({ spec, usdPerSecond, seconds, follows, resolution, images = 0 }: { spec: VideoModelSpec | undefined; usdPerSecond: number; seconds: number | null; follows: 'audio' | 'video' | null; resolution?: string; /** The references it sends. */ images?: number }): TakePrice => {
   const what = follows === 'audio' ? 'its audio' : 'its reference video';
   const isAbove = Boolean(resolution && spec?.pricedAt && !(HEIGHTS[resolution] <= HEIGHTS[spec.pricedAt])); // one that is not in the list can cost more too
   const dearer = isAbove ? `; the price at ${spec!.pricedAt}, ${resolutionName(resolution)} costs more` : '';
   if (seconds === null) return { usd: null, text: `${isAbove ? 'more than ' : ''}US$ ${usdPerSecond} per second (as long as ${what}, whose length is not known${dearer})` };
-  const usd = Math.round(usdPerSecond * seconds * 1e5) / 1e5; // 0.473 × 5 is 2.3649999…, and the Video page says 2.37
-  const length = `${Number(seconds.toFixed(1))} s${follows ? `, as long as ${what}` : ''}`;
+  const extraImages = Math.max(0, images - (spec?.imagesIncluded ?? images));
+  const usd = Math.round((usdPerSecond * seconds + extraImages * (spec?.usdPerExtraImage ?? 0)) * 1e5) / 1e5; // 0.473 × 5 is 2.3649999…, and the Video page says 2.37
+  const length = `${Number(seconds.toFixed(1))} s${follows ? `, as long as ${what}` : ''}${extraImages ? `, ${images} images counting frames: ${spec!.imagesIncluded} included, US$ ${spec!.usdPerExtraImage ?? 0} per extra image` : ''}`;
   return isAbove ? { usd: null, text: `more than US$ ${usd.toFixed(2)} (${length}${dearer})` } : { usd, text: `about US$ ${usd.toFixed(2)} (${length}, list price)` };
 };

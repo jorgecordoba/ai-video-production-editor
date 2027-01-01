@@ -409,7 +409,7 @@ export const handleGenerateShotVideo = async (shotNumber: number, opts: { confir
                     hasEnd: images.some((image) => image.kind === 'end'),
                     referenceCount: images.filter((image) => image.kind === 'reference').length,
                 })
-                : 0);
+                : images.length);
             // Gemini Omni Flash (#71): ticked references over its 6 images are named, not dropped in silence.
             const omniLeftOut = activeForReview === GEMINI_OMNI_FLASH_MODEL
                 ? [...new Map([...asStarted(() => resolveShotFilmingReferences(shot)), ...geminiReferences]

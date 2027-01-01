@@ -1,3 +1,4 @@
+import { providerResult } from '../utils/providerMedia.ts';
 import { httpError } from './providerTasks.ts';
 import { submitPaid } from './paidSubmit.ts';
 import { forItsProject } from './paidMedia.ts';
@@ -138,6 +139,7 @@ export const generateImageWithBytePlusSeedream = async (
       const reason = payload.data?.find((item) => item.error)?.error?.message;
       throw new Error(`BytePlus ${label} returned no image${reason ? `: ${reason}` : '.'}`);
     }
+    urls.forEach((url) => providerResult(url, 'BytePlus'));
     task.complete();
     recordUsage({ provider: 'byteplus', model, kind: refs.length > 0 ? 'edit' : 'image', units: urls.length, unitLabel: 'image', note: `${label} via BytePlus`,
       listed: listedImages(`seedream-${version === '5.5' ? 'v55' : 'v5-pro'}${refs.length ? '-edit' : ''}-fal`, { host: 'byteplus', imageSize: opts?.resolution === '1K' ? '1K' : '2K', images: refs.length }, urls.length) });
@@ -252,6 +254,7 @@ export const generateVideoWithBytePlusSeedance25 = async (
     if (state.status !== 'succeeded' || !videoUrl) {
       throw new Error(state.error?.message ? `BytePlus Seedance failed: ${state.error.message}` : `BytePlus Seedance ended with status ${state.status || 'unknown'}.`);
     }
+    providerResult(videoUrl, 'BytePlus');
     let resolvedDuration = state.duration || (duration > 0 ? duration : 10);
     try { resolvedDuration = await getVideoDuration(videoUrl); } catch { /* keep reported */ }
     task.complete();
@@ -296,6 +299,7 @@ export const collectBytePlusVideoJob = async (pending: RunwayPendingTask, onStat
   if (state.status !== 'succeeded' || !videoUrl) {
     throw new Error(`BytePlus task ${id} ended without a video (${state.error?.message || state.status}).`);
   }
+  providerResult(videoUrl, 'BytePlus');
   let duration = state.duration || pending.duration || 5;
   try { duration = await getVideoDuration(videoUrl); } catch { /* keep reported */ }
   recordUsage({ provider: 'byteplus', model: pending.model || BYTEPLUS_MODELS.SEEDANCE_25, kind: 'video', units: duration, unitLabel: 'second', note: `BytePlus task collected (${id})` });

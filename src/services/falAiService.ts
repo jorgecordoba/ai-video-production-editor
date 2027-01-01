@@ -1,8 +1,8 @@
 import { httpError } from './providerTasks.ts';
-import { isProviderMedia } from '../utils/providerMedia.ts';
+import { isProviderMedia, isProviderResult } from '../utils/providerMedia.ts';
 import { soundExtension } from '../utils/audioReferences.ts';
 import { paidTaskEnder, paidTaskLeft, submitPaid } from './paidSubmit.ts';
-import { isProviderAddress, providerJobUrl } from '../utils/providerJobUrl.ts';
+import { providerJobUrl } from '../utils/providerJobUrl.ts';
 import { MediaItem, type ListedPrice } from '../types';
 import { assertProviderOn } from './modelToggles.ts';
 import { assertNotRemoved } from '../utils/removedModels.ts';
@@ -101,38 +101,41 @@ const clampDurationRange = (value: number | undefined, fallback: number, min: nu
     return Math.min(max, Math.max(min, rounded));
 };
 
-export const collectFalImageUrls = (payload: any): string[] => {
+/** Only what a provider may answer: the address comes from the model, and the next save copies what it names (#270). */
+export const collectFalImageUrls = (payload: any): string[] => falImageUrlsIn(payload).filter(isProviderResult);
+const falImageUrlsIn = (payload: any): string[] => {
     if (!payload) return [];
     if (typeof payload === 'string') return [payload];
-    if (Array.isArray(payload)) return payload.flatMap(collectFalImageUrls);
+    if (Array.isArray(payload)) return payload.flatMap(falImageUrlsIn);
 
     if (typeof payload === 'object') {
         if (typeof payload.url === 'string') return [payload.url];
         if (typeof payload.image_url === 'string') return [payload.image_url];
         if (typeof payload.image === 'string') return [payload.image];
-        if (Array.isArray(payload.images)) return collectFalImageUrls(payload.images);
-        if (Array.isArray(payload.output)) return collectFalImageUrls(payload.output);
-        if (Array.isArray(payload.result)) return collectFalImageUrls(payload.result);
-        if (payload.data) return collectFalImageUrls(payload.data);
+        if (Array.isArray(payload.images)) return falImageUrlsIn(payload.images);
+        if (Array.isArray(payload.output)) return falImageUrlsIn(payload.output);
+        if (Array.isArray(payload.result)) return falImageUrlsIn(payload.result);
+        if (payload.data) return falImageUrlsIn(payload.data);
     }
 
     return [];
 };
 
-const collectFalVideoUrls = (payload: any): string[] => {
+export const collectFalVideoUrls = (payload: any): string[] => falVideoUrlsIn(payload).filter(isProviderResult);
+const falVideoUrlsIn = (payload: any): string[] => {
     if (!payload) return [];
     if (typeof payload === 'string') return [payload];
-    if (Array.isArray(payload)) return payload.flatMap(collectFalVideoUrls);
+    if (Array.isArray(payload)) return payload.flatMap(falVideoUrlsIn);
 
     if (typeof payload === 'object') {
         if (payload.video && typeof payload.video.url === 'string') return [payload.video.url];
         if (typeof payload.url === 'string' && typeof payload.content_type === 'string' && payload.content_type.startsWith('video/')) {
             return [payload.url];
         }
-        if (Array.isArray(payload.videos)) return payload.videos.flatMap(collectFalVideoUrls);
-        if (Array.isArray(payload.output)) return collectFalVideoUrls(payload.output);
-        if (Array.isArray(payload.result)) return collectFalVideoUrls(payload.result);
-        if (payload.data) return collectFalVideoUrls(payload.data);
+        if (Array.isArray(payload.videos)) return payload.videos.flatMap(falVideoUrlsIn);
+        if (Array.isArray(payload.output)) return falVideoUrlsIn(payload.output);
+        if (Array.isArray(payload.result)) return falVideoUrlsIn(payload.result);
+        if (payload.data) return falVideoUrlsIn(payload.data);
     }
 
     return [];
@@ -287,8 +290,8 @@ const runFalQueueInner = async (
         failedChecks = 0;
 
         status = (statusBody.status || status).toUpperCase();
-        if (isProviderAddress(statusBody.response_url, FAL_HOSTS)) responseUrl = statusBody.response_url;
-        if (isProviderAddress(statusBody.status_url, FAL_HOSTS)) statusUrl = statusBody.status_url;
+        responseUrl = providerJobUrl(statusBody.response_url, FAL_HOSTS, responseUrl);
+        statusUrl = providerJobUrl(statusBody.status_url, FAL_HOSTS, statusUrl);
         if (statusBody.error) {
             throw new Error(`FAL Queue error: ${statusBody.error}`);
         }
@@ -416,7 +419,7 @@ const collectFalOutput = async (pending: RunwayPendingTask, onStatus?: (message:
         throw new Error(`fal job ${requestId} ended without a result (${state?.error || status}).`);
     }
     if (status !== 'COMPLETED') throw waitRanOut('fal', label, requestId, status || undefined);
-    return ask(providerJobUrl(isProviderAddress(pending.responseUrl, FAL_HOSTS) ? pending.responseUrl : state?.response_url, FAL_HOSTS, jobUrl));
+    return ask(providerJobUrl(pending.responseUrl, FAL_HOSTS, providerJobUrl(state?.response_url, FAL_HOSTS, jobUrl)));
 };
 
 /**

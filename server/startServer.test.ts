@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
+import { ffmpegProblem, installedFfmpegProblem } from '../scripts/check-ffmpeg.mjs';
 import { needsBuild } from '../scripts/start-server.mjs';
 
 test('it builds when a build is missing or older than its sources', (t) => {
@@ -37,4 +38,15 @@ test('the server ends when its terminal is closed (#160)', { skip: process.platf
   const ended = new Promise((resolve) => { server.once('exit', (code, signal) => resolve([code, signal])); });
   server.kill('SIGHUP');
   assert.deepEqual(await ended, [0, null]);
+});
+
+test('an FFmpeg that is not the one the app was made with is not started (#279)', (t) => {
+  assert.equal(installedFfmpegProblem(), null, 'the one that npm installed');
+  const folder = mkdtempSync(join(tmpdir(), 'studio-ffmpeg-'));
+  t.after(() => rmSync(folder, { recursive: true, force: true }));
+  const other = join(folder, 'ffmpeg');
+  assert.equal(ffmpegProblem(other), null, 'there is none');
+  writeFileSync(other, 'another program');
+  assert.match(ffmpegProblem(other, 'linux-x64')!, /not the one this app was made with[\s\S]*npm install/);
+  assert.match(ffmpegProblem(other, 'plan9-x64')!, /not the one/);
 });

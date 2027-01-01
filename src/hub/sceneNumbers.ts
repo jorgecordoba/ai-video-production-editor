@@ -20,13 +20,9 @@ export const parseSceneListInput = (input: string, maxSceneNumber: number) => {
                 invalidTokens.push(token);
                 return;
             }
-            for (let value = start; value <= end; value += 1) {
-                if (value > maxSceneNumber) {
-                    outOfRange.push(value);
-                } else {
-                    sceneNumbers.push(value);
-                }
-            }
+            // A range can be written in a project by anybody: the numbers that no scene has are not counted one by one (#278).
+            if (end > maxSceneNumber) outOfRange.push(end);
+            for (let value = start; value <= Math.min(end, maxSceneNumber); value += 1) sceneNumbers.push(value);
             return;
         }
 

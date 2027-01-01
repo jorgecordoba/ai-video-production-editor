@@ -216,3 +216,14 @@ test('a folder the user takes out of the list is asked about again (#87)', async
   await outputs.allow(two);
   assert.deepEqual(asked, [one, one, two]);
 });
+
+test('a yes is kept for the folder that was shown, not for where its name leads by then (#272)', async (t) => {
+  const { dir, folder, asked, make } = setup(t);
+  const [shown, other] = [folder('shown'), folder('other')];
+  fs.symlinkSync(other, path.join(dir, 'link'));
+  const folders = make();
+  folders.rememberReal(shown);
+  assert.deepEqual(folders.list(), [shown]);
+  await folders.allow(path.join(dir, 'link'));
+  assert.equal(asked.length, 1);
+});

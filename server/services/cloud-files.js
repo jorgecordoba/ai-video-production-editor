@@ -6,7 +6,7 @@ const crypto = require('crypto');
 const nodeFs = require('fs');
 const path = require('path');
 const { assertBinaryTarget, ownFilePath } = require('./project-file');
-const { resolveProjectTarget } = require('./project-paths');
+const { openPlainFile, resolveProjectTarget } = require('./project-paths');
 const { realPathOf } = require('./file-access');
 
 const fs = nodeFs.promises;
@@ -24,8 +24,12 @@ const fingerprints = new Map();
 const fingerprintProjectFile = async (rootPath, relativePath) => {
   const real = await ownFilePath(rootPath, relativePath);
   if (!real) return null;
+  // One open file from the check to the last byte: its name can become a link to a private file (#272).
+  const { file, stats } = await openPlainFile(real, { notAFile: `${relativePath} is not a file.` });
+  try { return await fingerprintOpenFile(file, stats, real, relativePath); } finally { await file.close().catch(() => undefined); }
+};
+const fingerprintOpenFile = async (file, stats, real, relativePath) => {
   const keyOf = (stats) => JSON.stringify([real, stats.ino, stats.size, stats.mtimeMs, stats.ctimeMs]);
-  const stats = await fs.stat(real);
   if (stats.size > MAX_FILE) return { size: stats.size, md5: '', dropbox: '' };
   const key = keyOf(stats);
   const known = fingerprints.get(key);
@@ -36,7 +40,7 @@ const fingerprintProjectFile = async (rootPath, relativePath) => {
   let block = crypto.createHash('sha256');
   let inBlock = 0;
   let size = 0;
-  for await (const chunk of nodeFs.createReadStream(real, { highWaterMark: 1024 * 1024 })) {
+  for await (const chunk of file.createReadStream({ highWaterMark: 1024 * 1024, autoClose: false })) {
     md5.update(chunk);
     size += chunk.length;
     if (size > MAX_FILE) throw new Error(`${relativePath} is still growing.`);

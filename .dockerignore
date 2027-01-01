@@ -12,6 +12,7 @@
 !server
 !public
 !scripts/build-server.js
+!scripts/check-ffmpeg.mjs
 **/.env*
 **/*.test.ts
 **/*.test.js

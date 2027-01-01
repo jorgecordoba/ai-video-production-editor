@@ -4,6 +4,8 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY . .
+# npm ci does not check the FFmpeg that ffmpeg-static downloads.
+RUN node scripts/check-ffmpeg.mjs
 RUN node node_modules/vite/bin/vite.js build && NODE_ENV=production node scripts/build-server.js
 # The rest is inside dist and dist-server already.
 RUN mkdir -p /out/node_modules/@hono \

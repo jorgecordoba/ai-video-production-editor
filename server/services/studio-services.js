@@ -15,7 +15,7 @@ const { pathToFileURL } = require('url');
 const { randomUUID } = require('crypto');
 const { spawn } = require('child_process');
 const { readMediaFacts } = require('./media-facts');
-const { prepareVideoProxy, resolveSourcePath, setFileGuard, ffmpegBinaryPath } = require('./ffmpeg-handler');
+const { exportMasterOf, prepareVideoProxy, resolveSourcePath, setFileGuard, ffmpegBinaryPath } = require('./ffmpeg-handler');
 const { isMockFile } = require('./mock/mock-media');
 const { resolveProjectTarget, openPlainFile } = require('./project-paths');
 const { createFileAccess, hostNameOf, isLoopback, realPathOf } = require('./file-access');
@@ -175,6 +175,9 @@ const createStudioServices = ({ ipc, dataFolder, openRoots, documents, providerM
     }),
   });
 
+  /** Originals of clips that a film may be made with, after a yes: until the server stops. */
+  const originals = new Set();
+
   /** What may be read by its path: only what is in a folder the user opened, or after a yes. */
   const reading = {
     ...fileAccess,
@@ -183,8 +186,54 @@ const createStudioServices = ({ ipc, dataFolder, openRoots, documents, providerM
       let real = '';
       try { real = fsSync.realpathSync(file); } catch { /* missing */ }
       if ((!real || isInRoots(real)) && fileAccess.isOpened(file)) return;
-      if (!real || !isInRoots(real) || ![askAboutAgentFiles, allowLinks].some((consent) => consent.allows({ real }))) throw new Error('This file is outside the project and the folders you opened.');
+      if (!real || !isInRoots(real) || !(originals.has(real) || [askAboutAgentFiles, allowLinks].some((consent) => consent.allows({ real })))) throw new Error('This file is outside the project and the folders you opened.');
     },
+  };
+
+  const mayRead = (file) => { try { reading.assertReadable(file); return true; } catch { return false; } };
+  const MOST_SHOWN = 15;
+  /**
+   * A film is made with the original of a clip when it is better than the copy in the project, which is what the preview shows. One outside
+   * the project can be any video of this computer (#268), so the user chooses. `outside`: the addresses that came with the project, which
+   * are asked about also in a folder that is open. Gives back the project to export, without what was not allowed, or null for no film.
+   */
+  const allowOriginals = async (folderPath, project, outside, sender, signal) => {
+    const named = new Set(Array.isArray(outside) ? outside : []);
+    const used = new Set((Array.isArray(project?.timelineClips) ? project.timelineClips : []).map((clip) => clip?.mediaId));
+    const wanted = new Map(); // address → where it is
+    const places = new Map(); // address → the file it leads to now: the film takes that one, wherever a link leads later
+    for (const item of Array.isArray(project?.mediaItems) ? project.mediaItems : []) {
+      if (!item || !used.has(item.id) || places.has(item.sourceUrl)) continue;
+      const file = exportMasterOf(folderPath, item);
+      if (!file) continue;
+      try { fileAccess.assertReadable(file); } catch { continue; } // private, or on another computer: never used
+      const real = await fs.realpath(file).catch(() => null);
+      if (!real || !isInRoots(real) || !(named.has(item.sourceUrl) || originals.has(real) || !mayRead(file))) continue;
+      places.set(item.sourceUrl, real);
+      if (!originals.has(real)) wanted.set(item.sourceUrl, { file, real });
+    }
+    const withPlaces = () => ({ ...project, mediaItems: project.mediaItems.map((item) => {
+      const real = item && places.get(item.sourceUrl);
+      return real ? { ...item, sourceUrl: originals.has(real) ? pathToFileURL(real).href : undefined } : item;
+    }) });
+    if (!places.size) return project;
+    if (!wanted.size) return withPlaces();
+    // Once each: many ways to write one address must not hide the names of the others.
+    const files = [...new Map([...wanted.values()].map((entry) => [entry.real, entry])).values()].map(({ file, real }) => ({ real, line: file === real ? file : `${file} (leads to ${real})` }));
+    const byFolder = new Map();
+    for (const entry of files) byFolder.set(path.dirname(entry.real), [...(byFolder.get(path.dirname(entry.real)) ?? []), entry]);
+    const groups = files.length <= MOST_SHOWN ? files.map((entry) => [entry.line, [entry]]) : [...byFolder].map(([folder, inside]) => [`${folder} (${inside.length} file${inside.length === 1 ? '' : 's'})`, inside]);
+    const shown = groups.filter(([line]) => escaped(line).length <= 1000).slice(0, MOST_SHOWN); // a yes is only for what was read
+    const answer = !shown.length || await askUser(sender, {
+      buttons: ['Cancel export', 'Export'],
+      title: 'Original files outside the project',
+      message: 'By default, Export uses the copies inside the project. Tick the box below to use these original files instead (only if you trust them):',
+      detail: `${shown.map(([line]) => `- ${escaped(line)}`).join('\n')}${shown.length < groups.length ? `\n\nAnd ${groups.length - shown.length} more (those always use the project copies).` : ''}`,
+      checkboxLabel: 'Use the original files listed above',
+    });
+    if (!answer || signal?.aborted) return null;
+    if (answer === 'checked') for (const [, inside] of shown) for (const { real } of inside) if (await fs.realpath(real).catch(() => null) === real) originals.add(real);
+    return withPlaces();
   };
 
   const isOpenedOutput = ({ path: folder, real }) => [folder, real].every((name) => fileAccess.isOpened(name, { isFolder: true }));
@@ -223,8 +272,8 @@ const createStudioServices = ({ ipc, dataFolder, openRoots, documents, providerM
     await assertSameFolder(folder);
     // Not asked again when the files are saved.
     // Both names: a new folder below a link does not exist yet, so the app could not tell where it leads.
-    if (context.isProject) [folder.path, folder.real].forEach(fileAccess.allowFolder);
-    else await outputFolders.remember(folder.path);
+    if (context.isProject) [folder.path, folder.real].forEach((name) => fileAccess.allowFolder(name, folder.real));
+    else outputFolders.rememberReal(folder.real);
   };
 
   /** Every web request of the page, redirects included, and those of the local AI bridge. */
@@ -381,7 +430,7 @@ const createStudioServices = ({ ipc, dataFolder, openRoots, documents, providerM
   /** The project each window has open. */
   const openProjects = new WeakMap();
   const setOpenProject = async (sender, folderPath) => { const real = await realFolderOf(path.resolve(folderPath)).catch(() => ''); if (sender) openProjects.set(sender, real); };
-  studioMcp.setFileGuard(fileAccess, allowAgentFiles, allowAgentOutput, (sender, real) => openProjects.get(sender) === real);
+  studioMcp.setFileGuard({ ...fileAccess, isInRoots }, allowAgentFiles, allowAgentOutput, (sender, real) => openProjects.get(sender) === real);
 
   const isBelowFolder = (file, folder) => Boolean(folder) && path.relative(folder, file) !== '' && !path.relative(folder, file).startsWith('..') && !path.isAbsolute(path.relative(folder, file));
   /** `folder/name` with the links of the folder followed; the file itself may not be there yet. */
@@ -625,7 +674,7 @@ const createStudioServices = ({ ipc, dataFolder, openRoots, documents, providerM
     await assertMayReplaceProject(folderPath);
     await ownFolders(folderPath);
     if (await realFolderOf(path.resolve(folderPath)) !== real) throw new Error('This folder was changed for another one meanwhile. Choose it again.');
-    fileAccess.allowFolder(folderPath); // a new project of the user
+    fileAccess.allowFolder(folderPath, real); // a new project of the user
     if (!fsSync.existsSync(projectFilePath(folderPath))) await saveSeen(event.sender, folderPath, await savesOf(folderPath)); // there may have been another one here
     return { ok: true };
   });
@@ -682,17 +731,21 @@ const createStudioServices = ({ ipc, dataFolder, openRoots, documents, providerM
   /** `ask`: the user is opening it. The Library and the update check read projects too, and never ask. */
   ipc.handle('project:load', async (event, { folderPath, ask }) => {
     await allowComputers(event, fileAccess.unknownComputerOf(folderPath), { mayAsk: ask, what: 'project' });
+    // The folder that is read is the one that is opened: its name can become a link to another one meanwhile (#272).
+    const real = await realFolderOf(path.resolve(folderPath));
+    fileAccess.assertReadable(path.join(real, PROJECT_FILE_NAME));
     // Not a project: nothing to look through, and reading it fails below.
-    const isProject = await holdsProject(folderPath, [PROJECT_FILE_NAME, PROJECT_FILE_BACKUP_NAME]);
+    const isProject = await holdsProject(real, [PROJECT_FILE_NAME, PROJECT_FILE_BACKUP_NAME]);
     const links = isProject ? await findLinks(folderPath) : { links: [], incomplete: true };
     await allowComputers(event, computersOf(links.links, fileAccess), { mayAsk: ask, what: 'project' });
     if (isProject && links.incomplete) await allowUncheckedLinks(event, folderPath, { mayAsk: ask });
     const hasLinksOutside = await someLeaves(folderPath, links);
     // Not in the middle of a save or a pull, and with the count of that moment: another window can save during the questions below.
-    const { count, opened, taskJournals } = await inTurn(folderPath, async () => ({ count: await savesOf(folderPath), opened: await openProjectFile(folderPath), taskJournals: await readTaskJournals(folderPath) }));
+    const { count, opened, taskJournals } = await inTurn(folderPath, async () => ({ count: await savesOf(folderPath), opened: await openProjectFile(real), taskJournals: await readTaskJournals(real) }));
     const { project, recovered } = opened;
     await allowComputers(event, fileAccess.unknownComputers([project, taskJournals]), { mayAsk: ask, what: 'project' });
-    fileAccess.allowFolder(folderPath);
+    if (await realFolderOf(path.resolve(folderPath)) !== real) throw new Error('This folder was changed for another one while it was opened. Open it again.');
+    fileAccess.allowFolder(folderPath, real);
     if (ask && hasLinksOutside) await linksOutside(folderPath, links).then((found) => allowLinks(found.filter(({ real }) => isInRoots(real)), event.sender)).catch(() => undefined); // a no: it opens without them
     if (ask) await setOpenProject(event.sender, folderPath);
     // A window that had it goes on with what it had until it says otherwise (project:adoptProject): this opening can still be dropped.
@@ -853,15 +906,20 @@ const createStudioServices = ({ ipc, dataFolder, openRoots, documents, providerM
     try { return await file.readFile(); } finally { await file.close(); }
   });
 
-  ipc.handle('project:prepareVideoForEditing', async (_event, { filePath, fileName }) => {
+  const stoppingProxies = new Set();
+  ipc.handle('project:prepareVideoForEditing', async (event, { filePath, fileName }) => {
     reading.assertReadable(filePath);
     const cacheRoot = path.join(dataFolder, 'media-cache', 'video-proxies');
     const sourcePath = path.resolve(filePath);
-    const sourceInfo = await prepareVideoProxy({
+    // Nobody waits for it after the page is closed, nor when the app closes.
+    const stop = new AbortController();
+    stoppingProxies.add(stop);
+    const sourceInfo = await untilRendererResets(event.sender, () => stop.abort(), () => prepareVideoProxy({
       sourcePath,
       cacheRoot,
       fileName,
-    });
+      signal: stop.signal,
+    })).finally(() => stoppingProxies.delete(stop));
     const proxyPath = sourceInfo.proxyPath;
 
     return {
@@ -878,7 +936,7 @@ const createStudioServices = ({ ipc, dataFolder, openRoots, documents, providerM
     return openFolder(folderPath);
   });
 
-  const filmExports = registerFilmExportIpc(ipc, { dataFolder, assertFolderThere });
+  const filmExports = registerFilmExportIpc(ipc, { dataFolder, assertFolderThere, allowOriginals });
   registerPricePagesIpc(ipc);
 
   ipc.handle('project:exportStoryboardPdf', async (event, { folderPath, defaultFileName, html }) => {
@@ -1034,6 +1092,7 @@ const createStudioServices = ({ ipc, dataFolder, openRoots, documents, providerM
     /** Resolves when the agents have ended: an app that quits does not wait for it. */
     dispose: () => {
       filmExports.stopAll();
+      for (const stop of stoppingProxies) stop.abort();
       const stopping = Promise.all([localAgents.dispose(), agentWriter.dispose()]);
       localAi.dispose();
       if (comfyProcess && !comfyProcess.killed) comfyProcess.kill('SIGTERM');

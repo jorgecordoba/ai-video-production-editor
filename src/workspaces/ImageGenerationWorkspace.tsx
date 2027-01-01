@@ -1,3 +1,4 @@
+import { fileDownload } from '../utils/imageLink';
 import { addressNumber, quotedName } from '../utils/quotedName.ts';
 import { allowLibraryItem } from '../mcp/libraryItem';
 import { backend } from '../backend/client.ts';
@@ -35,7 +36,7 @@ import { RUNWAY_CREDITS_USAGE_MODEL } from '../services/runwayVideoPricing';
 import { formatSmartModelEta, routeSmartModel, type SmartModelCandidate, type SmartModelRoute } from '../utils/smartModelRouter';
 import { structurePromptForModel } from '../utils/modelPromptGuides';
 import { pickImageModel } from '../utils/modelAutoSelect';
-import { agentMediaUrl } from '../utils/libraryImages';
+import { agentMediaUrl, isOfferableLibraryUrl } from '../utils/libraryImages';
 import { getProductionFormat, type ProductionFormatId } from '../data/productionFormats';
 import { adaptPromptForModel } from '../services/promptStyle';
 import PromptPreview from '../components/PromptPreview';
@@ -2612,6 +2613,8 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
   const filteredLibraryAssets = useMemo(() => {
     const term = librarySearch.trim().toLowerCase();
     return libraryAssets.filter((asset) => {
+      // A project that is not open has not been asked about the sites it loads from.
+      if (asset.url && !isOfferableLibraryUrl(asset.url, asset.origin, asset.projectPath)) return false;
       if (
         term &&
         !asset.name.toLowerCase().includes(term) &&
@@ -4610,7 +4613,7 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
                                     <p className="text-[10px] text-indigo-300">{item.generatedBy}</p>
                                   )}
                                 </div>
-                                <a href={item.url} download className="app-button app-secondary text-xs">
+                                <a {...fileDownload(item.url)} className="app-button app-secondary text-xs">
                                   <DownloadIcon className="w-4 h-4" />
                                   Download
                                 </a>
@@ -4832,8 +4835,8 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
                               ) : (
                                 <span className="text-[10px] text-gray-500">Image only</span>
                               )}
-                              {asset.url && (
-                                <a href={asset.url} download className="app-button app-tertiary text-xs">
+                              {fileDownload(asset.url) && (
+                                <a {...fileDownload(asset.url)} className="app-button app-tertiary text-xs">
                                   <DownloadIcon className="w-4 h-4" />
                                   Download
                                 </a>

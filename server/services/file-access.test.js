@@ -240,3 +240,18 @@ test('a folder picked only as a place is not opened to agents (#257)', (t) => {
   assert.equal(access.isOpened('\\\\nas\\films\\one\\a.mp4'), true);
   assert.equal(access.isOpened('\\\\nas\\films\\a.mp4'), false);
 });
+
+test('only the numbers of this computer count as it, and a folder is opened where it led when it was checked (#268, #272)', { skip: process.platform === 'win32' }, (t) => {
+  const { access } = make(t, { platform: 'linux' });
+  assert.deepEqual(access.unknownComputers(['http://127.0.0.1:8188/a', 'http://127.9.9.9/a']), []);
+  assert.notEqual(access.unknownNetworkHost('http://127.evil.local/a'), '');
+  for (const name of ['10.evil.example', '192.168.evil.example', '172.16.evil.example']) assert.deepEqual(access.unknownComputers([`http://${name}/a`]), [], `${name} is of the internet`);
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'avs-real-')));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  for (const name of ['shown', 'other']) fs.mkdirSync(path.join(dir, name));
+  fs.symlinkSync(path.join(dir, 'other'), path.join(dir, 'link')); // it led to "shown" when the user was asked
+  access.allowFolder(path.join(dir, 'link'), path.join(dir, 'shown'));
+  assert.equal(access.isOpened(path.join(dir, 'shown', 'a.png')), true);
+  assert.equal(access.isOpened(path.join(dir, 'other'), { isFolder: true }), false);
+  assert.equal(access.isOpened(path.join(dir, 'link'), { isFolder: true }), false);
+});

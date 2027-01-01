@@ -185,3 +185,20 @@ test('a pull that cannot put back a file it moved away stops, and writes no proj
   assert.equal(fs.readFileSync(inMedia('a.png'), 'utf8'), 'old');
   assert.ok(fs.existsSync(staged) && fs.existsSync(path.join(folder, 'conflicts/assets_s/media/b.png')));
 });
+
+test('a file changed for a link after its check is not read for the cloud copy (#272)', { skip: process.platform === 'win32' }, async (t) => {
+  const folder = fs.realpathSync(project(t));
+  const file = path.join(folder, 'media', 'a.png');
+  const secret = path.join(folder, 'secret');
+  fs.writeFileSync(file, 'picture');
+  fs.writeFileSync(secret, 'private');
+  const stat = fs.promises.stat;
+  let isSwapped = false;
+  t.mock.method(fs.promises, 'stat', async (name, ...rest) => {
+    const found = await stat(name, ...rest);
+    if (!isSwapped && name === file) { isSwapped = true; fs.unlinkSync(file); fs.symlinkSync(secret, file); }
+    return found;
+  });
+  await assert.rejects(fingerprintProjectFile(folder, 'media/a.png'));
+  assert.ok(isSwapped);
+});

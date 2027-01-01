@@ -6,7 +6,7 @@ import type { MediaItem } from '../types';
 import { backend } from '../backend/client.ts';
 import { handoffOf, type FilmProject, type ResolveFormat } from '../utils/resolveFiles.ts';
 import { DEFAULT_FILM_SETTINGS, filmName, normalizeFilmSettings, type FilmSettings } from '../utils/filmSettings.ts';
-import { savedFileUrl } from './projectService';
+import { isLeftOutside, savedFileUrl } from './projectService.ts';
 import { startTask } from './taskCenter.ts';
 
 export type FilmJob = {
@@ -62,6 +62,9 @@ export const writeResolveFile = async (format: ResolveFormat, project: FilmProje
 const api = () => backend().project;
 export const canExportFilm = () => Boolean(api()?.exportFilm);
 
+/** Originals that came with the project and are outside it: the server asks before the film is made with them (#268). */
+const originalsOutside = (items: MediaItem[]) => [...new Set(items.flatMap(({ url, sourceUrl }) => (sourceUrl && sourceUrl !== url && isLeftOutside(sourceUrl) ? [sourceUrl] : [])))];
+
 /** Exports the timeline as it is now. It never throws: how it ended is in the state it returns. */
 export const exportFilm = async (project: FilmProject): Promise<FilmJob> => {
   if (runningId) return { status: 'error', percent: 0, error: 'A film is already being exported.' };
@@ -83,7 +86,8 @@ export const exportFilm = async (project: FilmProject): Promise<FilmJob> => {
   try {
     const { timelineClips, timelineTracks } = project;
     const mediaItems = withSavedFiles(project.mediaItems, project.projectPath);
-    const result = await files.exportFilm({ folderPath: project.projectPath, project: { mediaItems, timelineClips, timelineTracks }, settings: { filename: name, width, height, fps, quality }, jobId });
+    const outside = originalsOutside(mediaItems);
+    const result = await files.exportFilm({ folderPath: project.projectPath, project: { mediaItems, timelineClips, timelineTracks }, settings: { filename: name, width, height, fps, quality }, jobId, ...(outside.length ? { outside } : {}) });
     if (result.ok) {
       task.complete(`Saved: ${result.outputPath}`);
       return end({ status: 'done', percent: 100, outputPath: result.outputPath, seconds: result.seconds });

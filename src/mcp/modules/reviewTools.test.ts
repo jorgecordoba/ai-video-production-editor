@@ -109,3 +109,17 @@ test('requests HTML escapes user text', async () => {
     mcp.dispose();
   }
 });
+
+test('a markup is an image by its bytes, not by its name (#268)', async () => {
+  const { ctx } = context();
+  const mcp = await createMcpHarness(ctx);
+  const original = globalThis.fetch;
+  globalThis.fetch = (async () => new Response(new TextEncoder().encode('secret words'))) as typeof fetch;
+  try {
+    const refused = await mcp.call('review_set_annotation', { shotNumber: 1, assetType: 'image', imageUrl: 'https://example.com/a.png' });
+    assert.deepEqual([refused.ok, refused.message], [false, 'The markup must be a PNG, JPEG, WebP, GIF or AVIF image.']);
+  } finally {
+    globalThis.fetch = original;
+    mcp.dispose();
+  }
+});

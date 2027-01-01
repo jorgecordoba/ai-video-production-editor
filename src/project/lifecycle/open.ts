@@ -15,6 +15,7 @@ import {
 import { isKnownCloudLink } from '../../utils/cloudLink';
 import { unsavedDeliveries } from '../../utils/runwayTaskJournal';
 import { readOnlyMessage, recoveredMessage } from '../../utils/projectVersion';
+import { allowSites } from '../../utils/projectSites.ts';
 import { unopenedMessage } from '../../utils/unopenedPaths.ts';
 import { otherProjectInFolderMessage } from '../../utils/projectFolder';
 import { NO_KEPT_FIELDS } from '../../utils/unknownFields';
@@ -169,6 +170,9 @@ export const handleLoadProject = async (folderOverride?: string, leavingConfirme
     }
 };
 
+/** The user said no to the sites of a project: not a failure, so no window says it. */
+const NOT_WANTED = 'The project was not opened, and nothing was loaded from the internet.';
+
 /** `replaced`: a pull changed the open project on disk, so it is read again also when another one waits to open. */
 export const readAndOpenProject = async (folderPath: string, request: number, onError?: (message: string) => void, replaced = false): Promise<boolean> => {
     const requests = openRequestsRef.current;
@@ -181,6 +185,10 @@ export const readAndOpenProject = async (folderPath: string, request: number, on
         const project = await loadProjectFromFolder(folderPath, { ask: true });
         // Another project was asked for while this one was read: that one stays, or is about to open.
         if (!isNewest()) return false;
+        if (!allowSites(folderPath, project, (text) => window.confirm(text))) {
+            onError?.(NOT_WANTED);
+            return false;
+        }
         // Everything that can fail on a damaged project comes before the first change (#80).
         const opened = prepareOpenedProject(project, {
             storyBible: INITIAL_BIBLE,
@@ -400,7 +408,7 @@ export const openAfterLeaving = async (path?: string, request?: number) => {
     try {
         // From the Project menu with a project open the dialog is not showing: say it there instead.
         const gateShowing = !getProjectPath() || projectDialog !== null;
-        const opened = await handleLoadProject(path, true, { request, onError: gateShowing ? setProjectGateError : (message) => alert(message) });
+        const opened = await handleLoadProject(path, true, { request, onError: gateShowing ? setProjectGateError : (message) => { if (message !== NOT_WANTED) alert(message); } });
         if (opened) setProjectDialog(null);
         return opened;
     } finally {

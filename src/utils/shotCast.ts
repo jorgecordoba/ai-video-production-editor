@@ -210,7 +210,9 @@ export const withoutCastIdentityCopies = <T extends { name?: string; purpose?: s
  * into a shot's saved video prompt (it named context picks, sometimes characters not in the shot).
  */
 export const stripContinuityAnchorClauses = (prompt: string) =>
-  prompt.replace(/\.*\s*Continuity anchors: preserve [^\n]*? across the shot\./g, '.').replace(/^\.\s*/, '').trim();
+  // What comes before it is removed in a second step: looked for from each of its dots, a long run of them takes minutes (#278).
+  prompt.split(/Continuity anchors: preserve [^\n]{0,5000}? across the shot\./)
+    .map((part, index, parts) => (index < parts.length - 1 ? part.trimEnd().replace(/(?<!\.)\.+$/, '') : part)).join('.').replace(/^\.\s*/, '').trim();
 
 /**
  * The prompt already tells the model about the end frame (#27): the sentence Filming adds, in

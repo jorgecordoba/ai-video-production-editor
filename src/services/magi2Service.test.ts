@@ -63,13 +63,13 @@ test('Sand AI bodies: start frame (+ end frame) or references, never both, no wa
 });
 
 test('WaveSpeed requests: image-to-video and reference-to-video', () => {
-  const i2v = buildWaveSpeedRequest('p', { image: png, aspectRatio: '21:9', duration: 2 }, { image: 'https://w/a.png' });
+  const i2v = buildWaveSpeedRequest('p', { image: png, aspectRatio: '21:9', duration: 2 }, { image: 'https://w.example.com/a.png' });
   assert.equal(i2v.path, 'sand-ai/magi-2/image-to-video');
   assert.equal(i2v.body.duration, 4);
   assert.equal('aspect_ratio' in i2v.body, false, '21:9 is not offered for image-to-video');
-  const ref = buildWaveSpeedRequest('p', { referenceVideo: clay, aspectRatio: '21:9' }, { referenceVideo: 'https://w/v.mp4' });
+  const ref = buildWaveSpeedRequest('p', { referenceVideo: clay, aspectRatio: '21:9' }, { referenceVideo: 'https://w.example.com/v.mp4' });
   assert.equal(ref.path, 'sand-ai/magi-2/reference-to-video');
-  assert.deepEqual(ref.body.videos, ['https://w/v.mp4']);
+  assert.deepEqual(ref.body.videos, ['https://w.example.com/v.mp4']);
   assert.equal(ref.body.aspect_ratio, '21:9');
 });
 
@@ -79,11 +79,11 @@ test('Sand AI run: upload, one submit, poll until succeeded', async () => {
   const { f, calls } = mockFetch((call, i) => {
     if (call.url.endsWith('/v1/assets')) return json({ id: `as${i}` });
     if (call.url.endsWith('/tasks') && call.init?.method === 'POST') return json({ id: 'task-1' });
-    if (call.url.endsWith('/tasks/task-1')) return calls.filter((c) => c.url.endsWith('/tasks/task-1')).length < 2 ? json({ status: 'running' }) : json({ status: 'succeeded', content: { video_url: 'https://cdn/x.mp4' } });
+    if (call.url.endsWith('/tasks/task-1')) return calls.filter((c) => c.url.endsWith('/tasks/task-1')).length < 2 ? json({ status: 'running' }) : json({ status: 'succeeded', content: { video_url: 'https://cdn.example.com/x.mp4' } });
     return json({}, 404);
   });
   const result = await runMagi2('a dolly in', { image: png, referenceVideo: clay, duration: 6 }, { fetch: f, sleep: async () => {}, pollMs: 0 });
-  assert.equal(result.url, 'https://cdn/x.mp4');
+  assert.equal(result.url, 'https://cdn.example.com/x.mp4');
   assert.equal(result.host, 'sandai');
   assert.equal(calls.filter((c) => c.url.endsWith('/v1/assets')).length, 2);
   const submit = calls.find((c) => c.init?.method === 'POST' && c.url.endsWith('/tasks'))!;
@@ -97,19 +97,19 @@ test('WaveSpeed run: signed upload without auth, submit, poll outputs', async ()
   store.clear();
   store.set(WAVESPEED_API_KEY_STORAGE_KEY, 'ws-test');
   const { f, calls } = mockFetch((call) => {
-    if (call.url.endsWith('/media/uploads')) return json({ data: { download_url: 'https://w/start.png', upload: { method: 'PUT', url: 'https://signed/put', headers: { 'Content-Type': 'image/png' } } } });
-    if (call.url === 'https://signed/put') return new Response(null, { status: 200 });
+    if (call.url.endsWith('/media/uploads')) return json({ data: { download_url: 'https://w.example.com/start.png', upload: { method: 'PUT', url: 'https://signed.example.com/put', headers: { 'Content-Type': 'image/png' } } } });
+    if (call.url === 'https://signed.example.com/put') return new Response(null, { status: 200 });
     if (call.url.endsWith('/image-to-video')) return json({ data: { id: 'pred-9' } });
-    if (call.url.endsWith('/predictions/pred-9/result')) return json({ data: { status: 'completed', outputs: ['https://w/out.mp4'] } });
+    if (call.url.endsWith('/predictions/pred-9/result')) return json({ data: { status: 'completed', outputs: ['https://w.example.com/out.mp4'] } });
     return json({}, 404);
   });
   const result = await runMagi2('walk', { image: png, duration: 5 }, { fetch: f, sleep: async () => {}, pollMs: 0 });
-  assert.equal(result.url, 'https://w/out.mp4');
+  assert.equal(result.url, 'https://w.example.com/out.mp4');
   assert.equal(result.host, 'wavespeed');
-  const put = calls.find((c) => c.url === 'https://signed/put')!;
+  const put = calls.find((c) => c.url === 'https://signed.example.com/put')!;
   assert.equal('Authorization' in ((put.init!.headers || {}) as Record<string, string>), false);
   const submit = JSON.parse(String(calls.find((c) => c.url.endsWith('/image-to-video'))!.init!.body));
-  assert.equal(submit.image, 'https://w/start.png');
+  assert.equal(submit.image, 'https://w.example.com/start.png');
 });
 
 test('a submit that fails in transit is not resent', async () => {
@@ -148,10 +148,10 @@ test('MAGI-2 jobs (review 4, #15): announced when accepted, hiccups asked again,
       n += 1;
       if (n === 1) throw new TypeError('offline');
       if (n === 2) return json({}, 503);
-      return json({ status: 'succeeded', content: { video_url: 'https://sand/v.mp4' } });
+      return json({ status: 'succeeded', content: { video_url: 'https://sand.example.com/v.mp4' } });
     });
     const result = await runMagi2('p', { duration: 6 }, { fetch: flaky.f, sleep: noSleep, pollMs: 0 });
-    assert.equal(result.url, 'https://sand/v.mp4');
+    assert.equal(result.url, 'https://sand.example.com/v.mp4');
     assert.equal(flaky.calls.filter((c) => c.url.endsWith('/tasks')).length, 1, 'submitted once');
     const started = events[0] as { type: string; task: { taskId: string; provider: string; statusUrl: string; duration: number } };
     assert.equal(started.type, 'started');
@@ -176,7 +176,7 @@ test('MAGI-2 jobs (review 4, #15): announced when accepted, hiccups asked again,
 
     // Collect: done → URL; running or unreachable → kept; failed or gone → not kept.
     const pending = { taskId: 'ws-1', provider: 'magi2' as const, statusUrl: wsStatusUrl, kind: 'video' as const, label: 'MAGI-2 · WaveSpeed', startedAt: '2026-12-12T10:00:00Z' };
-    assert.equal(await checkMagi2Job(pending, { fetch: mockFetch(() => json({ data: { status: 'completed', outputs: ['https://ws/v.mp4'] } })).f }), 'https://ws/v.mp4');
+    assert.equal(await checkMagi2Job(pending, { fetch: mockFetch(() => json({ data: { status: 'completed', outputs: ['https://ws.example.com/v.mp4'] } })).f }), 'https://ws.example.com/v.mp4');
     for (const reply of [() => json({ data: { status: 'processing' } }), () => { throw new TypeError('offline'); }, () => json({}, 401)]) {
       await assert.rejects(checkMagi2Job(pending, { fetch: mockFetch(reply).f }), (error: unknown) => (error as { name?: string }).name === 'TaskStillRunningError');
     }
@@ -188,4 +188,33 @@ test('MAGI-2 jobs (review 4, #15): announced when accepted, hiccups asked again,
   } finally {
     stop();
   }
+});
+
+test('the answer of an upload chooses neither the method nor a provider, and its headers are only those of a store (#270)', async () => {
+  const run = async (upload: Record<string, unknown>) => {
+    store.clear();
+    store.set(WAVESPEED_API_KEY_STORAGE_KEY, 'ws-test');
+    const { f, calls } = mockFetch((call) => {
+      if (call.url.endsWith('/media/uploads')) return json({ data: { download_url: 'https://w.example.com/start.png', upload } });
+      if (call.url.endsWith('/image-to-video')) return json({ data: { id: 'pred-9' } });
+      if (call.url.endsWith('/result')) return json({ data: { status: 'completed', outputs: ['https://w.example.com/out.mp4'] } });
+      return new Response(null, { status: 200 });
+    });
+    const error = await runMagi2('walk', { image: png, duration: 5 }, { fetch: f, sleep: async () => {}, pollMs: 0 }).then(() => null, (reason: Error) => reason);
+    return { error, calls };
+  };
+  for (const upload of [{ method: 'DELETE', url: 'https://store.example.com/a' }, { url: 'https://api.elevenlabs.io/v1/voices/x' }, { url: 'http://127.0.0.1:8188/upload' }, { url: 'https://queue.fal.run./a/b' }]) {
+    const { error, calls } = await run(upload);
+    assert.match(error!.message, /does not make/, upload.url);
+    assert.equal(calls.length, 1);
+  }
+  const { calls } = await run({ url: 'https://store.example.com/a', headers: { 'Content-Type': 'image/png', 'x-amz-acl': 'private', 'xi-api-key': 'k', 'x-goog-api-key': 'k', authorization: 'k' } });
+  assert.deepEqual(calls.find((call) => call.url === 'https://store.example.com/a')!.init!.headers, { 'Content-Type': 'image/png', 'x-amz-acl': 'private' });
+});
+
+test('a result that is no public address is refused (#270)', async () => {
+  const { checkMagi2Job } = await import('./magi2Service.ts');
+  const pending = { taskId: 'p', provider: 'magi2', model: 'magi-2', statusUrl: 'https://api.wavespeed.ai/api/v3/predictions/p/result', kind: 'video', label: 'x', duration: 5, startedAt: '2026-12-12T10:00:00Z' } as Parameters<typeof checkMagi2Job>[0];
+  store.set(WAVESPEED_API_KEY_STORAGE_KEY, 'ws-test');
+  await assert.rejects(checkMagi2Job(pending, { fetch: mockFetch(() => json({ data: { status: 'completed', outputs: ['file:///home/u/a.mp4'] } })).f }), /does not open/);
 });

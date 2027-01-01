@@ -128,11 +128,11 @@ test('HDR jobs (review 4, #15): announced when accepted, hiccups asked again, ke
       },
     });
   };
-  const done = () => Response.json({ id: 'hdr-1', status: 'completed', result: { exr_frames_url: 'https://cdn/x.zip' } });
+  const done = () => Response.json({ id: 'hdr-1', status: 'completed', result: { exr_frames_url: 'https://cdn.example.com/x.zip' } });
   try {
     const item = await clientFor([() => { throw new TypeError('offline'); }, () => Response.json({}, { status: 503 }), done])
       .upscaleVideoToAcesHdr({ videoUri: 'https://example.com/a.mp4', sourceName: 'a.mp4', pollIntervalMs: 1000 });
-    assert.equal(item.url, 'https://cdn/x.zip');
+    assert.equal(item.url, 'https://cdn.example.com/x.zip');
     assert.equal(events[0].type, 'started');
     assert.equal(events[0].task?.provider, 'ltx');
     assert.match(events[0].task?.statusUrl || '', /\/video-to-video-hdr\/hdr-1$/);
@@ -149,7 +149,7 @@ test('HDR jobs (review 4, #15): announced when accepted, hiccups asked again, ke
     assert.deepEqual(events.at(-1), { type: 'ended', taskId: 'hdr-1', kept: false });
 
     const pending = { taskId: 'hdr-1', provider: 'ltx' as const, kind: 'video' as const, label: 'LTX · ACES HDR · a.mp4', duration: 0, startedAt: '2026-12-12T10:00:00Z' };
-    assert.equal((await clientFor([done]).collectHdrJob(pending)).url, 'https://cdn/x.zip');
+    assert.equal((await clientFor([done]).collectHdrJob(pending)).url, 'https://cdn.example.com/x.zip');
     for (const reply of [() => Response.json({ status: 'processing' }), () => Response.json({}, { status: 500 }), () => Response.json({}, { status: 401 })]) {
       await assert.rejects(clientFor([reply]).collectHdrJob(pending), isKept);
     }

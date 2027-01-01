@@ -88,6 +88,8 @@ export const resolveImageFromWebUrl = async (inputUrl: string): Promise<Moodboar
     throw new Error(`Invalid URL: ${raw}`);
   }
 
+  // A page written inside the address could name any other, which nobody has seen (#262).
+  if (!isPublicHttpsUrl(url)) throw new Error('Give the public https address of a page or an image on the web.');
   if (isLikelyImageUrl(url)) {
     const host = new URL(url).hostname.replace(/^www\./, '');
     return {
@@ -98,8 +100,6 @@ export const resolveImageFromWebUrl = async (inputUrl: string): Promise<Moodboar
     };
   }
 
-  // A page written inside the address could name any other, which nobody has seen (#262).
-  if (!isPublicHttpsUrl(url)) throw new Error('Give the public https address of a page or an image on the web.');
   const response = await fetch(url, {
     headers: { Accept: 'text/html,application/xhtml+xml' },
   });
@@ -119,7 +119,8 @@ export const resolveImageFromWebUrl = async (inputUrl: string): Promise<Moodboar
 
   const imageUrl = candidates
     .map((candidate) => toAbsoluteUrl(candidate, url))
-    .find((candidate) => Boolean(candidate));
+    // The page chose it: no address of this computer or its network (#269).
+    .find((candidate) => candidate && (isPublicHttpsUrl(candidate) || /^data:image\/(png|jpe?g|webp|gif|avif)[;,]/i.test(candidate)));
 
   if (!imageUrl) return null;
 
@@ -173,6 +174,7 @@ export const extractFramesFromVideoUrl = async (
     throw new Error(`Invalid URL: ${raw}`);
   }
 
+  if (!isPublicHttpsUrl(url)) throw new Error('Give the public https address of a video on the web.');
   const count = clamp(Math.floor(frameCount || 3), 1, 6);
   const response = await fetch(url);
   if (!response.ok) {

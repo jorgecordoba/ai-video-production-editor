@@ -1,6 +1,6 @@
 export type NamingTokens = Record<string, string | number | Date | undefined>;
 
-const TOKEN_PATTERN = /\{(\w+)(?::([^}]+))?\}/g;
+const TOKEN_PATTERN = /\{(\w+)(?::([^{}]+))?\}/g;
 
 const sanitizeTemplateName = (value: string) => {
   return value
@@ -34,7 +34,7 @@ const formatDateToken = (format: string | undefined, value?: string | number | D
 };
 
 export const renderNamingTemplate = (template: string, tokens: NamingTokens) => {
-  const trimmed = template.trim();
+  const trimmed = template.slice(0, 2000).trim(); // the name has 80 letters at most
   if (!trimmed) return '';
   const raw = trimmed.replace(TOKEN_PATTERN, (_match, key: string, format?: string) => {
     if (key === 'date') {

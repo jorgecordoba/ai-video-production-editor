@@ -180,7 +180,7 @@ export const generateVideo = async (job: VideoJob): Promise<MediaItem> => {
     // Not uploaded at all when the model has no end-image field.
     return generateCatalogVideo(model, prompt, { image: startImage, endImage: spec.end ? endImage : undefined, duration, aspectRatio, audio: generateAudio, negativePrompt: job.kling?.negativePrompt || undefined });
   }
-  if (spec.host === 'veo') return generateVideoWithVeo(prompt, onStatus ?? (() => {}), aspectRatio as '16:9', startImage, model);
+  if (spec.host === 'veo') return generateVideoWithVeo(prompt, onStatus ?? (() => {}), aspectRatio as '16:9', startImage, model, duration);
   if (spec.machgen) {
     return generateVideoWithMachgen(spec.machgen.model as MachgenVideoModelId, prompt, { duration, aspectRatio, startImage, endImage: startImage && endImage, ...(job.exactPrompt ? { audio: false, enhancePrompt: false } : {}) });
   }

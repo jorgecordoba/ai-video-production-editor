@@ -10,7 +10,7 @@ import { Refused } from './guards.ts';
 /** Some work is answered only when it is done. */
 const QUIET_MS = 20 * 60_000;
 const MOST_HOPS = 5;
-/** No connection was made. */
+/** No connection was made, if there was none yet: Linux says EHOSTUNREACH also of one that was lost. */
 const NEVER_LEFT = new Set(['ENOTFOUND', 'EAI_AGAIN', 'ECONNREFUSED', 'ENETUNREACH', 'EHOSTUNREACH']);
 const NO_BODY = new Set([204, 205, 304]);
 
@@ -50,13 +50,17 @@ const sendWith = (isLocal: boolean): SendOnce => ({ url, method, headers, body, 
     if (isEmpty) answer.resume();
     return resolve(new Response(isEmpty ? null : Readable.toWeb(answer) as ReadableStream, { status, statusText: (answer.statusMessage ?? '').replace(/[^\x20-\x7e]/g, ''), headers: given }));
   });
+  let wasConnected = false;
+  sent.once('socket', (socket) => { if (!socket.connecting) wasConnected = true; else socket.once('connect', () => { wasConnected = true; }); });
   sent.setTimeout(QUIET_MS, () => sent.destroy(new Error('It did not answer in time.')));
   sent.on('error', (error: NodeJS.ErrnoException) => {
     if (error.code === 'EPRIVATE') return reject(new Refused(400, 'This address leads to this computer or its network.'));
     // Work that never left is no lost answer. What only reads is asked again by the page.
-    if (!isReading && NEVER_LEFT.has(error.code ?? '')) return reject(new Refused(400, `${url.hostname} could not be reached. Check your connection.`));
+    if (!isReading && !wasConnected && NEVER_LEFT.has(error.code ?? '')) return reject(new Refused(400, `${url.hostname} could not be reached. Check your connection.`));
     return reject(error);
   });
+  // Such as an answer that changes the protocol (101): there is no error, and this would wait for ever (#270).
+  sent.on('close', () => reject(new Error(`${url.hostname} closed the connection without an answer.`)));
   sent.end(body);
 });
 

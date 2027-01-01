@@ -284,7 +284,7 @@ export const STORYBOARD_BURST_TOOL_MODULE: StudioToolModule = guardPaidTools({
       writes: true,
       parameters: { type: 'object', properties: { jobId: { type: 'string' } }, required: ['jobId'] },
       handler: (args) => {
-        const job = cancelBurstJob(String(args.jobId));
+        const job = getBurstJob(String(args.jobId)) && cancelBurstJob(String(args.jobId));
         if (!job) throw new Error(`Burst job ${String(args.jobId)} not found.`);
         return jobView(job);
       },

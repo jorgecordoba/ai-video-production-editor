@@ -38,10 +38,16 @@ const print = async (html: string, { assertReadable, browserPath = findBrowser, 
     const context = await browser.newContext({ javaScriptEnabled: false, serviceWorkers: 'block', offline: false });
     const page = await context.newPage();
     // A page of the web may not load files, so theirs are answered here.
-    const body = html.replace(/(?<=")file:\/\/[^"]*(?=")|file:\/\/[^"'\s<>)]*/gi, (address) => `${HERE}file?${encodeURIComponent(address.replaceAll('&#39;', "'").replaceAll('&amp;', '&'))}`);
+    // The policy that the page brings is for a file opened by hand, and would leave out the pictures answered here: ours is in the header.
+    const withFiles = html.replace(/<meta http-equiv="Content-Security-Policy"[^>]*>/i, '').replace(/(?<=")file:\/\/[^"]*(?=")|file:\/\/[^"'\s<>)]*/gi, (address) => `${HERE}file?${encodeURIComponent(address.replaceAll('&#39;', "'").replaceAll('&amp;', '&'))}`);
+    // Without its sandbox the browser gets no SVG (#279). What is written in the page does not pass through here by itself, so the
+    // photos are answered like the files, and the page may show no other "data:".
+    const photos: { contentType: string; body: Buffer }[] = [];
+    const body = hasSandbox ? withFiles : withFiles.replace(/data:(image\/(?:png|jpeg|jpg|webp|gif|avif));base64,([a-z0-9+/=]*)/gi, (_whole, contentType: string, text: string) => `${HERE}photo?${photos.push({ contentType: contentType.toLowerCase(), body: Buffer.from(text, 'base64') }) - 1}`);
     await page.route('**/*', async (route) => {
       const url = new URL(route.request().url());
-      if (url.href === HERE) return route.fulfill({ contentType: 'text/html; charset=utf-8', headers: { 'Content-Security-Policy': `default-src 'none'; img-src ${HERE} data:; style-src 'unsafe-inline'` }, body });
+      if (url.href === HERE) return route.fulfill({ contentType: 'text/html; charset=utf-8', headers: { 'Content-Security-Policy': `default-src 'none'; img-src ${HERE}${hasSandbox ? ' data:' : ''}; style-src 'unsafe-inline'` }, body });
+      if (url.href.startsWith(`${HERE}photo?`)) { const photo = photos[Number(url.search.slice(1))]; return photo ? route.fulfill(photo) : route.abort(); }
       if (url.href.startsWith(`${HERE}file?`) && route.request().resourceType() === 'image') {
         try {
           const path = filePathOfUrl(decodeURIComponent(url.search.slice(1)));

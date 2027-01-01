@@ -53,3 +53,9 @@ test('a program the user installed gets everything except what looks like a secr
   assert.deepEqual(programEnv({ ...kept, ...secrets }), kept);
   assert.equal(programEnv({ ...secrets, AVS_AGENT_ENV: 'hf_token' }).HF_TOKEN, 's', 'the user can add one');
 });
+
+test('connection strings and tokens without a known name are secrets too (#273)', () => {
+  const secrets = { AZURE_STORAGE_CONNECTION_STRING: 'x', DB_CONN_STR: 'x', STORE: 'DefaultEndpointsProtocol=https;AccountName=a;AccountKey=b', PG: 'postgresql://h/db?user=u&password=p', REPO: 'https://abcdef@host/x', A: 'gho_abcdefghijklmnop', B: 'npm_abcdefghijklmnop', C: 'sk_live_abcdefghijklmnop' };
+  const kept = { PATH: '/bin', CONNECTIONS: '4', HOMEPAGE: 'https://host/a?b=c', MAIL: 'me@host' };
+  assert.deepEqual(programEnv({ ...secrets, ...kept }), kept);
+});

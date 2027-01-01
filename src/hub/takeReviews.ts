@@ -7,6 +7,7 @@ import {
     isPopulatedShot,
     mergeVideoReviews,
     pickBestTake,
+    MOST_TAKES_COMPARED,
     shotTakes,
     videoReviewFor,
 } from '../utils/videoReview';
@@ -39,7 +40,7 @@ export const reviewShotVideoTakes = async (
     if (!shot) throw new Error(`No shot ${shotNumber}.`);
     const takes = shotTakes(shot);
     if (!takes.length) throw new Error(`Shot ${shotNumber} has no video yet; film it first.`);
-    const targets = options.compareVersions ? takes.slice(-6) : [shot.videoUrl || takes[takes.length - 1]];
+    const targets = options.compareVersions ? takes.slice(-MOST_TAKES_COMPARED) : [shot.videoUrl || takes[takes.length - 1]];
     const aligned = alignShotToConcept(shot, references);
     const referenceSources = resolveShotReferenceImages(shot, aligned, shot.outfitSelections)
         .filter((item) => item.kind === 'character' || item.kind === 'outfit')

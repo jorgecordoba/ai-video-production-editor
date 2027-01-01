@@ -1,3 +1,4 @@
+import { isPublicHttpsUrl } from '../utils/publicUrl.ts';
 import { GoogleGenAI } from '@google/genai';
 import { withoutExcludedCandidates } from '../utils/storyboardImageReview';
 import type {
@@ -319,7 +320,7 @@ const buildResearchCandidates = (storyBible: StoryBible): ContextCandidate[] => 
   );
 
   return hits
-    .filter((hit) => hit.imageUrl)
+    .filter((hit) => typeof hit.imageUrl === 'string' && isPublicHttpsUrl(hit.imageUrl)) // nobody is asked about a file named here (#269)
     .slice(0, MAX_RESEARCH_CANDIDATES)
     .map((hit, index) => ({
       id: hit.id,

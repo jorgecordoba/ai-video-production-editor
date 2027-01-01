@@ -1,3 +1,4 @@
+import { fileDownload } from '../utils/imageLink';
 import { addressNumber, fileKey, fileLabel, quotedName } from '../utils/quotedName.ts';
 import { allowLibraryItem } from '../mcp/libraryItem';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
@@ -2076,8 +2077,7 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
                           )}
                         </div>
                         <a
-                          href={item.url}
-                          download
+                          {...fileDownload(item.url)}
                           className="app-button app-secondary text-xs"
                         >
                           <DownloadIcon className="w-4 h-4" />
@@ -2231,8 +2231,8 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
                       ) : (
                         <span className="text-[10px] text-gray-500">Not compatible</span>
                       )}
-                      {asset.url && (
-                        <a href={asset.url} download className="app-button app-tertiary text-xs">
+                      {fileDownload(asset.url) && (
+                        <a {...fileDownload(asset.url)} className="app-button app-tertiary text-xs">
                           <DownloadIcon className="w-4 h-4" />
                           Download
                         </a>

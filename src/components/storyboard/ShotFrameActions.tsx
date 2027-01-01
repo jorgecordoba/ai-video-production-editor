@@ -1,3 +1,4 @@
+import { fileDownload } from '../../utils/imageLink';
 import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
 
 export type ShotMenuItem = {
@@ -119,9 +120,9 @@ export const ShotFrameActions: React.FC<Props> = ({ shotLabel, hasImage, busy, o
                             </>
                         );
                         const className = `flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs hover:bg-gray-700 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent ${item.danger ? 'text-red-300 hover:text-red-200' : 'text-gray-200'} ${item.separatorBefore ? 'mt-1 border-t border-gray-700 pt-2' : ''}`;
-                        if (item.href && !item.disabled) {
+                        if (fileDownload(item.href) && !item.disabled) {
                             return (
-                                <a key={item.id} role="menuitem" href={item.href} download className={className} onClick={close} title={item.hint}>
+                                <a key={item.id} role="menuitem" {...fileDownload(item.href)} className={className} onClick={close} title={item.hint}>
                                     {content}
                                 </a>
                             );

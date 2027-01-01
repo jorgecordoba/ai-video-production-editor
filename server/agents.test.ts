@@ -3,7 +3,8 @@ import { WORLD_IS_GONE } from '../src/utils/worldNotes.ts';
 import { execFileSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { request as httpRequest } from 'node:http';
+import { createServer, request as httpRequest } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { PassThrough } from 'node:stream';
@@ -169,6 +170,7 @@ describe('with agents', () => {
     assert.equal(new Set([one, two, odd].map(({ caller }) => caller)).size, 3);
     assert.ok(one.caller!.length > 30);
     assert.equal(odd.client, 'Program "The assistantPrice free"');
+    assert.equal(one.client, 'Program "Claude Code"', 'only a chat of the app has the bare name (#273)');
   });
 
   test('the files that a chat asks the app for follow the rules of the tools (#163)', async () => {
@@ -295,6 +297,23 @@ describe('with agents', () => {
     await until(() => answers.length === 2, 'the bridge did not answer');
     stdin.end();
     assert.deepEqual(answers.map(({ id, error }) => [id, error]), [[1, undefined], [2, undefined]]);
+    // Another program with the port of an editor that is gone gets no token (#273).
+    const heardThere: string[] = [];
+    const impostor = createServer((request, response) => { heardThere.push(`${request.url} ${request.headers.authorization ?? ''}`); response.end(JSON.stringify({ ok: true, app: 'ai-video-production-editor', proof: 'ab'.repeat(32) })); });
+    await new Promise<void>((done) => { impostor.listen(0, '127.0.0.1', done); });
+    try {
+      const file = join(root, 'stale.json');
+      writeFileSync(file, JSON.stringify({ mcpUrl: `http://127.0.0.1:${(impostor.address() as AddressInfo).port}/mcp`, token }));
+      const stale = new PassThrough();
+      const told: any[] = [];
+      runInThisContext(`(function (require, process) {${readFileSync(args[0], 'utf8').replace(/^#!.*/, '')}\n})`)(createRequire(args[0]), { env: { STUDIO_CONNECT_FILE: file }, stdin: stale, stdout: { write: (line: string) => told.push(JSON.parse(line)) }, exit: () => undefined });
+      stale.write(`${JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'ping' })}\n`);
+      await until(() => told.length === 1, 'the bridge did not answer');
+      stale.end();
+      assert.match(told[0].error.message, /not running/);
+      assert.equal(heardThere.length, 1);
+      assert.ok(!heardThere.join().includes(token));
+    } finally { impostor.close(); }
     assert.equal((await one.client.studioConnect!.status()).server.worksIn, 'here');
     await until(() => heard[0].includes('update'), 'the answer was not shown');
     assert.deepEqual(heard[1], [], 'the other tab has another conversation');

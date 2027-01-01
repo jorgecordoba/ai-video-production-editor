@@ -6,7 +6,8 @@ const os = require('os');
 const path = require('path');
 const { execFileSync, spawn } = require('child_process');
 const ffmpegStatic = require('ffmpeg-static');
-const { setFileGuard } = require('./ffmpeg-handler');
+const { prepareVideoProxy, setFileGuard } = require('./ffmpeg-handler');
+const { createHeldFiles } = require('./held-files');
 const { cleanLeftExports, exportFilm, exactRate, fileStem, registerFilmExportIpc } = require('./film-export');
 
 const options = { skip: !ffmpegStatic || !fs.existsSync(ffmpegStatic), timeout: 120000 };
@@ -353,4 +354,38 @@ test('the film is written in a private folder, and never through a link in the p
         fs.symlinkSync(elsewhere, out);
     } }), /outside/).finally(() => setFileGuard({ assertReadable: () => undefined, assertWritable: () => undefined, assertKnownComputer: () => undefined }));
     assert.deepEqual(fs.readdirSync(elsewhere), []);
+});
+
+test('what is not a file, such as a folder or a pipe with the name of a clip, is a missing file (#271)', options, async () => {
+    const folder = makeFolder();
+    const project = makeProject(folder, { 'p.mp4': (file) => fs.mkdirSync(file) }, [['v1', 'p.mp4', 0, 1]]);
+    await assert.rejects(exportFilm(folder, project, SETTINGS), /missing or offline/);
+});
+
+test('a proxy is whole or not there, and one that is stopped leaves nothing (#271)', options, async () => {
+    const folder = makeFolder();
+    const cacheRoot = path.join(folder, 'cache');
+    fs.mkdirSync(cacheRoot);
+    const sourcePath = path.join(folder, 'media', 'r.mp4');
+    solid('red', 30, 30)(sourcePath);
+    const stop = new AbortController();
+    const stopped = prepareVideoProxy({ sourcePath, cacheRoot, fileName: 'r.mp4', signal: stop.signal });
+    stop.abort();
+    await assert.rejects(stopped, /Stopped/);
+    assert.deepEqual(fs.readdirSync(cacheRoot), []);
+    const { proxyPath } = await prepareVideoProxy({ sourcePath, cacheRoot, fileName: 'r.mp4' });
+    assert.deepEqual(fs.readdirSync(cacheRoot), [path.basename(proxyPath)]);
+});
+
+test('a file held for FFmpeg stays the one that was checked (#271)', { skip: process.platform !== 'linux' }, async () => {
+    const folder = makeFolder();
+    const [file, secret] = ['a.txt', 'secret.txt'].map((name) => path.join(folder, name));
+    fs.writeFileSync(file, 'checked');
+    fs.writeFileSync(secret, 'private');
+    const held = createHeldFiles({ assertReadable: () => undefined });
+    const name = await held.hold(file);
+    fs.unlinkSync(file);
+    fs.symlinkSync(secret, file);
+    assert.equal(fs.readFileSync(name, 'utf8'), 'checked');
+    await held.close();
 });

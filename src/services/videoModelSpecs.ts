@@ -105,6 +105,9 @@ export type VideoModelSpec = {
   machgen?: { model: string; heights: readonly number[]; fps: number };
   /** `byResolution`: calculated from what Google bills (geminiOmniVideo.ts). With a `request`, one row per endpoint. */
   price?: (PriceRow & { others?: readonly PriceRow[] }) | { usdPerSecond: number } | { byResolution: true };
+  /** References that its price covers, and what each of the others adds. */
+  imagesIncluded?: number;
+  usdPerExtraImage?: number;
   /** Can make a Burst Frame from one start frame (burstModels.ts). `rateId`: the price shown for it. */
   burst?: { aliases?: readonly string[]; family: 'seedance' | 'kling' | 'wan' | 'minimax'; promptLimit?: number; numbering?: 'hash'; leadIn?: string; rateId?: string; note?: string };
 };
@@ -120,14 +123,14 @@ export const VIDEO_MODEL_SPECS = [
     id: 'veo-3.1-fast-generate-preview', pageId: 'veo-fast', label: 'Veo 3.1 Fast', logo: 'google',
     goodFor: 'Fast cinematic video with audio. Needs Google models set to run through Replicate: Google shut Veo down in the Gemini API',
     host: 'veo', modes: ['t2v', 'i2v'], settings: 'veo',
-    durations: [5], defaultDuration: 5, fixedLength: true, aspectRatios: ['16:9', '9:16'],
+    durations: [4, 6, 8], defaultDuration: 8, aspectRatios: ['16:9', '9:16'],
     price: { rateId: 'gemini-veo-fast', model: 'veo-3.1-fast-generate-preview', usdPerSecond: 0.15, label: 'Veo 3.1 Fast', others: [{ rateId: 'replicate-veo-fast', model: 'google/veo-3.1-fast', usdPerSecond: 0.15, label: 'Veo 3.1 Fast (Replicate)', provider: 'replicate' }] },
   },
   {
     id: 'veo-3.1-generate-preview', pageId: 'veo', label: 'Veo 3.1 (High Quality)', logo: 'google',
     goodFor: 'Highest quality cinematic video with audio. Needs Google models set to run through Replicate: Google shut Veo down in the Gemini API',
     host: 'veo', modes: ['t2v', 'i2v'], settings: 'veo',
-    durations: [5], defaultDuration: 5, fixedLength: true, aspectRatios: ['16:9', '9:16'],
+    durations: [4, 6, 8], defaultDuration: 8, aspectRatios: ['16:9', '9:16'],
     price: { rateId: 'gemini-veo-hq', model: 'veo-3.1-generate-preview', usdPerSecond: 0.4, label: 'Veo 3.1 HQ', others: [{ rateId: 'replicate-veo-hq', model: 'google/veo-3.1', usdPerSecond: 0.4, label: 'Veo 3.1 HQ (Replicate)', provider: 'replicate' }] },
   },
   {
@@ -194,6 +197,7 @@ export const VIDEO_MODEL_SPECS = [
     durations: [5, 6, 8, 10], defaultDuration: 5, aspectRatios: ['16:9', '9:16'],
     // fal's page, 2026-12-28.
     price: { rateId: 'fal-minimax-h3-ref', model: 'minimax/h3/reference-to-video', usdPerSecond: 0.06, label: 'FAL MiniMax H3 Reference-to-Video (768P; from the 6th image, $0.08 each)' },
+    imagesIncluded: 5, usdPerExtraImage: 0.08,
   },
   {
     id: 'seedance-2.5-t2v-fal', pageId: 'seedance-25-t2v-fal', label: 'Seedance 2.5 T2V (FAL)', logo: 'bytedance',

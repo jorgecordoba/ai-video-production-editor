@@ -3,7 +3,7 @@ import { httpError } from './providerTasks.ts';
 import { givenTaskId, paidTaskEnder, paidTaskLeft, submitPaid, uncollectableEnded, wasInputRefused } from './paidSubmit.ts';
 import { buildSchemaVideoInput, schemaVideoPath, videoModelSpec, type SchemaVideoOptions } from './videoModels';
 import { soundExtension } from '../utils/audioReferences.ts';
-import { isProviderMedia } from '../utils/providerMedia.ts';
+import { isProviderMedia, isProviderResult } from '../utils/providerMedia.ts';
 import { loraWeightsOf } from '../utils/loraNames.ts';
 import { providerJobUrl } from '../utils/providerJobUrl.ts';
 import { MediaItem, type RunwayPendingTask } from '../types';
@@ -1476,7 +1476,8 @@ export const generateVideoWithVeoReplicate = async (
     aspectRatio: string = '16:9',
     model: string = 'veo-3.1-fast-generate-preview',
     referenceImage?: { base64: string; mimeType: string },
-    onProgress?: (message: string) => void
+    onProgress?: (message: string) => void,
+    duration = 8,
 ): Promise<MediaItem> => {
     const normalizedRatio = normalizeAspectRatio(aspectRatio);
     const imageUri = referenceImage ? `data:${referenceImage.mimeType};base64,${referenceImage.base64}` : undefined;
@@ -1485,26 +1486,22 @@ export const generateVideoWithVeoReplicate = async (
         prompt,
         aspect_ratio: normalizedRatio,
         resolution: '720p',
+        duration, // always: without it Replicate makes, and bills, 8 s
     };
     if (imageUri) {
         basePayload.image = imageUri;
     }
 
     onProgress?.('Starting Veo on Replicate...');
-    const videoUrl = await runFirstAccepted(modelId, [basePayload, { prompt, ...(imageUri ? { image: imageUri } : {}) }], fileOf({ forceDownload: true }));
+    const videoUrl = await runFirstAccepted(modelId, [basePayload, { prompt, duration, ...(imageUri ? { image: imageUri } : {}) }], fileOf({ forceDownload: true }));
 
-    let duration: number | undefined;
-    try {
-        duration = await getVideoDuration(videoUrl);
-    } catch (e) {
-        duration = 5;
-    }
+    const made = await getVideoDuration(videoUrl).catch(() => undefined) || duration;
 
     recordUsage({
         provider: 'replicate',
         model: modelId,
         kind: 'video',
-        units: duration || 5,
+        units: made,
         unitLabel: 'second',
         note: 'Veo video generation (Replicate)',
     });
@@ -1515,7 +1512,7 @@ export const generateVideoWithVeoReplicate = async (
         type: 'video',
         url: videoUrl,
         source: 'generated',
-        duration,
+        duration: made,
     };
 };
 
@@ -2151,7 +2148,7 @@ const collectReplicateOutput = async (pending: RunwayPendingTask, onStatus?: (me
 
 export const collectReplicateVideoJob = async (pending: RunwayPendingTask, onStatus?: (message: string) => void): Promise<MediaItem> => {
     const id = pending.taskId;
-    const videoUrl = pickBestImageUrl(await collectReplicateOutput(pending, onStatus));
+    const videoUrl = collectOutputUrls(await collectReplicateOutput(pending, onStatus)).filter(isProviderResult).pop();
     if (!videoUrl) throw new Error(`Replicate prediction ${id} finished but returned no video.`);
     let duration = pending.duration || 5;
     try { duration = await getVideoDuration(videoUrl); } catch { /* keep requested */ }

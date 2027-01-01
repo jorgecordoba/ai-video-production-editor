@@ -77,7 +77,7 @@ Take that out again afterwards: it holds your keys. Recent projects outside `STU
 
 - **Local AI** (Ollama, ComfyUI, LM Studio) runs outside the container: use `http://host.docker.internal:11434` instead of `127.0.0.1`, and if that program refuses, let it listen on the address of Docker's network too (`docker network inspect bridge`), not on `0.0.0.0`: they have no password, and your whole network could use them. Without local AI, `extra_hosts` can be taken out of `docker-compose.yml`.
 - **Agents of this computer** (Claude Code, Codex, Antigravity) are off: they are not in there. For them, use `npm start`.
-- The storyboard PDF is printed by a Chromium without its own sandbox, which it cannot make in a container without more rights. Its page has no scripts and reaches no address, and the container has no capabilities. Still, a picture made to attack Chromium would run as the user of the container, which can read its keys and projects: open only projects you trust, and keep the image up to date.
+- The storyboard PDF is printed by a Chromium without its own sandbox, which it cannot make in a container without more rights. Its page has no scripts, no SVG pictures, and reaches no address, and the container has no capabilities. Still, a picture made to attack Chromium would run as the user of the container, which can read its keys and projects: open only projects you trust, and keep the image up to date.
 - `STUDIO_LISTEN=0.0.0.0` is needed inside the container, and refused outside one. Publish the port on `127.0.0.1` only: the start address goes over plain http.
 
 `tests/docker/smoke.mjs` checks the image in CI: the page, `.fcpxml` and `.otio` with paths of the host, an MP4 and a PDF.

@@ -62,7 +62,8 @@ export const projectRelativePath = (url: string, folderUrl: string): string | nu
   const folder = withUpperDrive(folderUrl);
   const prefix = folder.endsWith('/') ? folder : `${folder}/`;
   url = withUpperDrive(fileAddress(url));
-  if (!url.startsWith('file:')) return null;
+  // A browser and the server drop these from an address, so ".<tab>." would be a way out of the folder (#268).
+  if (!url.startsWith('file:') || /[\t\r\n]/.test(url)) return null;
   // Windows paths (a drive or a UNC share) ignore letter case: "C:/Users/Me/Film" and
   // "C:/users/me/film" are one folder, and its files must not be copied again (review 6, L4).
   const caseInsensitive = /^file:\/\/\/[A-Z](:|%3A)/i.test(prefix) || /^file:\/\/[^/]/.test(prefix);

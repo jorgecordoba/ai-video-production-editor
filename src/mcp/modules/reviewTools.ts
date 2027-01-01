@@ -21,6 +21,7 @@ import {
   upsertFeedback,
 } from '../../services/reviewLogic.ts';
 import { renderNamingTemplate } from '../../utils/naming.ts';
+import { imageMime } from '../../utils/projectImages.ts';
 import { getExtra, setExtra } from '../projectExtras.ts';
 import { mediaInputSchema, payloadToDataUrl, pickMediaUrl, urlToPayload } from '../mediaInput.ts';
 import { numArg, registerStudioToolModule, str, type StudioToolContext, type StudioToolModule } from '../toolModules.ts';
@@ -215,7 +216,11 @@ export const REVIEW_TOOL_MODULE: StudioToolModule = {
         const assetType = oneOf(args.assetType, ANNOTATION_TYPES, 'assetType');
         const url = pickMediaUrl(ctx, args, 'image');
         if (!url) throw new Error('Pass imageUrl, imagePath or imageMediaId.');
-        const dataUrl = url.startsWith('data:') ? url : payloadToDataUrl(await urlToPayload(url, 'image/png'));
+        const { base64 } = await urlToPayload(url);
+        // What it is, not what its name or its server say: another file must not get in the project as an image.
+        const mimeType = imageMime(Uint8Array.from(atob(base64), (letter) => letter.charCodeAt(0)).buffer);
+        if (!mimeType || !/^image\/(png|jpeg|webp|gif|avif)$/.test(mimeType)) throw new Error('The markup must be a PNG, JPEG, WebP, GIF or AVIF image.');
+        const dataUrl = payloadToDataUrl({ base64, mimeType });
         const label = typeof args.assetLabel === 'string' && args.assetLabel.trim() ? args.assetLabel.trim() : assetType.replace('_', ' ');
         const next = saveShotAnnotation(review(ctx), { shotNumber, assetType, assetLabel: label }, dataUrl);
         setExtra(ctx, 'reviewData', next);

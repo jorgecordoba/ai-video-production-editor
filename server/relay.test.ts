@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { chmodSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import type { LookupAddress } from 'node:dns';
-import { createServer } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import { createServer, globalAgent } from 'node:http';
+import { Socket, type AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
@@ -12,7 +12,8 @@ import { createProviderMode } from './services/mock/mock-gate.js';
 import { KEPT_KEY, KEY_OWNERS } from '../src/backend/providerKeys.ts';
 import paidJobsModule from './services/paid-jobs.js';
 import { createKeys, type Keys } from './keys.ts';
-import { isPublicAddress, publicLookup, type SendOnce } from './outside.ts';
+import { PROVIDER_API_HOST } from '../src/utils/providerMedia.ts';
+import { isPublicAddress, publicLookup, sendLocal, type SendOnce } from './outside.ts';
 import type { Page } from './pages.ts';
 import { createRelay, hideIn, PROVIDER_RULES, type RelayRequest } from './relay.ts';
 
@@ -246,4 +247,40 @@ test('on Windows the file gets permissions of its own before it has a key', asyn
   await assert.rejects(failing.set('fal', 'fal-key-1'), /not saved/);
   assert.deepEqual(failing.status(), {});
   assert.deepEqual(readdirSync(folder), ['provider-keys.json']);
+});
+
+test('work whose connection was lost is not said to have never left, and an answer that changes the protocol ends (#270)', async (t) => {
+  const server = createServer(() => undefined); // it never answers
+  server.on('upgrade', (_request, socket) => socket.end('HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: x\r\n\r\n'));
+  const sockets = new Set<Socket>();
+  server.on('connection', (socket) => { sockets.add(socket); socket.on('error', () => undefined); });
+  await new Promise<void>((done) => { server.listen(0, '127.0.0.1', done); });
+  t.after(() => { sockets.forEach((socket) => socket.destroy()); server.close(); });
+  const url = new URL(`http://127.0.0.1:${(server.address() as AddressInfo).port}/`);
+  await assert.rejects(sendLocal({ url, method: 'GET', headers: { connection: 'Upgrade', upgrade: 'x' } }), /without an answer/);
+
+  const create = globalAgent.createConnection;
+  t.mock.method(globalAgent, 'createConnection', function connect(this: typeof globalAgent, ...args: Parameters<typeof create>) {
+    const socket = create.apply(this, args) as Socket;
+    socket.once('connect', () => setImmediate(() => socket.destroy(Object.assign(new Error('lost'), { code: 'EHOSTUNREACH' }))));
+    return socket;
+  });
+  await assert.rejects(sendLocal({ url, method: 'POST', headers: {} }), (error: NodeJS.ErrnoException) => error.code === 'EHOSTUNREACH');
+  t.mock.restoreAll();
+  t.mock.method(globalAgent, 'createConnection', () => {
+    const socket = new Socket();
+    (socket as { connecting: boolean }).connecting = true;
+    setImmediate(() => socket.destroy(Object.assign(new Error('refused'), { code: 'ECONNREFUSED' })));
+    return socket;
+  });
+  await assert.rejects(sendLocal({ url, method: 'POST', headers: {} }), /could not be reached/);
+});
+
+test('no provider of the keys can be the place of an upload (#270)', () => {
+  const hosts = { gemini: 'generativelanguage.googleapis.com', fal: 'queue.fal.run', huggingface: 'huggingface.co', byteplus: 'ark.ap-southeast.bytepluses.com', runway: 'api.dev.runwayml.com', replicate: 'api.replicate.com', elevenlabs: 'api.elevenlabs.io', xai: 'api.x.ai', higgsfield: 'api.higgsfield.ai', machgen: 'api.machgen.ai', ltx: 'api.ltx.video', sandai: 'api.sand.ai', wavespeed: 'api.wavespeed.ai', brave: 'api.search.brave.com', unsplash: 'api.unsplash.com' };
+  assert.deepEqual(Object.keys(hosts).sort(), Object.keys(PROVIDER_RULES).sort());
+  for (const [owner, host] of Object.entries(hosts)) {
+    assert.match(host, PROVIDER_RULES[owner as keyof typeof PROVIDER_RULES].host);
+    assert.match(host, PROVIDER_API_HOST);
+  }
 });

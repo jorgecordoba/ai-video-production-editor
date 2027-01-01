@@ -14,6 +14,7 @@ import { promisify } from 'node:util';
 import { gunzipSync } from 'node:zlib';
 import { makeProject } from '../fixtures/make-projects.mjs';
 import { makeFakeAgent } from '../support/fake-agent.mjs';
+import { createPdfPrinter } from '../../server/pdf.ts';
 import { ROOT, clean, goToPhase, goToWorkspace, openProject, startApp, tempFolder } from './lib.mjs';
 
 const run = promisify(execFile);
@@ -30,6 +31,20 @@ const save = async (page, folder) => {
 mkdirSync(join(ROOT, 'test-results'), { recursive: true });
 
 const checks = {
+  'the storyboard PDF has the photos of the page and of the disk, and without a sandbox no SVG (#279)': async () => {
+    const photo = join(work, 'photo.png');
+    await run(ffmpeg, ['-v', 'error', '-f', 'lavfi', '-i', 'color=red:s=40x30', '-frames:v', '1', photo]);
+    const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="300" height="90"><text y="50" font-size="40">VECTOR</text></svg>').toString('base64');
+    // The policy of the page that the app makes (storyboardExport.ts).
+    const page = (src) => `<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src file: data: blob: https:; style-src 'unsafe-inline'" /></head><body><img src="${src}"></body></html>`;
+    const print = createPdfPrinter({ assertReadable: () => {}, hasSandbox: false });
+    const found = async (src) => { const pdf = (await print(page(src))).toString('latin1'); return [/\/Subtype \/Image/g, /\/Type \/Font\b/g].map((what) => (pdf.match(what) ?? []).length); };
+    assert.deepEqual(await found(`data:image/png;base64,${readFileSync(photo).toString('base64')}`), [1, 0]);
+    assert.deepEqual(await found(`file://${photo}`), [1, 0]);
+    // Two: the sign of a picture that is missing. A font would be the text of the SVG.
+    for (const start of ['data:', 'da&#9;ta:', 'DATA:']) assert.deepEqual(await found(`${start}image/svg+xml;base64,${svg}`), [2, 0], start);
+  },
+
   'a new project in a new folder, opened again after a reload': async () => {
     const root = join(work, 'new');
     mkdirSync(root);
@@ -387,7 +402,7 @@ const checks = {
       const paying = start('tools/call', { name: 'project_generate_shot_images', arguments: { shots: [1], model: 'nano-banana-2-fal' } });
       const money = page.getByRole('dialog', { name: 'Spend money on this?' });
       await money.waitFor();
-      assert.match(await money.innerText(), /Claude Code wants to use a paid service: Rendering storyboard frames[^]*1 frame: shot 1[^]*Model: Nano Banana 2[^]*Price: from US\$/);
+      assert.match(await money.innerText(), /Program "Claude Code" wants to use a paid service: Rendering storyboard frames[^]*1 frame: shot 1[^]*Model: Nano Banana 2[^]*Price: from US\$/);
       await page.screenshot({ path: join(ROOT, 'test-results/server-agent-pays.png') });
       assert.ok(!answers.has(paying));
       await money.getByRole('button', { name: 'Do not pay' }).click();

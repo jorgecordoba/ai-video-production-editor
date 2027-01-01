@@ -6,6 +6,7 @@
  *
  * The merge logic is pure (and unit-tested); `createProjectAgentTools` wires it to App state.
  */
+import { agentMediaUrl } from '../utils/libraryImages.ts';
 import type { CharacterOutfit, MediaItem, ReferenceItem, ScriptRevision, ScriptPassage, ShotPrompt, ShotVideoReview, ShotVideoTakeComparison, StoryBible, CreatureWorkshop } from '../types';
 import { SHOT_VIDEO_PROMPT_GUIDE, isStructuredShotPrompt, lintShotVideoPrompt, type ShotVideoPromptRequest } from '../utils/shotVideoPrompt.ts';
 import { formatDoDont } from '../utils/doDont.ts';
@@ -68,11 +69,10 @@ let ownAutoRefine = false;
 const CHANGED_SINCE_YES = 'Not made, and not paid: the project, the model or its settings changed after the user said yes. Call again to ask with the new ones.';
 
 /** A media URL from either `<kind>Url` or `<kind>Path` (the server turns paths into file:// URLs). */
-const mediaFrom = (input: Record<string, unknown>, kind: 'image' | 'video') => {
+const mediaFrom = (input: Record<string, unknown>, kind: 'image' | 'video', projectPath?: string | null) => {
   const url = asString(input[`${kind}Url`]) || asString(input[`${kind}Path`]) || undefined;
-  // The URL ends up in links of the Library: no javascript: and the like (#43 review).
-  if (url && /^\s*[a-z][a-z0-9+.-]+:/i.test(url) && !/^\s*(https?|file|blob|data):/i.test(url)) throw new Error(`${kind}Url must be an https, file, blob or data URL.`);
-  return url;
+  // It is shown, linked and downloaded by the next save: only what the other tools may name (#43, #269).
+  return url ? agentMediaUrl(url, projectPath, kind) ?? undefined : undefined;
 };
 
 /** Append a version and select it (the editor shows the selected version). */
@@ -95,7 +95,7 @@ export const outfitsToRender = (character: ReferenceItem | undefined, args: Reco
 };
 
 /** Create or update one reference; matched by id, else by type + name. */
-export const upsertReference = (references: ReferenceItem[], input: Record<string, unknown>, makeId: () => string) => {
+export const upsertReference = (references: ReferenceItem[], input: Record<string, unknown>, makeId: () => string, projectPath?: string | null) => {
   const type = asString(input.type) as ReferenceItem['type'] | undefined;
   if (type && !REFERENCE_TYPES.includes(type)) throw new Error(`type must be one of ${REFERENCE_TYPES.join(', ')}.`);
   const name = asString(input.name)?.trim();
@@ -117,7 +117,7 @@ export const upsertReference = (references: ReferenceItem[], input: Record<strin
     speechStyle: asString(input.speechStyle),
     doDontRules: typeof input.doDontRules === 'string' ? formatDoDont(input.doDontRules) : undefined,
   });
-  const image = mediaFrom(input, 'image');
+  const image = mediaFrom(input, 'image', projectPath);
   if (existing) {
     let next: ReferenceItem = { ...existing, ...patch };
     if (image) next = withImageVersion(next, image);
@@ -162,7 +162,7 @@ const sceneRevision = textHash;
  * numbers returned in `touched` are final. Passing the number of a shot that was deleted or merged
  * is an error instead of silently creating a different shot under another number.
  */
-export const upsertShots = (shots: ShotPrompt[], inputs: Array<Record<string, unknown>>, replace = false, highestEver = 0, references: ReferenceItem[] = []) => {
+export const upsertShots = (shots: ShotPrompt[], inputs: Array<Record<string, unknown>>, replace = false, highestEver = 0, references: ReferenceItem[] = [], projectPath?: string | null) => {
   const base = replace ? [] : shots;
   const byNumber = new Map(base.map((shot) => [shot.shot, shot]));
   const existing = new Set(shots.map((shot) => shot.shot));
@@ -239,9 +239,9 @@ export const upsertShots = (shots: ShotPrompt[], inputs: Array<Record<string, un
       next.filmingContinuityRefinementSummary = undefined;
       next.filmingContinuityRefinementPasses = undefined;
     }
-    const image = mediaFrom(input, 'image');
+    const image = mediaFrom(input, 'image', projectPath);
     if (image) next = withImageVersion(next, image);
-    const video = mediaFrom(input, 'video');
+    const video = mediaFrom(input, 'video', projectPath);
     if (video) next = withVideoVersion(next, video);
     byNumber.set(number, next);
     touched.push(number);
@@ -993,10 +993,10 @@ export const createProjectAgentExecutor = (ctx: ProjectAgentContext): Record<str
     },
 
     project_upsert_reference: async (args: Record<string, unknown>) => {
-      const result = upsertReference(state().references, args, makeId);
+      const result = upsertReference(state().references, args, makeId, state().projectPath);
       pending.references = result.references;
       const fixedId = result.reference.id;
-      ctx.setReferences((latest) => upsertReference(latest, { ...args, id: fixedId }, () => fixedId).references);
+      ctx.setReferences((latest) => upsertReference(latest, { ...args, id: fixedId }, () => fixedId, state().projectPath).references);
       settle();
       return { ok: true, created: result.created, reference: summarizeReference(result.reference, true) };
     },
@@ -1031,10 +1031,10 @@ export const createProjectAgentExecutor = (ctx: ProjectAgentContext): Record<str
         }
       }
       const before = state().shotPrompts;
-      const result = upsertShots(before, inputs, args.replace === true, highestEver);
+      const result = upsertShots(before, inputs, args.replace === true, highestEver, undefined, state().projectPath);
       const archivedItems = archiveGone(before, result.shots, 'replaced');
       writeShots(result.shots);
-      ctx.setShotPrompts((latest) => upsertShots(latest, inputs, args.replace === true, highestEver).shots);
+      ctx.setShotPrompts((latest) => upsertShots(latest, inputs, args.replace === true, highestEver, undefined, state().projectPath).shots);
       settle();
       return { ok: true, shotCount: result.shots.length, touched: result.touched, ...(archivedItems ? { archivedInLibrary: archivedItems } : {}) };
     },

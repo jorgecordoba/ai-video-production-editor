@@ -7,9 +7,9 @@ const { execFile } = require('child_process');
 const NTSC = [[23.98, 24000 / 1001], [29.97, 30000 / 1001], [47.95, 48000 / 1001], [59.94, 60000 / 1001], [119.88, 120000 / 1001]];
 const CHANNELS = new Map([['mono', 1], ['stereo', 2], ['2.1', 3], ['3.0', 3], ['quad', 4], ['4.0', 4], ['5.0', 5], ['5.1', 6], ['6.1', 7], ['7.1', 8]]);
 const TIMEOUT_MS = 20_000;
-/** Formats of one file. A playlist or a list of files could lead to any file or computer. */
+/** Formats of one file. Not `image2`: it takes "a%d.png" for a numbered list, and opens files that nobody checked (#271). A playlist or a list of files could lead to any file or computer. */
 const FORMATS = 'mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,avi,mpegts,mpeg,mpegvideo,m4v,h264,hevc,mxf,flv,asf,ogg,wav,w64,aiff,caf,mp3,aac,flac,ac3,eac3,'
-  + 'png_pipe,jpeg_pipe,webp_pipe,bmp_pipe,tiff_pipe,exr_pipe,dpx_pipe,gif,apng,image2,svg_pipe,jpegxl_pipe';
+  + 'png_pipe,jpeg_pipe,webp_pipe,bmp_pipe,tiff_pipe,exr_pipe,dpx_pipe,gif,apng,svg_pipe,jpegxl_pipe';
 /**
  * What cameras, editors, phones and the providers make. FFmpeg knows hundreds more, of old games and lost formats, and most of its
  * known memory flaws are in those (JPEG 2000, MagicYUV, ADX, MACE): a file from someone else cannot choose them (#265).
@@ -19,8 +19,10 @@ const DECODERS = 'h264,hevc,av1,libdav1d,libaom-av1,vp8,libvpx,vp9,libvpx-vp9,mp
   + 'aac,aac_latm,mp3,mp3float,mp2,mp2float,opus,libopus,vorbis,libvorbis,flac,alac,ac3,eac3,'
   + 'pcm_alaw,pcm_mulaw,pcm_u8,pcm_s8,pcm_s16le,pcm_s16be,pcm_s24le,pcm_s24be,pcm_s32le,pcm_s32be,pcm_f32le,pcm_f32be,pcm_f64le,pcm_f64be,pcm_s16le_planar,pcm_s16be_planar,pcm_s24le_planar,pcm_s32le_planar,pcm_bluray,pcm_dvd,'
   + 'amrnb,amrwb,wmav1,wmav2,wmapro,adpcm_ms,adpcm_ima_wav,adpcm_ima_qt';
+/** Of one picture: some 400 MB in memory. A file of some KB can say that it is larger. */
+const MOST_PIXELS = 134_217_728;
 /** Before `-i` and the file: only that file is read, and only when it is one of those formats, with those decoders. */
-const onlyFile = (file) => ['-protocol_whitelist', 'file', '-format_whitelist', FORMATS, '-codec_whitelist', DECODERS, '-i', `file:${file}`];
+const onlyFile = (file) => ['-protocol_whitelist', 'file', '-format_whitelist', FORMATS, '-codec_whitelist', DECODERS, '-max_pixels', String(MOST_PIXELS), '-i', `file:${file}`];
 /** Longer files are not read whole to find where their picture ends. */
 const MOST_COUNTED_S = 600;
 
@@ -76,7 +78,7 @@ const parseMediaFacts = (text) => {
 };
 
 const run = (ffmpegPath, args) => new Promise((resolve) => {
-  execFile(ffmpegPath, ['-hide_banner', '-nostdin', ...args], { timeout: TIMEOUT_MS, windowsHide: true, maxBuffer: 16 * 1024 * 1024 }, (error, stdout, stderr) => resolve({ done: !error, text: `${stdout || ''}\n${stderr || ''}` }));
+  execFile(ffmpegPath, ['-hide_banner', '-nostdin', ...args], { timeout: TIMEOUT_MS, killSignal: 'SIGKILL', windowsHide: true, maxBuffer: 16 * 1024 * 1024 }, (error, stdout, stderr) => resolve({ done: !error, text: `${stdout || ''}\n${stderr || ''}` }));
 });
 
 /** From the first picture to the end of the last, in the lines of `-f framecrc`: stream, decoded, shown, lasts… */

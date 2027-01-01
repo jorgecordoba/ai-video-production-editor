@@ -111,15 +111,15 @@ export const filmingTakeLength = (model: string, seconds: number, files: TakeFil
     return { follows, seconds: !follows ? seconds : measured && Number.isFinite(measured) && measured > 0 ? measured : null };
 };
 
-const filmingListPrice = (model: string, filming: FilmingModelSettings, seconds: number, files?: TakeFiles): TakePrice | null => {
+const filmingListPrice = (model: string, filming: FilmingModelSettings, seconds: number, files?: TakeFiles, images = 0): TakePrice | null => {
     const rate = listRate(model);
-    return rate && takePrice({ spec: videoModelSpec(model), usdPerSecond: rate.unitCost, resolution: chosenResolution(model, filming), ...filmingTakeLength(model, seconds, files) });
+    return rate && takePrice({ spec: videoModelSpec(model), usdPerSecond: rate.unitCost, resolution: chosenResolution(model, filming), images, ...filmingTakeLength(model, seconds, files) });
 };
 
 /** What a take costs in US$, or null: Runway bills credits, Auto picks its model when the shot is filmed, and of some takes only a part is known. */
-export const filmingTakeUsd = (model: string, filming: FilmingModelSettings, seconds: number, files?: TakeFiles): number | null => {
+export const filmingTakeUsd = (model: string, filming: FilmingModelSettings, seconds: number, files?: TakeFiles, images = 0): number | null => {
     if (model === GEMINI_OMNI_FLASH_MODEL) return geminiOmniUsdPerSecond(geminiOmniResolutionOrDefault(filming.geminiOmniResolution)) * seconds;
-    return filmingListPrice(model, filming, seconds, files)?.usd ?? null;
+    return filmingListPrice(model, filming, seconds, files, images)?.usd ?? null;
 };
 
 export const filmingCostLabel = (model: string, filming: FilmingModelSettings, seconds: number, imageCount: number, burst: boolean, files?: TakeFiles): string | null => {
@@ -130,7 +130,7 @@ export const filmingCostLabel = (model: string, filming: FilmingModelSettings, s
         return `about US$ ${(geminiOmniUsdPerSecond(resolution) * seconds).toFixed(2)} on your Gemini key (${seconds} s at ${resolution === '4k' ? '4K' : resolution}, Google's list price)`;
     }
     const credits = filmingTakeCredits(model, filming, seconds, imageCount, burst);
-    const listed = credits === null ? filmingListPrice(model, filming, seconds, files) : null;
+    const listed = credits === null ? filmingListPrice(model, filming, seconds, files, imageCount) : null;
     if (listed) return listed.text;
     return credits === null ? null : `about ${credits} Runway credits (~US$ ${(credits * 0.01).toFixed(2)})`;
 };

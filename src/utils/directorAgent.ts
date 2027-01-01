@@ -113,7 +113,7 @@ export const sceneTargetShots = (text: string, format?: string) => {
 };
 
 /** Dialogue cues: a line in capitals (a name) followed by a spoken line. */
-export const hasDialogue = (text: string) => /^\s*[A-ZÄÖÜ][A-ZÄÖÜ .'-]{1,30}(\s*\(.*\))?\s*$\n\s*\S/m.test(text);
+export const hasDialogue = (text: string) => /^[^\S\n]*[A-ZÄÖÜ][A-ZÄÖÜ .'-]{1,30}([^\S\n]*\([^\n)]*\))?[^\S\n]*\n\s*\S/m.test(text);
 
 export type DirectorSceneSummary = {
   sceneNumber: number;

@@ -60,3 +60,13 @@ test('a turned phone video, cover art and a length nobody wrote', () => {
   assert.deepEqual([song.duration, song.width, song.fps], [180.05, undefined, undefined]);
   assert.equal(parseMediaFacts('  Duration: N/A, bitrate: N/A').duration, null);
 });
+
+test('a name with a pattern does not open the numbered pictures beside it (#271)', async () => {
+  const work = mkdtempSync(join(tmpdir(), 'avpe-facts-'));
+  try {
+    for (const name of ['x0.png', 'x1.png']) execFileSync(ffmpeg, ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=s=64x48', '-frames:v', '1', join(work, name)]);
+    writeFileSync(join(work, 'x%d.png'), 'not a picture');
+    assert.equal((await readMediaFacts(ffmpeg, join(work, 'x%d.png'))).width, undefined);
+    assert.equal((await readMediaFacts(ffmpeg, join(work, 'x1.png'))).width, 64);
+  } finally { rmSync(work, { recursive: true, force: true }); }
+});

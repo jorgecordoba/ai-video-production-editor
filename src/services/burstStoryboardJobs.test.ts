@@ -2,8 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import type { MediaItem } from '../types';
-import { cancelBurstJob, getBurstJob, prepareBurstPrompt, resetBurstJobs, startBurstSceneJob, waitForBurstJob, type BurstJobDeps } from './burstStoryboardJobs.ts';
+import { cancelBurstJob, getBurstJob, listBurstJobs, prepareBurstPrompt, resetBurstJobs, startBurstSceneJob, waitForBurstJob, type BurstJobDeps } from './burstStoryboardJobs.ts';
 import { fixedSegments } from './burstCuts.ts';
+import { projectStore } from '../project/session.ts';
 
 const ANALYSIS = JSON.stringify({
   subjectKind: 'person',
@@ -158,4 +159,23 @@ test('prepareBurstPrompt previews without any provider call', () => {
   assert.equal(prepared.check.ok, true);
   assert.throws(() => startBurstSceneJob({ ...request, modelId: 'unknown' }, fakeDeps().deps), /Unknown Burst Frame model/);
   assert.throws(() => startBurstSceneJob({ ...request, sourceUrl: '' }, fakeDeps().deps), /source frame is required/);
+});
+
+test('a burst of another project is not paid, kept nor seen in the one opened meanwhile (#277)', async () => {
+  resetBurstJobs();
+  const openAnother = () => projectStore.patch({ projectSession: projectStore.now().projectSession + 1 });
+  // Before the paid request.
+  const early = fakeDeps({ loadImage: async () => { openAnother(); return { base64: 'AAA', mimeType: 'image/png' }; } });
+  const first = startBurstSceneJob({ ...request, analyze: false }, early.deps);
+  assert.match((await waitForBurstJob(first.id, 2000)).error ?? '', /Another project was opened/);
+  assert.deepEqual([early.calls.length, early.media.length], [0, 0]);
+  // While the provider works.
+  const late = fakeDeps();
+  const generate = late.deps.generate;
+  late.deps.generate = async (...args) => { const made = await generate(...args); openAnother(); return made; };
+  const second = startBurstSceneJob({ ...request, analyze: false }, late.deps);
+  assert.equal(getBurstJob(second.id)?.id, second.id);
+  await waitForBurstJob(second.id, 2000);
+  assert.deepEqual([late.calls.map(({ step }) => step), late.media.length], [['load', 'generate'], 0]);
+  assert.deepEqual([getBurstJob(second.id), listBurstJobs()], [null, []]);
 });

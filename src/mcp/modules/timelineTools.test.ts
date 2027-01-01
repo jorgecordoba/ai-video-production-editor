@@ -37,6 +37,9 @@ test('markers: add, list, update, goto, remove via extras.markers', async () => 
         state.playheadPosition = 0;
         const next = await mcp.call('timeline_marker_goto', { direction: 'next' });
         assert.equal(next.playhead, 2);
+        state.extras.markers = (state.extras.markers as object[]).map((marker) => ({ ...marker, note: 'hidden words' }));
+        for (const answer of [await mcp.call('timeline_marker_goto', { markerId: markers[1].id }), await mcp.call('timeline_marker_add', { time: 2 }), await mcp.call('timeline_marker_update', { markerId: markers[1].id, name: 'Refrain' })]) assert.ok(answer.marker && !JSON.stringify(answer).includes('hidden'), 'a field that nobody sees is not told (#273)');
+        state.playheadPosition = 2;
         await mcp.call('timeline_marker_goto', { direction: 'next' });
         assert.equal(state.playheadPosition, 5.5);
         const prev = await mcp.call('timeline_marker_goto', { direction: 'previous' });

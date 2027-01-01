@@ -17,8 +17,9 @@ const realPathOf = (path, fs = nodeFs) => fs.promises.realpath(path).catch((erro
 });
 
 const LOCAL_HOSTS = new Set(['', 'localhost']);
-const isLoopback = (host) => host === 'localhost' || host.endsWith('.localhost') || /^127\./.test(host) || ['[::1]', '[::]', '0.0.0.0'].includes(host);
-const isPrivateHost = (host) => /^(10|0|22[4-9]|2[345]\d)\.|^192\.168\.|^198\.1[89]\.|^169\.254\.|^172\.(1[6-9]|2\d|3[01])\.|^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(host)
+const isLoopback = (host) => host === 'localhost' || host.endsWith('.localhost') || /^127(\.\d{1,3}){3}$/.test(host) || ['[::1]', '[::]', '0.0.0.0'].includes(host);
+/** A name such as 10.a.com is of the internet. */
+const isPrivateHost = (host) => (/^\d{1,3}(\.\d{1,3}){3}$/.test(host) && /^(10|0|22[4-9]|2[345]\d)\.|^192\.168\.|^198\.1[89]\.|^169\.254\.|^172\.(1[6-9]|2\d|3[01])\.|^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(host))
   || (host.startsWith('[') && !/^\[[23][0-9a-f]{3}:/.test(host)) || (!host.startsWith('[') && !host.includes('.')) || /\.(local|localdomain|internal|intranet|private|lan|home|corp|arpa)$/.test(host);
 
 /** The computer of a network path (\\server\share, //server/share, \\?\UNC\server\share), or ''. */
@@ -182,8 +183,8 @@ const createFileAccess = ({ storePath, openRoots = [], ownFolders = [], fs = nod
   };
   /** On macOS and Linux "\" is a letter of a name: read as "/", like canonicalPath does, it would be another folder. */
   const hasOddLetter = (path) => platform !== 'win32' && path.includes('\\');
-  const addRoot = (folder, isOpened) => {
-    for (const path of [folder, realPath(folder)]) {
+  const addRoot = (folder, isOpened, real = realPath(folder)) => {
+    for (const path of [folder, real]) {
       const root = path ? canonicalPath(path, platform) : '/';
       if (root === '/' || hasOddLetter(path)) continue;
       roots.add(root);
@@ -267,11 +268,11 @@ const createFileAccess = ({ storePath, openRoots = [], ownFolders = [], fs = nod
       return host ? [host] : [];
     },
     trust,
-    /** A folder the user picked or opened: its computer is known, and its files may be read. */
-    allowFolder: (folder) => {
+    /** A folder the user picked or opened: its computer is known, and its files may be read. `real`: where it led when it was checked, as its links can have changed since (#272). */
+    allowFolder: (folder, real) => {
       if (typeof folder !== 'string' || !folder) return;
       trust([hostOfPath(folder)]);
-      addRoot(folder, true);
+      addRoot(folder, true, typeof real === 'string' && real ? real : undefined);
     },
     /** A folder the user picked only as a place (where a new project goes): its computer is known, and nothing in it is opened to agents (#257). */
     knowFolder: (folder) => {

@@ -7,7 +7,7 @@ import { rememberCloudLink } from '../utils/cloudLink.ts';
 const app = await startHeadlessApp({
   projects: 'services/projectService.ts', session: 'project/session.ts', state: 'app/appState.ts', tools: 'app/agentTools.ts', open: 'project/lifecycle/open.ts', save: 'project/lifecycle/save.ts', film: 'hub/filmShot.ts',
   cloud: 'project/lifecycle/cloud.ts', usage: 'app/usage.ts', rates: 'app/costRates.ts', effective: 'app/effectiveCostRates.ts', hub: 'hub/state.ts', reviewGate: 'hub/reviewGate.ts', director: 'hub/director.ts', writers: 'project/lifecycle/sessionWriters.ts',
-  store: 'state/store.ts', references: 'hub/references.ts', tracker: 'utils/usageTracker.ts', agentState: 'app/studioAgent.ts', sync: 'hub/scriptSync.ts', automation: 'hub/automation.ts', status: 'hub/status.ts', access: 'app/access.ts', offered: 'config/offered.ts', paid: 'services/paidMedia.ts', journal: 'utils/runwayTaskJournal.ts', pending: 'utils/runwayPendingTasks.ts', jobs: 'services/providerTasks.ts', consent: 'services/paidConsent.ts', payments: 'app/agentPayments.ts', assistant: 'app/assistantTools.ts', library: 'app/library.ts', script: 'hub/script.ts', filming: 'hub/filmingSettings.ts', batch: 'hub/filmBatch.ts', upscale: 'workspaces/upscale-pro/upscaleRuntime.ts', guard: 'mcp/paidGuard.ts', progress: 'hub/progress.ts', phase: 'hub/phase.ts', personas: 'hub/personas.ts', memory: 'services/geminiEmbeddingService.ts',
+  store: 'state/store.ts', references: 'hub/references.ts', tracker: 'utils/usageTracker.ts', agentState: 'app/studioAgent.ts', sync: 'hub/scriptSync.ts', automation: 'hub/automation.ts', status: 'hub/status.ts', access: 'app/access.ts', offered: 'config/offered.ts', paid: 'services/paidMedia.ts', journal: 'utils/runwayTaskJournal.ts', pending: 'utils/runwayPendingTasks.ts', jobs: 'services/providerTasks.ts', consent: 'services/paidConsent.ts', payments: 'app/agentPayments.ts', assistant: 'app/assistantTools.ts', library: 'app/library.ts', script: 'hub/script.ts', continuity: 'hub/continuity.ts', filming: 'hub/filmingSettings.ts', batch: 'hub/filmBatch.ts', upscale: 'workspaces/upscale-pro/upscaleRuntime.ts', guard: 'mcp/paidGuard.ts', progress: 'hub/progress.ts', phase: 'hub/phase.ts', personas: 'hub/personas.ts', memory: 'services/geminiEmbeddingService.ts',
   prompts: 'hub/promptWriting.ts', profile: 'hub/profileWriting.ts', cast: 'hub/newCharacter.ts', render: 'hub/referenceRender.ts', compose: 'hub/prompts/references.ts', versions: 'hub/versions.ts', concepts: 'hub/concepts.ts', shotText: 'hub/prompts/shotPromptText.ts',
 });
 const { projectAgentExecutor: agent } = app.tools;
@@ -758,6 +758,93 @@ test('the question names the model that really makes outfits, angles, sheets and
   stop();
 });
 
+test('the question names the picture that is changed and counts the takes that are watched (#277)', async (t) => {
+  await agent.project_new({});
+  const asked: Array<{ detail: string; footer: string }> = [];
+  const stop = app.consent.setPaidAsker(async (question) => { asked.push(question); return { accepted: true }; });
+  t.after(stop);
+  const ask = (name: string, args: Record<string, unknown>) => app.payments.askBeforePaidTool(name, args, { client: 'Claude Code', caller: 'pictures' });
+  const url = 'https://example.com/a.png';
+  const given = await ask('studioAgentEditImage', { imageUrl: url, prompt: 'Make it night' });
+  assert.match(asked[0].detail, /^Model: Nano Banana 2\. Picture: a\.png\n/);
+  assert.match(asked[0].footer, /US\$/);
+  assert.equal((given.__picture as { imageUrl: string }).imageUrl, url);
+  await ask('studioAgentRelightImage', { prompt: 'Warm' });
+  assert.match(asked[1].detail, /^Model: Gemini 3 Pro Image\. Picture: none selected/);
+  await assert.rejects(ask('studioAgentEditImage', { prompt: 'x', __picture: { imageUrl: 'https://example.com/b.png', label: 'mine' } }), /has no argument/);
+  projectStore.patch({ shotPrompts: [{ shot: 1, scene: 1, prompt: 'A', videoUrl: 'h', videoVersions: ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'] }, { shot: 2, scene: 1, prompt: 'B', videoUrl: 'z' }] } as never);
+  await ask('project_review_videos', { shots: [1, 2], compareVersions: true });
+  assert.match(asked.at(-1)!.detail, /up to 8 paid requests/);
+  await ask('project_review_videos', { shots: [1, 2] });
+  assert.match(asked.at(-1)!.detail, /up to 2 paid requests/);
+});
+
+test('a shot whose words were changed after the yes is not made (#277)', async (t) => {
+  await agent.project_new({});
+  projectStore.patch({ shotPrompts: [{ shot: 1, scene: 1, prompt: 'A lamp', imageUrl: 'https://example.com/1.png' }, { shot: 2, scene: 1, prompt: 'A chair', imageUrl: 'https://example.com/2.png' }] } as never);
+  const stop = app.consent.setPaidAsker(async () => ({ accepted: true }));
+  t.after(stop);
+  const change = (more: object) => projectStore.patch({ shotPrompts: projectStore.now().shotPrompts.map((shot) => (shot.shot === 2 ? { ...shot, ...more } : shot)) } as never);
+  for (const name of ['project_generate_shot_images', 'project_generate_shot_videos']) {
+    const { __isApproved: isApproved } = await app.payments.askBeforePaidTool(name, { shots: [1, 2] }, { client: 'Claude Code', caller: name }) as { __isApproved: (shot: number) => boolean };
+    if (name === 'project_generate_shot_videos') {
+      change({ imageUrl: 'file:///p/2.png' });
+      assert.equal(isApproved(2), false, 'another picture');
+      change({ imageUrl: 'https://example.com/2.png' });
+    }
+    assert.equal(isApproved(2), true);
+    change({ motionPrompt: `Something else for ${name}` });
+    assert.deepEqual([isApproved(1), isApproved(2)], [true, false]);
+  }
+  // Nor a take of another picture.
+  change({ imageUrl: 'file:///p/2.png' });
+  const { __isApproved: isApproved } = await app.payments.askBeforePaidTool('project_generate_shot_videos', { shots: [2] }, { client: 'Claude Code', caller: 'swap' }) as { __isApproved: (shot: number) => boolean };
+  assert.equal(isApproved(2), true);
+  change({ imageUrl: 'file:///p/other.png' });
+  assert.equal(isApproved(2), false);
+  // Nor one with a file more than those of the yes.
+  for (const more of [{ endFrameUrl: 'file:///p/end.png' }, { filmingReferences: [{ id: 'r', url: 'file:///p/r.png', label: 'r' }] }, { contextReferences: [{ id: 'c', name: 'c', imageUrl: 'file:///p/c.png' }] }]) {
+    change({ imageUrl: 'file:///p/2.png', ...more });
+    assert.equal(isApproved(2), false, Object.keys(more)[0]);
+    change(Object.fromEntries(Object.keys(more).map((key) => [key, undefined])));
+    assert.equal(isApproved(2), true);
+  }
+});
+
+test('a shot is not made with another picture of its cast than at the yes (#277)', async (t) => {
+  await agent.project_new({});
+  const alice = (imageUrl: string) => projectStore.patch({ references: [{ id: 'alice', type: 'character', name: 'Alice', imageUrl }] } as never);
+  alice('https://example.com/alice.png');
+  projectStore.patch({ shotPrompts: [1, 2].map((shot) => ({ shot, scene: 1, prompt: 'Alice waits', characters: ['Alice'], imageUrl: `https://example.com/${shot}.png` })) } as never);
+  const stop = app.consent.setPaidAsker(async () => ({ accepted: true }));
+  t.after(stop);
+  for (const name of ['project_generate_shot_images', 'project_generate_shot_videos']) {
+    const { __isApproved: isApproved } = await app.payments.askBeforePaidTool(name, { shots: [1, 2] }, { client: 'Claude Code', caller: `cast ${name}` }) as { __isApproved: (shot: number) => boolean };
+    assert.equal(isApproved(2), true);
+    alice('file:///p/other.png');
+    assert.equal(isApproved(2), false, name);
+    alice('https://example.com/alice.png');
+  }
+});
+
+test('a yes to several images holds with a view of the place that the app makes meanwhile, not with another one (#277)', async (t) => {
+  await agent.project_new({});
+  const kitchen = (...views: string[]) => projectStore.patch({ references: [{ id: 'kitchen', type: 'environment', name: 'Kitchen', imageUrl: 'https://example.com/kitchen.png', multiAngleUrls: views, multiAngleMeta: views.map((url) => ({ id: url, url, yaw: 180, pitch: 0, label: 'Reverse' })) }] } as never);
+  kitchen();
+  projectStore.patch({ shotPrompts: [0, 180].map((cameraYaw, index) => ({ shot: index + 1, scene: 1, prompt: 'The kitchen', characters: [], environment: 'Kitchen', cameraYaw })) } as never);
+  const stop = app.consent.setPaidAsker(async () => ({ accepted: true }));
+  t.after(stop);
+  const { __isApproved: isApproved } = await app.payments.askBeforePaidTool('project_generate_shot_images', { shots: [1, 2] }, { client: 'Claude Code', caller: 'kitchen' }) as { __isApproved: (shot: number) => boolean };
+  kitchen('https://example.com/other.png');
+  assert.equal(isApproved(2), false, 'given by an agent');
+  app.continuity.viewsMadeHere.set('https://example.com/reverse.png', 'another place');
+  kitchen('https://example.com/reverse.png');
+  assert.equal(isApproved(2), false, 'of another place');
+  app.continuity.viewsMadeHere.set('https://example.com/reverse.png', 'kitchen');
+  kitchen('https://example.com/reverse.png');
+  assert.equal(isApproved(2), true, 'made by the app');
+});
+
 test('no tool of an agent spends before the user says yes in the page (#153)', async () => {
   const { executor, declarations } = app.tools.buildStudioTools();
   // A new tool is asked about until somebody puts it with the free ones.
@@ -990,6 +1077,22 @@ test('the length that a project says its voice has is not used for the price of 
   assert.match(line.priceText ?? '', /per second \(as long as its audio/);
   const emptyModel = filmingLine({ shot: 1, scene: 1, prompt: 'A speech', filmingOverride: { videoModel: '' } } as any, 'seedance-2.5-i2v-fal');
   assert.ok(emptyModel.usd > 0, 'a shot with an empty model is filmed, and priced, with the one that was asked for');
+});
+
+test('the sixth image of MiniMax H3 is in its price, and Veo is priced and sent by its length (#277)', async () => {
+  const { filming } = app as any;
+  const settings = filming.getGlobalFilmingSettings();
+  const usd = (images: number) => filming.filmingTakeUsd('minimax-h3-reference-fal', settings, 5, undefined, images);
+  assert.ok(Math.abs(usd(7) - usd(5) - 0.16) < 1e-9);
+  assert.equal(usd(5), usd(0));
+  assert.match(filming.filmingCostLabel('minimax-h3-reference-fal', settings, 5, 6, false), /6 images counting frames: 5 included, US\$ 0\.08 per extra image/);
+  await agent.project_new({});
+  const filmingReferences = Array.from({ length: 7 }, (_, index) => ({ id: `r${index}`, url: `https://example.com/${index}.png`, label: `Ref ${index}`, kind: 'custom', enabled: true }));
+  const { filmingLine } = (app as any).batch;
+  const shot = { shot: 1, scene: 1, prompt: 'A lamp', filmingReferences } as any;
+  assert.ok(filmingLine(shot, 'minimax-h3-reference-fal').usd > filmingLine({ ...shot, filmingReferences: filmingReferences.slice(0, 5) }, 'minimax-h3-reference-fal').usd);
+  assert.equal(filming.resolveVideoDurationSeconds('veo-3.1-generate-preview', 8), 8);
+  assert.equal(filming.resolveVideoDurationSeconds('veo-3.1-generate-preview', 5), 4);
 });
 
 test('Upscale does not take a video whose length cannot be read (#267)', async (t) => {

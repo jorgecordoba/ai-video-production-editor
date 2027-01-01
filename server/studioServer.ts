@@ -15,6 +15,7 @@ import { messageOfError } from './services/disk-errors.js';
 import { isLocalWebUrl } from './services/file-access.js';
 import { ffmpegBinaryPath } from './services/ffmpeg-handler.js';
 import localAgents from './services/local-agents.js';
+import agentWriter from './services/agent-writer.js';
 import studioMcp from './services/studio-mcp-server.js';
 import { createProviderMode } from './services/mock/mock-gate.js';
 import { createStudioServices } from './services/studio-services.js';
@@ -460,7 +461,7 @@ export const startStudioServer = async ({ dataFolder, roots: rootFolders, port =
   ownPort = (server.address() as AddressInfo).port;
   guards = createGuards(`127.0.0.1:${ownPort}`);
   mediaRoot = `${guards.origin}${API}/projects`;
-  if (agents) { studioMcp.attach(ownPort); localAgents.useChatsFolder(join(dataFolder, 'agents')); }
+  if (agents) { studioMcp.attach(ownPort); localAgents.useChatsFolder(join(dataFolder, 'agents')); agentWriter.useWritersFolder(join(dataFolder, 'writers')); }
 
   return {
     origin: guards.origin,
