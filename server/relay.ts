@@ -7,7 +7,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash } from 'node:crypto';
 import { wasRefused } from './services/paid-jobs.js';
 import { MOCK_HOST } from './services/mock/provider-mode.js';
-import { KEPT_KEY, type KeyOwner } from '../src/backend/providerKeys.ts';
+import { asksForKey, KEPT_KEY, type KeyOwner } from '../src/backend/providerKeys.ts';
 import { isPublicHttpsUrl } from '../src/utils/publicUrl.ts';
 import { Refused } from './guards.ts';
 import type { Keys } from './keys.ts';
@@ -162,8 +162,7 @@ export const createRelay = ({ keys, inMode, readFile, assertLocal, mediaRoot, se
     const now = sending.getStore();
     if (now) now.hasLeft = true;
     const owner = ownerOf(url);
-    const isKept = (text: string) => text.includes(KEPT_KEY) || text.includes(encodeURIComponent(KEPT_KEY));
-    if (!isKept(url.href) && !Object.values(headers).some(isKept)) return { url, headers };
+    if (!asksForKey(url.href) && !Object.values(headers).some(asksForKey)) return { url, headers };
     const key = now?.key;
     if (!key) throw new Refused(400, owner ? `The ${owner} API key is missing. Add it in Settings.` : 'This address gets no API key.');
     return {

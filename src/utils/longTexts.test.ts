@@ -19,7 +19,12 @@ test('long texts take no time', () => {
   inTime('dialogue', () => hasDialogue(`abc${'\n'.repeat(300_000)}def`));
   inTime('dots', () => stripContinuityAnchorClauses('.'.repeat(500_000)));
   inTime('dots and a clause', () => stripContinuityAnchorClauses(`${'. '.repeat(200_000)}x Continuity anchors: preserve A across the shot.`));
-  inTime('final frame', () => isStructuredShotPrompt(`${'\n'.repeat(500_000)}x`));
+  // Each of them starts a line for a pattern with the flag m.
+  for (const end of ['\n', '\r', '\u2028', '\u2029']) {
+    inTime(`final frame ${JSON.stringify(end)}`, () => isStructuredShotPrompt(`${end.repeat(500_000)}x`));
+    inTime(`dialogue ${JSON.stringify(end)}`, () => hasDialogue(`abc${end.repeat(300_000)}def`));
+    inTime(`open brackets ${JSON.stringify(end)}`, () => hasDialogue(`AA(${end}`.repeat(100_000)));
+  }
 });
 
 test('and they are read as before', () => {
@@ -28,7 +33,9 @@ test('and they are read as before', () => {
   assert.equal(renderNamingTemplate('{project}_{date:YYYY}', { project: 'Film', date: '2027-01-01T12:00:00Z' }), 'film_2027');
   assert.equal(hasDialogue('He waits.\n\n   ANNA (V.O.)\nHello.'), true);
   assert.equal(hasDialogue('   ANNA\n\n  Hello.'), true);
+  assert.equal(hasDialogue('He waits.\r\n\u00a0ANNA (V.O.) \r\nHello.'), true);
   assert.equal(hasDialogue('He waits.\nHe goes.'), false);
+  assert.equal(isStructuredShotPrompt('She runs.\r\n\u00a0Final frame: she smiles'), true);
   assert.equal(isStructuredShotPrompt('  Final frame: she smiles'), true);
   assert.equal(isStructuredShotPrompt('CAMERA: slow\n\n ACTION: runs\nLIGHT: low'), true);
 });

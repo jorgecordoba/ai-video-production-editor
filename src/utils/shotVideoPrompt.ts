@@ -166,8 +166,8 @@ export const summarizeShotPromptIssues = (issues: ShotPromptIssue[]) =>
 /** A prompt written with this guide: block labels, an acting task or a final frame. Such prompts are sent as written. */
 export const isStructuredShotPrompt = (prompt: string | null | undefined) => {
   const text = prompt || '';
-  if (/ACTING TASK/i.test(text) || /^[^\S\n]*final frame[^\S\n]*:/im.test(text)) return true;
-  const labels = text.match(/^[^\S\n]*(SCENE CONTEXT|REFERENCES|FIRST FRAME|BLOCKING|FORMAT|OPTICS|CAMERA|ACTION|DIALOGUE|LIGHT(?:ING)?|AUDIO|LOCKS)\b\s*[:—-]/gim) || [];
+  if (/ACTING TASK/i.test(text) || /^[^\S\n\r\u2028\u2029]*final frame[^\S\n\r\u2028\u2029]*:/im.test(text)) return true;
+  const labels = text.match(/^[^\S\n\r\u2028\u2029]*(SCENE CONTEXT|REFERENCES|FIRST FRAME|BLOCKING|FORMAT|OPTICS|CAMERA|ACTION|DIALOGUE|LIGHT(?:ING)?|AUDIO|LOCKS)\b\s*[:—-]/gim) || [];
   return labels.length >= 3;
 };
 

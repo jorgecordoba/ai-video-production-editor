@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { confirmOutsideFile, copyOutsideFiles, filesLeftOutside, forgetOutsideFiles, keepOutsideFiles, loadProjectFromFolder, mayLeadOutside, saveProjectToFolder } from './projectService.ts';
+import { KEPT_KEY } from '../backend/providerKeys.ts';
 import { collectAssetPathsFromProjectJson, copyEach } from './projectAssetService.ts';
 
 /** What the app does: reads the project, and then it is the open one. */
@@ -464,4 +465,12 @@ test('files of a folder with links that lead outside are asked about before an a
   assert.equal(mayLeadOutside('file:///work/film/media/sent.png'), true, 'also one from a collaborator');
   forgetOutsideFiles();
   assert.deepEqual(filesLeftOutside(), []);
+});
+
+test('a picture whose address asks for a key of the user is not loaded, however it is written (#269)', async () => {
+  const host = 'https://generativelanguage.googleapis.com/v1beta/files/a:download';
+  const encoded = encodeURIComponent(KEPT_KEY);
+  const addresses = [`${host}?key=${KEPT_KEY}`, `${host}?key=${encoded}`, `${host}?x=%ZZ&key=${encoded}`, `${host}?key=studio-\tserver:keeps-\nthis-key`, `${host}?key=studio-server%3\tAkeeps-this-key`];
+  await saveProjectToFolder('/p', state({ mediaItems: [...addresses, `${host}?x=%ZZ`].map((url, index) => media(url, `m${index}`)) })).catch(() => undefined);
+  assert.deepEqual(read.filter((url) => url.startsWith('https:')), [`${host}?x=%ZZ`]);
 });

@@ -14,6 +14,8 @@ export const ownerOfKey = (name: string) => KEY_OWNERS.find((owner) => PROVIDER_
  * way, and the server puts the key in its place. With ":", as the keys of two parts have.
  */
 export const KEPT_KEY = 'studio-server:keeps-this-key';
+/** Whether the server would put a key in `text`, an address as `URL` writes it or a header. One rule for who puts it in and who refuses it. */
+export const asksForKey = (text: string) => text.includes(KEPT_KEY) || text.includes(encodeURIComponent(KEPT_KEY));
 
 /** What the server says of a text that can be none. */
 export const NOT_A_KEY = 'This is not an API key: one has 8 characters or more, without spaces.';
