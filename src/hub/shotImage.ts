@@ -457,8 +457,8 @@ const renderShotImage = async (shotNumber: number, opts: ShotImageOptions): Prom
             const suggestedCount = reviewReferences.filter((image) => /^suggested by /.test(image.source || '')).length;
             const request: FilmingReviewRequest = {
                 variant: 'image',
-                output: `${effectiveAspectRatio} · ${storyboardOutputSize(pinnedModel, imageSize, plan.sent.length > 0, effectiveAspectRatio)} · 1 image`,
-                outputFor: (excluded) => `${effectiveAspectRatio} · ${storyboardOutputSize(pinnedModel, imageSize, planFor(excluded).sent.length > 0, effectiveAspectRatio)} · 1 image`,
+                output: `${effectiveAspectRatio} · ${storyboardOutputSize(pinnedModel, imageSize, effectiveAspectRatio, plan.sent.length > 0)} · 1 image`,
+                outputFor: (excluded) => `${effectiveAspectRatio} · ${storyboardOutputSize(pinnedModel, imageSize, effectiveAspectRatio, planFor(excluded).sent.length > 0)} · 1 image`,
                 shotLabel: asStarted(() => formatShotLabel(shot)),
                 requestedModel: referenceImageModel,
                 model: pinnedModel,

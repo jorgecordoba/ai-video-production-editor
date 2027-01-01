@@ -4,7 +4,8 @@
  */
 import { modelTable } from '../../utils/modelTable.ts';
 import type { ImageJob, ImagePayload } from '../../services/imageGenerationDispatch.ts';
-import { RUNWAY_IMAGE_MODEL_IDS, RUNWAY_IMAGE_SPECS, type RunwayImageModelId } from '../../services/runwayImageRequest.ts';
+import { imageSizeFor } from '../../utils/storyboardImageReview.ts';
+import { RUNWAY_IMAGE_MODEL_IDS, isRunwayImageModel, RUNWAY_IMAGE_SPECS, type RunwayImageModelId } from '../../services/runwayImageRequest.ts';
 
 export type ImageModelId =
   | 'auto'
@@ -101,7 +102,7 @@ export const MODEL_ASPECT_RATIOS: Record<ImageModelId, AspectRatioOption[]> = mo
   'seedream-v55-fal-edit': STANDARD,
   'seedream-v5-pro-fal': STANDARD,
   'seedream-v5-pro-fal-edit': STANDARD,
-  'krea-2-large-fal': ['16:9', '9:16', '1:1', '4:3', '235:100'],
+  'krea-2-large-fal': [...STANDARD, '235:100'],
   'krea-2-turbo-fal': STANDARD,
   'ideogram-v4-fal': STANDARD,
   'machgen-flux2-dev': STANDARD,
@@ -244,6 +245,9 @@ const DISPATCHED: Partial<Record<ImageModelId, string>> = modelTable({
   'gpt-image-1-5': 'gpt-image-1.5',
 });
 
+/** The model of `generateImage` behind an entry of the page. */
+export const dispatchedImageModel = (modelId: ImageModelId): string => DISPATCHED[modelId] ?? modelId;
+
 export type ImagePageRequest = {
   modelId: ImageModelId;
   label: string;
@@ -261,8 +265,7 @@ export type ImagePageRequest = {
 
 /** Auto may pick a model that does not make the format chosen: 16:9 then. */
 const formatFor = (modelId: ImageModelId, wanted: AspectRatioOption): string => {
-  // Krea 2 Turbo has 2:3 for 3:4, and Large its own cinemascope.
-  if (modelId === 'krea-2-turbo-fal' && wanted === '3:4') return '2:3';
+  // Krea 2 Large has its own cinemascope.
   if (modelId === 'krea-2-large-fal' && wanted === '235:100') return '2.35:1';
   return MODEL_ASPECT_RATIOS[modelId].includes(wanted) ? wanted : '16:9';
 };
@@ -274,12 +277,11 @@ export const imagePageJob = (request: ImagePageRequest): ImageJob => {
   const references = request.references.slice(0, MODEL_REFERENCE_LIMITS[modelId]);
   if (/-edit(-fal)?$/.test(modelId) && references.length === 0) throw new Error(`${label} requires at least one reference image. Nothing was sent.`);
   return {
-    model: geminiFallsBackToReplicate && modelId === 'gemini-pro' ? 'gemini-pro-replicate' : DISPATCHED[modelId] ?? modelId,
+    model: geminiFallsBackToReplicate && modelId === 'gemini-pro' ? 'gemini-pro-replicate' : dispatchedImageModel(modelId),
     prompt: request.prompt,
     aspectRatio: formatFor(modelId, request.aspectRatio),
     frame: request.aspectRatio,
-    // Qwen Image 2.1 stops at 2K.
-    size: modelId.startsWith('qwen-21-') && request.imageSize === '4K' ? '2K' : request.imageSize,
+    size: isRunwayImageModel(modelId) ? request.imageSize : imageSizeFor(dispatchedImageModel(modelId), request.imageSize),
     references,
     lora: request.loraOptions,
     negativePrompt: request.negativePrompt.trim() || undefined,

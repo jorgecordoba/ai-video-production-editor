@@ -63,21 +63,21 @@ const rateFor = (model: string, { imageSize: size, aspectRatio, images, host, lo
     case 'gemini-pro':
       return host === 'replicate' ? rate('replicate:nano-banana-pro', sized) : rate('google:gemini-3-pro-image', (v) => sized(v) + v[3] * n);
 
-    // ByteDance: BytePlus or fal. Edits send no size to BytePlus (it uses 2K); fal gets a size preset.
+    // ByteDance: BytePlus or fal, both by the size asked for.
     case 'seedream-v55-fal':
     case 'seedream-v55-edit-fal': {
       const sent = model === 'seedream-v55-edit-fal' ? n : 0;
       return host === 'byteplus'
-        ? rate('byteplus:seedream-5.5', (v) => (size === '1K' && !sent ? v[0] : v[1]) + v[2] * sent)
-        : rate('fal:seedream-5.5', (v) => v[0] + v[2] * sent, true);
+        ? rate('byteplus:seedream-5.5', (v) => (size === '1K' ? v[0] : v[1]) + v[2] * sent)
+        : rate('fal:seedream-5.5', (v) => (size === '1K' ? v[0] : v[1]) + v[2] * sent);
     }
     case 'seedream-v5-pro-fal':
     case 'seedream-v5-pro-edit-fal': {
       const sent = model === 'seedream-v5-pro-edit-fal' ? n : 0;
       const extra = Math.max(0, sent - 1); // the first image is free
       return host === 'byteplus'
-        ? rate('byteplus:seedream-5.0-pro', (v) => (size === '1K' && !sent ? v[0] : v[1]) + v[2] * extra)
-        : rate('fal:seedream-5.0-pro', (v) => v[0] + v[2] * extra, true);
+        ? rate('byteplus:seedream-5.0-pro', (v) => (size === '1K' ? v[0] : v[1]) + v[2] * extra)
+        : rate('fal:seedream-5.0-pro', (v) => (size === '1K' ? v[0] : v[1]) + v[2] * extra);
     }
     case 'seedream-v5-lite-fal': return rate('fal:seedream-5-lite');
     case 'seedream': return rate('replicate:seedream-4.5');

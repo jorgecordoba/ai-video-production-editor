@@ -24,15 +24,20 @@ export type VideoModelHost = 'fal' | 'fal or byteplus' | 'higgsfield' | 'replica
 /** A family of options in the forms (`filmingSettingControls`, the Video page) and in the request. */
 export type VideoSettingsGroup = 'veo' | 'gemini-omni' | 'seedance' | 'seedance-omni' | 'pixverse' | 'kling-o3' | 'kling-v3' | 'ltx-2.3-fast' | 'ltx-2.3-pro' | 'p-video' | 'magi';
 
-/** Dollars per second at the resolution the app asks for, with sound. `silent`: without it. `longer`: a take of that length or more. */
-export type HiggsfieldPrice = { usdPerSecond: number; silent?: number; longer?: { seconds: number; usdPerSecond: number } };
+/**
+ * When some takes cost another price per second. `silent`: without sound. `longer`: of that length or more.
+ * `withClip`: with a clip to follow, whose own seconds are billed too.
+ */
+type OtherTakes = { silent?: number; longer?: { seconds: number; usdPerSecond: number }; withClip?: number };
+/** Dollars per second at the resolution the app asks for, with sound. */
+export type TakePrices = { usdPerSecond: number } & OtherTakes;
 
 /** A body described by its field names. */
 export type VideoRequestSchema = {
   /** Endpoints: `image` with a start frame, `text` without. A Replicate model gives its name in the ones it has. */
   paths?: { text?: string; image?: string };
   /** The same model on Higgsfield, with what its published schema does in another way, and its own price there. */
-  higgsfield?: { text?: string; image?: string; fields?: Partial<Omit<VideoRequestSchema, 'paths' | 'higgsfield'>>; price?: HiggsfieldPrice };
+  higgsfield?: { text?: string; image?: string; fields?: Partial<Omit<VideoRequestSchema, 'paths' | 'higgsfield'>>; price?: TakePrices };
   imageField: string;
   endField?: string;
   /** `aspect_ratio` only without a start frame (with one, the model takes the frame's). */
@@ -50,7 +55,7 @@ export type VideoRequestSchema = {
 };
 
 /** A row of Usage & Cost: dollars per second, as the provider bills them. */
-type PriceRow = { rateId: string; model: string; usdPerSecond: number; label: string; provider?: 'replicate' | 'byteplus' | 'wavespeed' };
+type PriceRow = { rateId: string; model: string; label: string; provider?: 'replicate' | 'byteplus' | 'wavespeed' } & TakePrices;
 
 export type VideoModelSpec = {
   /** Saved with a shot; what `generateVideo` takes. */
@@ -107,10 +112,17 @@ export type VideoModelSpec = {
   /** Its name in MachGen, short-edge heights (best first) and frames per second. */
   machgen?: { model: string; heights: readonly number[]; fps: number };
   /** `byResolution`: calculated from what Google bills (geminiOmniVideo.ts). With a `request`, one row per endpoint. */
-  price?: (PriceRow & { others?: readonly PriceRow[] }) | { usdPerSecond: number } | { byResolution: true };
+  price?: (PriceRow & { others?: readonly PriceRow[] }) | TakePrices | { byResolution: true };
   /** References that its price covers, and what each of the others adds. */
   imagesIncluded?: number;
   usdPerExtraImage?: number;
+  /** Added once to each take. */
+  usdPerTake?: number;
+  /** A part of a second is billed as a whole one. */
+  wholeSeconds?: true;
+  /** The longest text it takes, in characters (`promptBytes`: in UTF-8 bytes, where an accented letter counts as two or more). */
+  promptLimit?: number;
+  promptBytes?: number;
   /** Can make a Burst Frame from one start frame (burstModels.ts). `rateId`: the price shown for it. */
   burst?: { aliases?: readonly string[]; family: 'seedance' | 'kling' | 'wan' | 'minimax'; promptLimit?: number; numbering?: 'hash'; leadIn?: string; rateId?: string; note?: string };
 };
@@ -173,7 +185,7 @@ export const VIDEO_MODEL_SPECS = [
     host: 'fal', modes: ['reference'], references: 9, video: 'optional', audio: 'optional', settings: 'seedance-omni',
     audioLimitsOf: 'seedance2', durations: seconds(4, 15), defaultDuration: 10, aspectRatios: WIDE,
     pricedAt: '720p',
-    price: { rateId: 'fal-seedance-2-ref', model: 'bytedance/seedance-2.0/reference-to-video', usdPerSecond: 0.3024, label: 'FAL Seedance 2.0 Reference-to-Video (720p)' },
+    price: { rateId: 'fal-seedance-2-ref', model: 'bytedance/seedance-2.0/reference-to-video', usdPerSecond: 0.3024, withClip: 0.185795, label: 'FAL Seedance 2.0 Reference-to-Video (720p)' },
   },
   {
     id: 'seedance-2.5-i2v-fal', pageId: 'seedance-25-i2v-fal', label: 'Seedance 2.5 I2V (FAL)', logo: 'bytedance', badge: '⭐ Recommended',
@@ -190,14 +202,15 @@ export const VIDEO_MODEL_SPECS = [
     host: 'fal or byteplus', modes: ['reference'], references: 30, video: 'optional', audio: 'optional', settings: 'seedance-omni',
     audioLimitsOf: 'seedance2_5', durations: seconds(4, 30), defaultDuration: 10, aspectRatios: WIDE,
     pricedAt: '720p',
-    price: { rateId: 'fal-seedance-25-ref', model: 'bytedance/seedance-2.5/reference-to-video', usdPerSecond: 0.473, label: 'FAL Seedance 2.5 Reference-to-Video (720p)' },
+    price: { rateId: 'fal-seedance-25-ref', model: 'bytedance/seedance-2.5/reference-to-video', usdPerSecond: 0.473, withClip: 0.27648, label: 'FAL Seedance 2.5 Reference-to-Video (720p)' },
   },
   {
     id: 'minimax-h3-reference-fal', label: 'MiniMax H3 Reference (FAL)',
     goodFor: 'Hailuo 3 from up to 9 reference images (cast, location, props), no start frame needed; 768P native, up to 4K',
     only: 'filming',
     host: 'fal', modes: ['reference'], references: 9,
-    durations: [5, 6, 8, 10], defaultDuration: 5, aspectRatios: ['16:9', '9:16'],
+    promptLimit: 50000,
+    durations: seconds(5, 15), defaultDuration: 5, aspectRatios: ['21:9', '16:9', '4:3', '1:1', '3:4', '9:16'],
     // fal's page, 2026-12-28.
     price: { rateId: 'fal-minimax-h3-ref', model: 'minimax/h3/reference-to-video', usdPerSecond: 0.06, label: 'FAL MiniMax H3 Reference-to-Video (768P; from the 6th image, $0.08 each)' },
     imagesIncluded: 5, usdPerExtraImage: 0.08,
@@ -289,14 +302,17 @@ export const VIDEO_MODEL_SPECS = [
   {
     id: 'pixverse-c1-reference-fal', pageId: 'pixverse-c1-ref-fal', label: 'PixVerse C1 Reference (FAL)',
     goodFor: 'Named subject/background reference video generation',
-    host: 'fal', modes: ['reference'], references: 4, settings: 'pixverse',
+    host: 'fal', modes: ['reference'], references: 7, settings: 'pixverse',
+    promptBytes: 2048,
     durations: seconds(1, 15), defaultDuration: 5, aspectRatios: ['21:9', '16:9', '4:3', '1:1', '3:4', '9:16', '3:2', '2:3'],
-    price: { rateId: 'fal-pixverse-c1-ref', model: 'fal-ai/pixverse/c1/reference-to-video', usdPerSecond: 0.05, label: 'FAL PixVerse C1 Reference-to-Video (720p base)' },
+    price: { rateId: 'fal-pixverse-c1-ref', model: 'fal-ai/pixverse/c1/reference-to-video', usdPerSecond: 0.05, silent: 0.05, label: 'FAL PixVerse C1 Reference-to-Video (720p base)' },
   },
   {
     id: 'grok-imagine-i2v-fal', label: 'Grok Imagine I2V (FAL)', logo: 'xai',
     goodFor: 'Creative image-to-video via FAL',
     host: 'fal', modes: ['i2v'],
+    promptLimit: 4096,
+    usdPerTake: 0.002, // for its image
     durations: [3, 5, 6, 8, 10, 12, 15], defaultDuration: 6, aspectRatios: ['16:9', '9:16', '1:1', '4:3', '3:4'],
     price: { rateId: 'fal-grok-i2v', model: 'xai/grok-imagine-video/image-to-video', usdPerSecond: 0.05, label: 'FAL Grok Imagine I2V' },
   },
@@ -327,27 +343,31 @@ export const VIDEO_MODEL_SPECS = [
     id: 'kling-o3-pro-fal', label: 'Kling O3 Pro (FAL)', logo: 'bytedance',
     goodFor: 'High quality with optional reference video',
     host: 'fal', modes: ['i2v'], end: true, video: 'when chosen', settings: 'kling-o3',
+    promptLimit: 2500,
     durations: [3, 5, 8, 10, 12, 15], defaultDuration: 5, aspectRatios: ['16:9', '9:16', '1:1'],
-    price: { rateId: 'fal-kling-o3', model: 'fal-ai/kling-video/o3/pro/image-to-video', usdPerSecond: 0.28, label: 'FAL Kling O3 Pro I2V', others: [{ rateId: 'fal-kling-o3-ref', model: 'fal-ai/kling-video/o3/pro/reference-to-video', usdPerSecond: 0.28, label: 'FAL Kling O3 Pro Reference-to-Video' }] },
+    price: { rateId: 'fal-kling-o3', model: 'fal-ai/kling-video/o3/pro/image-to-video', usdPerSecond: 0.28, silent: 0.112, label: 'FAL Kling O3 Pro I2V', others: [{ rateId: 'fal-kling-o3-ref', model: 'fal-ai/kling-video/o3/pro/reference-to-video', usdPerSecond: 0.28, silent: 0.112, label: 'FAL Kling O3 Pro Reference-to-Video' }] },
   },
   {
     id: 'kling-v3-pro-i2v-fal', label: 'Kling v3 Pro I2V (FAL)', logo: 'bytedance', badge: '⭐ Recommended',
     goodFor: 'Top-tier image-to-video quality',
     host: 'fal', modes: ['i2v'], end: true, settings: 'kling-v3',
+    promptLimit: 2500,
     durations: [3, 5, 8, 10, 12, 15], defaultDuration: 5, aspectRatios: ['16:9', '9:16', '1:1'],
-    price: { rateId: 'fal-kling-v3-i2v', model: 'fal-ai/kling-video/v3/pro/image-to-video', usdPerSecond: 0.336, label: 'FAL Kling v3 Pro I2V' },
+    price: { rateId: 'fal-kling-v3-i2v', model: 'fal-ai/kling-video/v3/pro/image-to-video', usdPerSecond: 0.336, silent: 0.112, label: 'FAL Kling v3 Pro I2V' },
   },
   {
     id: 'kling-v3-pro-t2v-fal', label: 'Kling v3 Pro T2V (FAL)', logo: 'bytedance',
     goodFor: 'Top-tier text-to-video quality',
     host: 'fal', modes: ['t2v'], settings: 'kling-v3',
+    promptLimit: 2500,
     durations: [3, 5, 8, 10, 12, 15], defaultDuration: 5, aspectRatios: ['16:9', '9:16', '1:1'],
-    price: { rateId: 'fal-kling-v3-t2v', model: 'fal-ai/kling-video/v3/pro/text-to-video', usdPerSecond: 0.336, label: 'FAL Kling v3 Pro T2V' },
+    price: { rateId: 'fal-kling-v3-t2v', model: 'fal-ai/kling-video/v3/pro/text-to-video', usdPerSecond: 0.336, silent: 0.112, label: 'FAL Kling v3 Pro T2V' },
   },
   {
     id: 'aurora-fal', label: 'Creatify Aurora (FAL)',
     goodFor: 'Voice-driven avatar video generation',
     host: 'fal', modes: ['i2v'], audio: 'required',
+    wholeSeconds: true,
     durations: [8], defaultDuration: 8, fixedLength: true, aspectRatios: ['16:9', '9:16', '1:1'],
     lastsAs: 'audio',
     price: { rateId: 'fal-aurora', model: 'fal-ai/creatify/aurora', usdPerSecond: 0.14, label: 'FAL Creatify Aurora (720p)' },
@@ -397,13 +417,14 @@ export const VIDEO_MODEL_SPECS = [
     goodFor: 'Kling 3 with start + end frame and native audio at a lower price than Pro',
     only: 'filming',
     host: 'fal', modes: ['t2v', 'i2v'], end: true,
+    promptLimit: 2500,
     durations: seconds(3, 15), defaultDuration: 5, aspectRatios: ['16:9', '9:16', '1:1'],
     request: {
       paths: { text: 'fal-ai/kling-video/v3/standard/text-to-video', image: 'fal-ai/kling-video/v3/standard/image-to-video' },
       higgsfield: { text: 'kling-video/v3.0/std/text-to-video', image: 'kling-video/v3.0/std/image-to-video', fields: { imageField: 'image_url', endField: 'last_image_url', durationAsString: false, audioField: { name: 'sound', kind: 'onoff' }, negativePrompt: false }, price: { usdPerSecond: 0.1071, silent: 0.0714 } },
       imageField: 'start_image_url', endField: 'end_image_url', aspectOnlyForText: true, durationAsString: true, audioField: { name: 'generate_audio', kind: 'boolean' }, negativePrompt: true, extra: { cfg_scale: 0.5 },
     },
-    price: { usdPerSecond: 0.1 },
+    price: { usdPerSecond: 0.1, silent: 0.084 },
     burst: { family: 'kling', promptLimit: 2500, rateId: 'burst-kling-v3-std-silent' },
   },
   {
@@ -411,6 +432,7 @@ export const VIDEO_MODEL_SPECS = [
     goodFor: 'Kling 3 straight to 4K for hero shots',
     only: 'filming',
     host: 'fal', modes: ['t2v', 'i2v'], end: true,
+    promptLimit: 2500,
     durations: seconds(3, 15), defaultDuration: 5, aspectRatios: ['16:9', '9:16', '1:1'],
     request: {
       paths: { text: 'fal-ai/kling-video/v3/4k/text-to-video', image: 'fal-ai/kling-video/v3/4k/image-to-video' },
@@ -438,28 +460,30 @@ export const VIDEO_MODEL_SPECS = [
   {
     id: 'minimax-h3-fal', label: 'MiniMax H3 (FAL)',
     goodFor: 'Hailuo 3: 2K/4K frontier model with start + end frame; understands [Push in]-style camera commands',
-    guidance: 'MiniMax H3 (Hailuo 3) on fal.ai: 5–10 s up to 4K, start + optional end frame. Prompts up to 2000 characters; camera commands go in square brackets, e.g. [Static shot].',
+    guidance: 'MiniMax H3 (Hailuo 3) on fal.ai: 5–15 s up to 4K, start + optional end frame. Prompts up to 50,000 characters; camera commands go in square brackets, e.g. [Static shot].',
     host: 'fal', modes: ['t2v', 'i2v'], end: true,
-    durations: [5, 6, 8, 10], defaultDuration: 5, aspectRatios: ['16:9', '9:16', '1:1'],
+    promptLimit: 50000,
+    durations: seconds(5, 15), defaultDuration: 5, aspectRatios: ['16:9', '9:16', '1:1'],
     request: {
       paths: { text: 'minimax/h3/text-to-video', image: 'minimax/h3/image-to-video' },
       imageField: 'image_url', endField: 'end_image_url', aspectOnlyForText: true, resolutions: ['768P', '2K', '4K'], defaultResolution: '2K', extra: { prompt_expansion_mode: 'disabled' },
     },
     price: { usdPerSecond: 0.08 },
-    burst: { ...MINIMAX_BURST, rateId: 'fal-catalog-minimax-h3-fal-image-to-video' },
+    burst: { ...MINIMAX_BURST, promptLimit: 50000, rateId: 'fal-catalog-minimax-h3-fal-image-to-video' },
   },
   {
     id: 'hailuo-2.3-fal', label: 'MiniMax Hailuo 2.3 (FAL)', badge: '💸 Cheap',
     goodFor: 'Reliable 768p image-to-video with the Hailuo camera vocabulary',
     guidance: 'MiniMax Hailuo 2.3 on fal.ai: 6 or 10 s at 768p from a start frame. Prompts up to 2000 characters; camera commands go in square brackets, e.g. [Static shot].',
     host: 'fal', modes: ['t2v', 'i2v'],
+    promptLimit: 2000,
     durations: [6, 10], defaultDuration: 6, aspectRatios: ['16:9'],
     request: {
       paths: { text: 'fal-ai/minimax/hailuo-2.3/standard/text-to-video', image: 'fal-ai/minimax/hailuo-2.3/standard/image-to-video' },
       higgsfield: { text: 'minimax/hailuo-2.3/standard/text-to-video', image: 'minimax/hailuo-2.3/standard/image-to-video', fields: { durationAsString: false }, price: { usdPerSecond: 0.0467, longer: { seconds: 10, usdPerSecond: 0.056 } } },
       imageField: 'image_url', noAspect: true, durationAsString: true, extra: { prompt_optimizer: false },
     },
-    price: { usdPerSecond: 0.045 },
+    price: { usdPerSecond: 0.045, longer: { seconds: 10, usdPerSecond: 0.056 } },
     burst: { ...MINIMAX_BURST, aliases: ['hailuo-23-fal'], rateId: 'fal-catalog-hailuo-2.3-fal-image-to-video', note: 'Hailuo 2.3 renders 6 or 10 s: the burst runs 6 s (0.3 s per shot).' },
   },
   {
@@ -472,10 +496,11 @@ export const VIDEO_MODEL_SPECS = [
       paths: { text: 'fal-ai/pixverse/v6/text-to-video', image: 'fal-ai/pixverse/v6/image-to-video' },
       imageField: 'image_url', aspectOnlyForText: true, resolutions: ['540p', '720p', '1080p'], defaultResolution: '1080p', audioField: { name: 'generate_audio_switch', kind: 'boolean' }, negativePrompt: true,
     },
-    price: { usdPerSecond: 0.06 },
+    price: { usdPerSecond: 0.06, silent: 0.09 },
   },
   {
     id: 'ltx-2.5-pro-fal', label: 'LTX 2.5 Pro (FAL)',
+    promptLimit: 5000,
     goodFor: 'High-fidelity takes with synchronized audio and an end frame; likes 4–8 detailed sentences',
     only: 'filming',
     host: 'fal', modes: ['t2v', 'i2v'], end: true,

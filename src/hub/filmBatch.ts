@@ -32,6 +32,7 @@ import { hub, setIsLoading } from './state.ts';
 import { handleGenerateShotVideo } from './filmShot.ts';
 import { claimFilmBatch, isShotBeingFilmed } from './paidWork.ts';
 import { getLatestShotsRef } from './runwayTasks.ts';
+import { shotsBeforeInScreenOrder } from '../utils/shotOrder';
 import { projectStore } from '../project/session.ts';
 import { getContinuityPriorityQueue } from './continuity.ts';
 
@@ -56,10 +57,22 @@ export const shotFilmingBlocker = (shot: ShotPrompt) => {
 };
 
 /** The length saved in the project is not trusted for a price: its file can be longer. Without it the price is shown per second. */
-const filesOf = (shot: ShotPrompt, burst: boolean) => (burst ? {} : { hasAudio: Boolean(shot.voiceoverUrl) });
+const filesOf = (shot: ShotPrompt, burst: boolean, mayAddClip: boolean) => ({ hasAudio: !burst && Boolean(shot.voiceoverUrl), hasClip: Boolean(shot.motionReferenceUrl) || (mayAddClip && !burst) });
+
+/** Smart reference matching picks what it sends while filming: no summary before it can show it. */
+export const MATCHING_NOTE = 'Smart reference matching may add reference images and earlier takes at film time: models that bill them (such as Runway, MiniMax H3 Reference or Seedance Omni) can cost more then.';
+export const isMatching = () => hub.get().useGeminiContextMemory && isGeminiEmbedding2Configured();
+
+/** The lines to say yes to. An earlier take, or one of this same batch, may be added to a shot as a clip to follow. */
+export const filmingQuote = (shots: ShotPrompt[], videoModel?: string) => {
+    const inBatch = new Set(shots.map(({ shot }) => shot));
+    const all = projectStore.now().shotPrompts;
+    return shots.map((shot) => filmingLine(shot, videoModel, isMatching()
+        && shotsBeforeInScreenOrder(all, shot.shot).some((before) => Boolean(before.motionReferenceUrl || before.videoUrl) || inBatch.has(before.shot))));
+};
 
 /** A shot in the summary of a batch, with its price. `videoModel`: as if the toolbar had this model. */
-export const filmingLine = (shot: ShotPrompt, videoModel?: string) => {
+export const filmingLine = (shot: ShotPrompt, videoModel?: string, mayAddClip = false) => {
     const filming = videoModel ? { ...resolveShotFilmingSettings(shot), videoModel: shot.filmingOverride?.videoModel || videoModel } : resolveShotFilmingSettings(shot);
     const model = filming.videoModel as FilmingVideoModel;
     // Burst Frame takes are 5 s without audio, as in handleGenerateShotVideo.
@@ -73,7 +86,7 @@ export const filmingLine = (shot: ShotPrompt, videoModel?: string) => {
             referenceCount: selectShotFilmingImages(shot, filming).filter((image) => !image.isStartFrame).length,
         })
         : videoModelSpec(model)?.imagesIncluded ? selectShotFilmingImages(shot, filming).length : 0;
-    const files = filesOf(shot, burst);
+    const files = filesOf(shot, burst, mayAddClip);
     const take = filmingTakeLength(model, seconds, files);
     const credits = filmingTakeCredits(model, filming, seconds, imageCount, burst);
     const usd = filmingTakeUsd(model, filming, seconds, files, imageCount, burst);
@@ -137,7 +150,7 @@ export const filmShotsInTurnNow = async (candidates: ShotPrompt[], loadingMessag
     const omniWarnings = geminiOmniBatchAudioWarnings(omniShots.map((shot) => ({ label: formatShotLabel(shot), shot })));
     const omniWarningsSeen = new Set<number>();
     if (opts.review && (!skipFilmingReview || omniWarnings.length > 0)) {
-        const lines = readyShots.map((shot) => filmingLine(shot));
+        const lines = filmingQuote(readyShots);
         const extraPasses = useGeminiContextMemory && isGeminiEmbedding2Configured() && useFilmingContinuityAutoRefine ? FILMING_CONTINUITY_AUTO_REFINE_MAX_ATTEMPTS - 1 : 0;
         const omniMixed = omniShots.filter((shot) => {
             const images = selectShotFilmingImages(shot, resolveShotFilmingSettings(shot));
@@ -149,7 +162,7 @@ export const filmShotsInTurnNow = async (candidates: ShotPrompt[], loadingMessag
             warnings: omniWarnings,
             note: omniMixed.length ? `Shot${omniMixed.length === 1 ? '' : 's'} ${omniMixed.map(formatShotLabel).join(', ')}: ${GEMINI_OMNI_MIX_NOTE} Each shot's Advanced window shows its images and Final prompt.` : undefined,
         };
-        if (useGeminiContextMemory && isGeminiEmbedding2Configured()) summary.cost += ' Smart reference matching may add reference images at film time (models that bill per image, such as Runway or MiniMax H3 Reference, can cost more then).';
+        if (isMatching()) summary.cost += ` ${MATCHING_NOTE}`;
         if (!await reviewGate.askBatch(summary)) {
             pushUiStatus('Filming cancelled, no video was rendered.');
             return { generatedCount: 0, error: 'Filming cancelled, no video was rendered.' };

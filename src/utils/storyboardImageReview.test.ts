@@ -79,11 +79,14 @@ test('storyboardSentInputs: FAL Nano Banana 2.1 sends 14 images at most (#33)', 
 });
 
 test('storyboardOutputSize shows the size the request really asks for (#33)', () => {
-  assert.match(storyboardOutputSize('seedream-v55-fal', '4K', false), /^2K \(/);
-  assert.equal(storyboardOutputSize('seedream-v55-fal', '1K', false), '1K');
-  assert.match(storyboardOutputSize('seedream-v55-edit-fal', '4K', true), /default size/);
-  assert.match(storyboardOutputSize('seedream-v55-edit-fal', '4K', false), /^2K/);
-  assert.equal(storyboardOutputSize('nano-3', '4K', true), '4K');
+  for (const model of ['seedream-v55-fal', 'seedream-v55-edit-fal']) {
+    assert.match(storyboardOutputSize(model, '4K'), /^2K \(this model does not make 4K\)$/);
+    assert.equal(storyboardOutputSize(model, '1K'), '1K');
+  }
+  assert.equal(storyboardOutputSize('nano-3', '4K'), '4K');
+  assert.equal(storyboardOutputSize('flux', '4K'), "the model's own size");
+  assert.match(storyboardOutputSize('ideogram-v4-fal', '1K'), /Turbo$/);
+  assert.match(storyboardOutputSize('ideogram-v4-fal', '4K'), /Quality$/);
   assert.equal(isGeminiStoryboardModel('nano-3'), true);
   assert.equal(isGeminiStoryboardModel('flux'), false);
 });
@@ -112,7 +115,7 @@ test('storyboardSentInputs: Runway models send up to their limit, Gen-4 Turbo se
   assert.match(gen4.limitNote || '', /up to 3/);
   assert.deepEqual(storyboardSentInputs('gen4-image-turbo-runway', [], 0).sent, []);
   assert.deepEqual(storyboardSentInputs('seedream-v55-runway', [], 0), { sent: [], suffix: 'none', limitNote: undefined });
-  assert.match(storyboardOutputSize('gen4-image-runway', '2K', true, '16:9'), /^1080p, ratio 1920:1080$/);
+  assert.match(storyboardOutputSize('gen4-image-runway', '2K', '16:9'), /^1080p, ratio 1920:1080$/);
 });
 
 test('storyboardBatchSummary shows Runway list prices when every shot has one (#34)', () => {

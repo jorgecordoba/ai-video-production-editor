@@ -1,5 +1,5 @@
 /** Questions about the video models of `videoModelSpecs.ts`. Pure: no storage, no browser imports. */
-import { VIDEO_MODEL_SPECS, type VideoModelSpec, type VideoRequestSchema } from './videoModelSpecs.ts';
+import { VIDEO_MODEL_SPECS, type TakePrices, type VideoModelSpec, type VideoRequestSchema } from './videoModelSpecs.ts';
 
 export type { VideoModelSpec, VideoRequestSchema } from './videoModelSpecs.ts';
 type Spec = (typeof VIDEO_MODEL_SPECS)[number];
@@ -29,53 +29,76 @@ export const needsStartFrame = (spec: VideoModelSpec): boolean => spec.modes.eve
 export const videoLength = (spec: VideoModelSpec) => ({ supported: !spec.fixedLength, options: [...spec.durations], fallback: spec.defaultDuration });
 
 const RATE_PROVIDERS = { fal: 'fal', 'fal or byteplus': 'fal', higgsfield: null, replicate: 'replicate', veo: 'gemini', gemini: 'gemini', xai: 'xai', machgen: 'machgen', 'sandai or wavespeed': 'sandai', local: null } as const;
-/** The rows of Usage & Cost of a model. */
-export const videoModelRates = (spec: VideoModelSpec) => [...ownRates(spec), ...higgsfieldRows(spec)];
-const ownRates = (spec: VideoModelSpec) => {
+/** What decides the price per second of a take. */
+export type Take = { seconds?: number; /** Without sound. */ silent?: boolean; /** With a clip to follow. */ withClip?: boolean };
+
+/** The rows of a price: its own, and one more for each kind of take with another price per second. */
+const rowsOf = <R extends { id: string; model: string; label: string; unitCost: number }>(row: R, price: TakePrices): R[] => {
+  const other = (suffix: string, what: string, unitCost: number): R => ({ ...row, id: `${row.id}${suffix}`, model: `${row.model}${what}`, label: `${row.label}${what}`, unitCost });
+  return [
+    row,
+    ...(price.silent ? [other('-silent', ' (no sound)', price.silent)] : []),
+    ...(price.longer ? [other('-long', ` (${price.longer.seconds} s)`, price.longer.usdPerSecond)] : []),
+    ...(price.withClip ? [other('-clip', ' (with a clip)', price.withClip)] : []),
+  ];
+};
+const suffixOf = (price: TakePrices | undefined, { seconds = 0, silent, withClip }: Take) =>
+  (withClip && price?.withClip ? '-clip' : silent && price?.silent ? '-silent' : price?.longer && seconds >= price.longer.seconds ? '-long' : '');
+
+/** The prices of a model on its own host: one for each address. */
+const ownPrices = (spec: VideoModelSpec) => {
   const provider = RATE_PROVIDERS[spec.host];
   if (!provider || !spec.price || 'byResolution' in spec.price) return [];
-  const row = (rate: { rateId: string; model: string; usdPerSecond: number; label: string; provider?: string }) =>
-    ({ id: rate.rateId, provider: (rate.provider ?? provider) as Exclude<typeof provider, null> | 'byteplus' | 'wavespeed', model: rate.model, kind: 'video' as const, unitCost: rate.usdPerSecond, unitLabel: 'second' as const, label: rate.label });
+  const entry = (rate: TakePrices & { rateId: string; model: string; label: string; provider?: string }) => ({
+    price: rate as TakePrices,
+    row: { id: rate.rateId, provider: (rate.provider ?? provider) as Exclude<typeof provider, null> | 'byteplus' | 'wavespeed', model: rate.model, kind: 'video' as const, unitCost: rate.usdPerSecond, unitLabel: 'second' as const, label: rate.label },
+  });
   const { price } = spec;
-  if ('rateId' in price) return [price, ...(price.others ?? [])].map(row);
+  if ('rateId' in price) return [price, ...(price.others ?? [])].map(entry);
   const paths = [...new Set([spec.request?.paths?.text, spec.request?.paths?.image].filter((path): path is string => Boolean(path)))];
   const ends = paths.map((path) => path.split('/').pop());
   // Two endpoints can end alike (…/text-to-video/pro and …/image-to-video/pro).
-  return paths.map((path, index) => row({ rateId: `${provider}-catalog-${spec.id}-${ends[index]}${ends.indexOf(ends[index]) < index ? '-image' : ''}`, model: path, usdPerSecond: price.usdPerSecond, label: spec.label }));
+  return paths.map((path, index) => entry({ ...price, rateId: `${provider}-catalog-${spec.id}-${ends[index]}${ends.indexOf(ends[index]) < index ? '-image' : ''}`, model: path, label: spec.label }));
 };
 
 /** A name for a model in Usage & Cost: its address there without the part that says what it starts from. */
 const higgsfieldName = (path: string) => path.replace(/\/(?:text|image)-to-video/, '');
-type Take = { seconds?: number; silent?: boolean };
-/** Its rows on Higgsfield: one, and one more for takes without sound or for long ones when they cost another price. */
 const higgsfieldRows = (spec: VideoModelSpec) => {
   const { text, image, price } = spec.request?.higgsfield ?? {};
   const path = image ?? text;
   if (!path || !price) return [];
-  const row = (suffix: string, what: string, unitCost: number) =>
-    ({ id: `higgsfield-${spec.id}${suffix}`, provider: 'higgsfield' as const, model: `${higgsfieldName(path)}${what}`, kind: 'video' as const, unitCost, unitLabel: 'second' as const, label: `${spec.label.replace(/ \((?:FAL|Higgsfield)\)$/, '')} on Higgsfield${what}` });
-  return [
-    row('', '', price.usdPerSecond),
-    ...(price.silent ? [row('-silent', ' (no sound)', price.silent)] : []),
-    ...(price.longer ? [row('-long', ` (${price.longer.seconds} s)`, price.longer.usdPerSecond)] : []),
-  ];
+  return rowsOf({ id: `higgsfield-${spec.id}`, provider: 'higgsfield' as const, model: higgsfieldName(path), kind: 'video' as const, unitCost: price.usdPerSecond, unitLabel: 'second' as const, label: `${spec.label.replace(/ \((?:FAL|Higgsfield)\)$/, '')} on Higgsfield` }, price);
 };
+
+/** The rows of Usage & Cost of a model. */
+export const videoModelRates = (spec: VideoModelSpec) => [...ownPrices(spec).flatMap(({ row, price }) => rowsOf(row, price)), ...higgsfieldRows(spec)];
+
 /** The one that bills this take. Undefined: its price there is not known, and the one of another provider is not its price. */
-export const higgsfieldRate = (spec: VideoModelSpec, { seconds = 0, silent = false }: Take = {}) => {
-  const price = spec.request?.higgsfield?.price;
-  const suffix = silent && price?.silent ? '-silent' : price?.longer && seconds >= price.longer.seconds ? '-long' : '';
-  return higgsfieldRows(spec).find(({ id }) => id === `higgsfield-${spec.id}${suffix}`);
-};
+export const higgsfieldRate = (spec: VideoModelSpec, take: Take = {}) =>
+  higgsfieldRows(spec).find(({ id }) => id === `higgsfield-${spec.id}${suffixOf(spec.request?.higgsfield?.price, take)}`);
 /** What Usage & Cost writes down for a job there, by the address it was sent to. */
 export const higgsfieldUsageModel = (path: string, take: Take = {}): string => {
   const spec = VIDEO_MODELS.find(({ request }) => request?.higgsfield && [request.higgsfield.text, request.higgsfield.image].includes(path));
   return (spec && higgsfieldRate(spec, take)?.model) ?? path;
 };
 
+/** Its price counts the seconds of the clip it follows too. */
+export const billsClip = (spec: VideoModelSpec | undefined): boolean => Boolean(spec?.price && 'withClip' in spec.price && spec.price.withClip);
+
+const takeRow = ({ row, price }: ReturnType<typeof ownPrices>[number], take: Take) => rowsOf(row, price).find(({ id }) => id === `${row.id}${suffixOf(price, take)}`)!;
 /** The row an estimate uses: the one from a start frame when there are two. */
-export const videoModelRate = (spec: VideoModelSpec) => {
-  const rates = ownRates(spec);
-  return rates.find(({ model }) => model === spec.request?.paths?.image) ?? rates[0];
+export const videoModelRate = (spec: VideoModelSpec, take: Take = {}) => {
+  const prices = ownPrices(spec);
+  const own = prices.find(({ row }) => row.model === spec.request?.paths?.image) ?? prices[0];
+  return own && takeRow(own, take);
+};
+/** The same for a job on the own host of a model. */
+export const videoUsageModel = (path: string, take: Take = {}): string => {
+  for (const spec of VIDEO_MODELS) {
+    const own = ownPrices(spec).find(({ row }) => row.model === path);
+    if (own) return takeRow(own, take).model;
+  }
+  return path;
 };
 
 /** Any project ratio as one the model makes. */
@@ -85,6 +108,20 @@ export const pickVideoAspect = (spec: VideoModelSpec, requested: string | undefi
   const first = (...ratios: string[]) => ratios.find((ratio) => aspectRatios.includes(ratio)) ?? aspectRatios[0];
   if (/^(9:16|3:4|2:3|4:5)$/.test(wanted)) return first(wanted, '9:16', '3:4');
   return wanted === '1:1' ? first('1:1') : first(wanted, '16:9');
+};
+
+/** Why this model does not take a text of this length, or null. Nothing is shortened by the app: the end of the text may be what matters. */
+export const promptLengthProblem = (model: string, prompt: string): string | null => {
+  const spec = videoModelSpec(model);
+  const limit = spec?.promptBytes ?? spec?.promptLimit;
+  if (!spec || !limit) return null;
+  const length = spec.promptBytes ? new TextEncoder().encode(prompt).length : prompt.length;
+  if (length <= limit) return null;
+  const count = (value: number) => value.toLocaleString('en-US');
+  const name = spec.label.replace(/ \(FAL\)$/, '');
+  return spec.promptBytes
+    ? `${name} allows up to ${count(limit)} characters in plain English (accented or non-Latin letters count as more); this prompt is ${count(length - limit)} over the limit. Shorten it to continue.`
+    : `${name} allows up to ${count(limit)} characters; this prompt has ${count(length)} (${count(length - limit)} over). Shorten it to continue.`;
 };
 
 export const pickVideoDuration = (spec: VideoModelSpec, requested: number | undefined): number => {

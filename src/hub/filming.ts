@@ -6,7 +6,7 @@ import type { RunwayImageMode } from '../services/runwayVideoRequest';
 import { GEMINI_OMNI_FLASH_MODEL, geminiOmniImagesText } from '../services/geminiOmniVideo';
 import { filmingModelFlags } from '../utils/filmingShotSettings';
 import { runwayReferencesBesideFrames } from '../services/runwayVideoOptions';
-import { buildReferenceImagesLine, orderShotFilmingImages } from '../utils/filmingShotReferences';
+import { PIXVERSE_C1_REFERENCE, buildReferenceImagesLine, orderShotFilmingImages, withPixverseNames } from '../utils/filmingShotReferences';
 import { isStructuredShotPrompt } from '../utils/shotVideoPrompt';
 import { castAndSpeakers, promptHasEndFrameNote, stripContinuityAnchorClauses } from '../utils/shotCast';
 import { adaptPromptForModel } from '../services/promptStyle';
@@ -107,9 +107,10 @@ export const decorateShotPromptForModel = (model: string, prompt: string, extras
     // Omni takes no roles in the request: the text says which image is a frame and which a reference (#71).
     if (model === GEMINI_OMNI_FLASH_MODEL) return [prompt, geminiOmniImagesText(extras.images, Boolean(extras.endFrame))].filter(Boolean).join('\n\n');
     if (model === 'grok-imagine-video' || model.startsWith('veo-')) return [prompt, extras.veoElementsHint].filter(Boolean).join(' ');
-    const imagesLine = model === 'pixverse-c1-reference-fal' || extras.images.length === 0 ? '' : buildReferenceImagesLine(extras.images);
+    const imagesLine = buildReferenceImagesLine(extras.images, 0, model);
     // Which voice is whose (#59): the REFERENCE AUDIO map, in the order the clips are sent.
-    return [prompt, imagesLine, buildReferenceAudioLine(extras.audio || [], extras.onScreen)].filter(Boolean).join('\n\n');
+    const body = model === PIXVERSE_C1_REFERENCE ? withPixverseNames(prompt, extras.images.length) : prompt;
+    return [body, imagesLine, buildReferenceAudioLine(extras.audio || [], extras.onScreen)].filter(Boolean).join('\n\n');
 };
 
 /** Read-only preview of the prompt the model will get (continuity anchors and Gemini references are added at film time). */

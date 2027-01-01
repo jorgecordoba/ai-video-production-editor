@@ -127,3 +127,10 @@ test('image addresses set by an agent, and picked frame files (#20)', async () =
   assert.match(imageUploadProblem({ name: 'a.svg', type: 'image/svg+xml', size: 10 }), /is an SVG/);
   assert.match(imageUploadProblem({ name: 'a.png', type: 'image/png', size: 21 * 1024 * 1024 }), /over 20 MB/);
 });
+
+test('a clip that a take follows is a video of the project or of a public site (#283)', async () => {
+  const { isSendableVideoUrl } = await import('./libraryImages.ts');
+  const can = (url: string) => isSendableVideoUrl(url, '/home/me/project');
+  for (const url of ['https://cdn.example.com/a.mp4', 'blob:http://127.0.0.1/1', 'data:video/mp4;base64,AAAA', 'file:///home/me/project/media/a.mp4']) assert.equal(can(url), true, url);
+  for (const url of ['http://127.0.0.1:4310/api/v1/settings', 'http://192.168.1.1/a.mp4', 'https://localhost/a.mp4', '/api/v1/settings', 'data:text/html;base64,AAAA', 'data:image/svg+xml;base64,AAAA', 'file://server/share/a.mp4', 'ftp://example.com/a.mp4', '']) assert.equal(can(url), false, url);
+});

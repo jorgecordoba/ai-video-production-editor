@@ -26,11 +26,11 @@ import { estimateGenerationCost, formatUnitSummary, projectRateNote, rateTitle, 
 import { BYTEPLUS_MODELS } from '../services/byteplusService';
 import { formatImageUsd, imagePrice, imagePriceTitle } from '../utils/imagePrices';
 import { ratePrice } from '../utils/providerPrices';
-import { imageSizeFor, imageSizesOf } from '../utils/storyboardImageReview';
+import { imageSizeControl, imageSizeFor, imageSizeName, imageSizesOf } from '../utils/storyboardImageReview';
 import { imageWorkspacePrice } from '../utils/imageWorkspacePrice';
 import { usePricesVersion } from '../hooks/usePricesVersion';
 import { generateImage } from '../services/imageGenerationDispatch.ts';
-import { ASPECT_RATIOS, MODEL_ASPECT_RATIOS, MODEL_REFERENCE_LIMITS, imagePageJob, type AspectRatioOption, type ImageModelId } from './imageGen/imageJob.ts';
+import { ASPECT_RATIOS, MODEL_ASPECT_RATIOS, MODEL_REFERENCE_LIMITS, dispatchedImageModel, imagePageJob, type AspectRatioOption, type ImageModelId } from './imageGen/imageJob.ts';
 import { estimateRunwayImageCost, isRunwayImageModel, RUNWAY_IMAGE_MODEL_IDS, RUNWAY_IMAGE_SPECS, runwayImageOutputLabel, runwayImageSizeFor, runwayImageSizes } from '../services/runwayImageRequest';
 import { providerJobs } from '../services/providerTasks';
 import { RUNWAY_CREDITS_USAGE_MODEL } from '../services/runwayVideoPricing';
@@ -935,16 +935,8 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
   const finalPrompt = structuredPrompt?.prompt || '';
 
   const supportsAspect = availableAspectRatios.length > 1;
-  const supportsSize = isRunwayImageModel(modelId)
-    || modelId === 'gemini-flash'
-    || modelId === 'gemini-nano-3'
-    || modelId === 'gemini-pro'
-    || modelId === 'seedream'
-    || modelId === 'wan-v27-image-pro-replicate'
-    || modelId === 'nano-banana-2-fal'
-    || modelId === 'nano-banana-2-fal-edit'
-    || modelId === 'muse-image-2-hf'
-    || modelId === 'comfyui';
+  const sizedModel = dispatchedImageModel(modelId);
+  const supportsSize = isRunwayImageModel(modelId) || imageSizesOf(sizedModel).length > 1;
   const readyForGeneration = modelId === 'comfyui' ? true : apiKeyReady !== false;
   const referenceLimit = MODEL_REFERENCE_LIMITS[modelId] || 0;
   const supportsReferences = referenceLimit > 0;
@@ -1012,14 +1004,13 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
     [modelId]
   );
   const currentModelEta = formatSmartModelEta(currentSmartModelCandidate?.eta);
-  // Runway models and Muse offer only the sizes they make: one the model lacks becomes its largest (#34).
+  // One that the model does not make becomes one it makes (#34, #283).
   useEffect(() => {
-    if (!isRunwayImageModel(modelId) && modelId !== 'muse-image-2-hf') return;
-    const size = isRunwayImageModel(modelId) ? runwayImageSizeFor(modelId, imageSize) : imageSizeFor(modelId, imageSize);
+    const size = isRunwayImageModel(modelId) ? runwayImageSizeFor(modelId, imageSize) : imageSizeFor(sizedModel, imageSize);
     if (size !== imageSize) setImageSize(size);
-  }, [modelId, imageSize]);
+  }, [modelId, sizedModel, imageSize]);
   // Runway: the size and ratio really requested ("1080p, ratio 1920:1080").
-  const shownImageSize = isRunwayImageModel(modelId) ? runwayImageOutputLabel(modelId, imageSize, effectiveAspectRatio) : imageSize;
+  const shownImageSize = isRunwayImageModel(modelId) ? runwayImageOutputLabel(modelId, imageSize, effectiveAspectRatio) : imageSizeName(sizedModel, imageSize);
   // The references the send really attaches: the tray plus characters tagged with @Name, deduplicated
   // and cut to the model's limit (as in the generate handler), so Runway's per-reference price counts them (#34).
   const taggedCharacters = useMemo(() => {
@@ -1063,7 +1054,7 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
     if (modelId === 'wan-v27-image-pro-replicate' && imageSize === '4K') {
       return 'WAN 2.7 Image Pro supports 4K for text-to-image; reference-guided edits may fall back to 2K.';
     }
-    if (providerPrice) return `For one ${supportsSize ? `${imageSize} ` : ''}image${sentReferenceCount ? ` with ${sentReferenceCount} reference${sentReferenceCount === 1 ? '' : 's'}` : ''}.`;
+    if (providerPrice) return `For one ${supportsSize ? `${shownImageSize} ` : ''}image${sentReferenceCount ? ` with ${sentReferenceCount} reference${sentReferenceCount === 1 ? '' : 's'}` : ''}.`;
     return `Based on ${formatUnitSummary(generationCostEstimate.units, generationCostEstimate.unitLabel)}.`;
   }, [generationCostEstimate, imageSize, modelId, effectiveAspectRatio, sentReferenceCount, providerPrice, supportsSize]);
 
@@ -2776,7 +2767,7 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
         ...(activeReferences.length ? [`Reference images: ${activeReferences.slice(0, referenceLimit).map((item) => quotedName(item.name || 'image')).join(', ')}`] : []),
         ...(sentReferenceCount > activeReferences.length ? [`Pictures of the characters named in the prompt: ${sentReferenceCount - activeReferences.length}`] : []),
         ...(moodboard.length ? [`Moodboard: ${moodboard.length} image${moodboard.length === 1 ? '' : 's'}`] : []),
-        ...(supportsSize ? [`Size: ${shownImageSize}`] : []),
+        ...(supportsSize ? [`${imageSizeControl(sizedModel)}: ${shownImageSize}`] : []),
         ...(supportsLora && loraUrl.trim() ? [`LoRA: ${loraUrl.trim()}`] : []),
         ...(negativePrompt.trim() ? [`Negative prompt: ${negativePrompt.trim()}`] : []),
       ],
@@ -3133,17 +3124,16 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
                           })}
                         </div>
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="mr-1 text-[10px] uppercase tracking-[0.14em] text-gray-500">Size</span>
-                          {(isRunwayImageModel(modelId) ? runwayImageSizes(modelId) : IMAGE_SIZES.filter((size) => modelId !== 'muse-image-2-hf' || imageSizesOf(modelId).includes(size))).map((size) => (
+                          <span className="mr-1 text-[10px] uppercase tracking-[0.14em] text-gray-500">{imageSizeControl(sizedModel)}</span>
+                          {(isRunwayImageModel(modelId) ? runwayImageSizes(modelId) : imageSizesOf(sizedModel)).map((size) => (
                             <button
                               key={size}
                               type="button"
-                              disabled={!supportsSize}
                               onClick={() => setImageSize(size)}
                               className={`rounded-lg border px-2.5 py-1 text-xs transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${imageSize === size ? 'border-indigo-400 bg-indigo-500/15 text-indigo-100' : 'border-white/10 text-gray-300 hover:border-white/30'}`}
                               data-automation-id={`image-gen.size.${size}`}
                             >
-                              {isRunwayImageModel(modelId) ? (RUNWAY_IMAGE_SPECS[modelId].sizeLabel?.[size] || size) : size}
+                              {isRunwayImageModel(modelId) ? (RUNWAY_IMAGE_SPECS[modelId].sizeLabel?.[size] || size) : imageSizeName(sizedModel, size)}
                             </button>
                           ))}
                           {!supportsSize && <span className="text-[11px] text-gray-500">fixed by this model</span>}

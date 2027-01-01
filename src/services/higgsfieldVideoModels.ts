@@ -1,5 +1,5 @@
 /** Higgsfield hosts many of the fal models, with its own names for some inputs (`request.higgsfield`), and its own prices. */
-import { buildSchemaVideoInput, higgsfieldRate, videoModelRate, videoModelSpec, type SchemaVideoOptions, type VideoModelSpec } from './videoModels.ts';
+import { buildSchemaVideoInput, higgsfieldRate, videoModelRate, videoModelSpec, type SchemaVideoOptions, type Take, type VideoModelSpec } from './videoModels.ts';
 
 export const HIGGSFIELD_API_KEY_STORAGE_KEY = 'higgsfield_api_key';
 const VIDEO_PROVIDER_PREFERENCE_KEY = 'video_provider_preference_v1';
@@ -34,8 +34,8 @@ export const resolveCatalogProvider = (modelId: string): 'fal' | 'higgsfield' =>
 };
 
 /** The price row of a take where it will really go. Undefined: that provider's price is not known. */
-export const videoTakeRate = (spec: VideoModelSpec, take: { seconds?: number; silent?: boolean } = {}) =>
-  (spec.request?.higgsfield && resolveCatalogProvider(spec.id) === 'higgsfield' ? higgsfieldRate(spec, take) : videoModelRate(spec));
+export const videoTakeRate = (spec: VideoModelSpec, take: Take = {}) =>
+  (spec.request?.higgsfield && resolveCatalogProvider(spec.id) === 'higgsfield' ? higgsfieldRate(spec, take) : videoModelRate(spec, take));
 
 export const buildHiggsfieldVideoInput = (modelId: string, prompt: string, options: SchemaVideoOptions) => {
   const spec = videoModelSpec(modelId);

@@ -4,6 +4,7 @@
  * shows it and hub/marketing.ts sends it.
  */
 import { conceptInputProblem } from './conceptImageInputs.ts';
+import { imageSizeFor } from './storyboardImageReview.ts';
 
 export type MarketingReference = { role: 'character' | 'environment' | 'shot'; url: string; name: string };
 type MarketingImage = { url: string; label: string; purpose: string; source: string; fixed?: boolean };
@@ -18,20 +19,11 @@ const REFERENCE_LIMITS: Record<string, number> = {
 const NEEDS_BASE = new Set(['qwen', 'qwen-multiangle', 'qwen-multiangle-fal']);
 const TAKES_BASE = new Set([...NEEDS_BASE, 'qwen-2512', 'flux-klein', 'flux-2-turbo', 'firered']);
 
-/** Nano Banana Pro is always asked for 1K here; Seedream 4.5 has no 1K. */
+/** Nano Banana Pro is always asked for 1K here. */
 export const marketingImageSize = (model: string, imageSize: '1K' | '2K' | '4K'): '1K' | '2K' | '4K' => {
   if (model === 'nano-banana-pro') return '1K';
-  if (model === 'muse-image-2-hf' && imageSize === '4K') return '2K'; // the largest it makes
-  if (model === 'seedream') return imageSize === '4K' ? '4K' : '2K';
-  return imageSize;
+  return imageSizeFor(model, imageSize);
 };
-
-/** Models that are not told a resolution here. */
-const NO_RESOLUTION = new Set([
-  'imagen', 'grok-image', 'grok-image-fal', 'z-image', 'z-turbo', 'flux', 'flux-klein', 'flux-2-turbo', 'qwen', 'qwen-2512', 'qwen-max-fal',
-  'gpt-image-1.5', 'gpt-image-2-fal', 'gpt-image-2-fal-t2i', 'seedream-v5-lite-fal', 'firered', 'wan-2.7-pro-fal', 'krea-2-large-fal', 'krea-2-turbo-fal',
-]);
-export const marketingSizeLabel = (model: string, size: string): string => (NO_RESOLUTION.has(model) ? "the model's default size (no size is sent)" : size);
 
 /** Google's image models make these themselves. */
 const GOOGLE_RATIOS = ['16:9', '9:16', '4:3', '3:4', '1:1', '2:3', '3:2', '4:5', '5:4', '21:9'];

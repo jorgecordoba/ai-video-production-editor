@@ -20,12 +20,6 @@ export const listedImages = (model: string, request: Partial<ImagePriceRequest>,
   return price?.usd == null ? undefined : { usd: price.usd * count, date: price.updatedAt };
 };
 
-/** Seedream on fal without an aspect ratio makes a 2K image, which costs more than the size the windows ask for. */
-export const listedFalSeedream2K = (version: '5.0-pro' | '5.5' | undefined, images: number): ListedPrice => {
-  const { values, date } = priceRow(version === '5.5' ? 'fal:seedream-5.5' : 'fal:seedream-5.0-pro');
-  return { usd: values[1] + values[2] * (version === '5.5' ? images : Math.max(0, images - 1)), date };
-};
-
 const GEMINI_IMAGES = new Map([['gemini-3.1-flash-image', 'nano'], ['gemini-nano-banana-2.1', 'nano-21'], ['gemini-nano-banana-3', 'nano-3'], ['gemini-3-pro-image', 'gemini-pro']]);
 /** The same for Google's own API, by its model id. */
 export const listedGeminiImage = (model: string, imageSize: string, aspectRatio: string, images: number): ListedPrice | undefined => {

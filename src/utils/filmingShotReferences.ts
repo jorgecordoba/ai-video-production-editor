@@ -61,7 +61,7 @@ export const buildAutoShotReferences = (input: {
   return list;
 };
 
-export type LabelledFilmingImage = { url: string; label: string; purpose: string; isStartFrame?: boolean };
+export type LabelledFilmingImage = { url: string; label: string; purpose: string; isStartFrame?: boolean; /** A location: PixVerse C1 takes it as a background. */ isPlace?: boolean };
 
 /**
  * The images to send, in order, with their labels. With `startFrameFirst` the start frame is
@@ -80,7 +80,7 @@ export const selectFilmingReferenceImages = (input: {
   // One entry per URL, also when the same image is listed twice (checked as the list grows).
   input.references.forEach((ref) => {
     if (ref.enabled === false || !ref.url || images.some((image) => image.url === ref.url)) return;
-    images.push({ url: ref.url, label: ref.label, purpose: purposeForReference(ref) });
+    images.push({ url: ref.url, label: ref.label, purpose: purposeForReference(ref), ...(ref.role === 'environment' ? { isPlace: true } : {}) });
   });
   return images.slice(0, Math.max(0, input.limit));
 };
@@ -99,12 +99,24 @@ const promptField = (value: unknown, max: number) => {
   return flat.length > max ? `${flat.slice(0, max - 1).trimEnd()}…` : flat;
 };
 
-/**
- * The name a model gives the image at `index`: "Image N" for most, PixVerse C1's own reference
- * names (subject, background_1 …) for PixVerse C1 Reference, which sends them by name.
- */
-export const filmingImageId = (index: number, model?: string) =>
-  model === 'pixverse-c1-reference-fal' ? (index === 0 ? 'subject' : `background_${index}`) : `Image ${index + 1}`;
+export const PIXVERSE_C1_REFERENCE = 'pixverse-c1-reference-fal';
+/** The name that the request gives PixVerse C1's image at `index`; the text says it with an @. */
+export const pixverseImageName = (index: number) => `image_${index + 1}`;
+
+/** The name a model gives the image at `index`: "Image N" for most, "@image_N" for PixVerse C1 Reference, which takes them by name. */
+export const filmingImageId = (index: number, model?: string) => (model === PIXVERSE_C1_REFERENCE ? `@${pixverseImageName(index)}` : `Image ${index + 1}`);
+
+/** A text written with "Image N" (or the names of earlier versions, background_N) as PixVerse C1 reads it. Numbers without an image stay as they are. */
+export const withPixverseNames = (text: string, count: number): string => text
+  .replace(/@?\bbackground_(\d)\b/g, (match, digits: string) => (Number(digits) < count ? `@${pixverseImageName(Number(digits))}` : match))
+  .replace(/\bimage\s+(\d{1,2})\b/gi, (match, digits: string) => (Number(digits) >= 1 && Number(digits) <= count ? `@${pixverseImageName(Number(digits) - 1)}` : match));
+
+/** The same, with the images that the text does not name at its end: one without its name is not followed. */
+export const nameEveryPixverseImage = (text: string, count: number): string => {
+  const named = withPixverseNames(text, count);
+  const missing = Array.from({ length: count }, (_, index) => `@${pixverseImageName(index)}`).filter((name) => !new RegExp(`${name}\\b`).test(named));
+  return missing.length ? `${named}\n\nReferences: ${missing.join(', ')}.` : named;
+};
 
 export const numberFilmingImages = (images: Array<Pick<LabelledFilmingImage, 'label' | 'purpose' | 'isStartFrame'>>, offset = 0, model?: string): NumberedFilmingImage[] =>
   images.map((image, index) => ({
@@ -146,11 +158,11 @@ export const orderShotFilmingImages = (input: {
 export const renumberImageMentions = (text: string, written: Array<{ url: string; label: string }>, sent: Array<{ url: string }>): string => {
   if (!text || written.length === 0) return text;
   if (written.length === sent.length && written.every((image, index) => image.url === sent[index].url)) return text;
-  return text.replace(/\b(Image|image|IMAGE)(\s+)(\d{1,2})\b/g, (match, word: string, space: string, digits: string) => {
+  return text.replace(/(\b(?:Image|image|IMAGE)\s+|@image_)(\d{1,2})\b/g, (match, word: string, digits: string) => {
     const image = written[Number(digits) - 1];
     if (!image) return match;
     const index = sent.findIndex((item) => item.url === image.url);
-    return index >= 0 ? `${word}${space}${index + 1}` : promptField(image.label, 120) || 'the reference';
+    return index >= 0 ? `${word}${index + 1}` : promptField(image.label, 120) || 'the reference';
   });
 };
 
@@ -171,10 +183,10 @@ export const withoutDuplicateContent = <T, P>(items: T[], payloads: P[], keyOf: 
 };
 
 /** "REFERENCE IMAGES: Image 1 = start frame (composition …); Image 2 = Mara (identity …)." */
-export const buildReferenceImagesLine = (images: Array<Pick<LabelledFilmingImage, 'label' | 'purpose' | 'isStartFrame'>>, offset = 0): string =>
+export const buildReferenceImagesLine = (images: Array<Pick<LabelledFilmingImage, 'label' | 'purpose' | 'isStartFrame'>>, offset = 0, model?: string): string =>
   images.length === 0
     ? ''
-    : `REFERENCE IMAGES: ${numberFilmingImages(images, offset).map((image) => `${image.id} = ${image.label} (${image.purpose})`).join('; ')}.`;
+    : `REFERENCE IMAGES: ${numberFilmingImages(images, offset, model).map((image) => `${image.id} = ${image.label} (${image.purpose})`).join('; ')}.`;
 
 /**
  * The shot's ticked references that are not Concept images (Context, Burst, Library, uploads):

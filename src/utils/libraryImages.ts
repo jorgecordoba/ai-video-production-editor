@@ -73,6 +73,10 @@ const isInSharedProjectFolder = (url: string, projectPath?: string | null): bool
 export const isSendableReferenceImageUrl = (url: string, projectPath?: string | null): boolean =>
   typeof url === 'string' && (isPublicHttpsUrl(url) || (/^(data|blob|file):/i.test(fileAddress(url)) && isOfferableLibraryUrl(url, 'current', projectPath)) || isInSharedProjectFolder(url, projectPath));
 
+/** The same for a clip that a take follows. */
+export const isSendableVideoUrl = (url: string, projectPath?: string | null): boolean =>
+  typeof url === 'string' && (/^data:/i.test(url) ? /^data:video\/[\w.+-]+(;[\w.+-]+=[\w.+-]+)*;base64,/i.test(url) : isSendableReferenceImageUrl(url, projectPath));
+
 /**
  * A shot's edited reference list read from a project file (#71). Saving copies every reference into the
  * project folder, so one that points anywhere else (another file on this computer, a local network

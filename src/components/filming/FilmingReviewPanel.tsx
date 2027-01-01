@@ -122,6 +122,7 @@ export const FilmingReviewPanel: React.FC<{
         </div>
         <textarea className="w-full rounded border border-gray-700 bg-gray-950 p-2 font-mono text-[11px] text-gray-100 focus:border-indigo-500" rows={8}
           readOnly={Boolean(request.lockedText)} value={prompt} data-testid="filming-review.prompt" onChange={(event) => setPrompt(event.target.value)} />
+        {problem && <div role="alert" className="rounded border border-amber-400/60 p-2 text-xs font-semibold text-amber-300" data-testid="filming-review.problem">{problem}</div>}
         <div className="text-[10px] text-gray-500">
           {empty
             ? 'The text is empty. Type a prompt or undo your edits.'
@@ -202,7 +203,6 @@ export const FilmingReviewPanel: React.FC<{
           {request.boundElements.length > 0 && <div><span className={LABEL}>Bound elements</span> {request.boundElements.join(', ')}</div>}
         </div>
       )}
-      {problem && <div className="text-[11px] font-semibold text-amber-300" data-testid="filming-review.problem">{problem}</div>}
       {request.notes.map((note) => <div key={note} className="text-[10px] text-amber-300">{note}</div>)}
     </Shell>
   );

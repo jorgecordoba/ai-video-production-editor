@@ -314,3 +314,20 @@ test('one whose prompt is cancelled is not counted: the next is 1 of 1', async (
   end({ images: [{ url: 'https://cdn.example.com/made.png' }] });
   await work;
 });
+
+test('the size shown is that of the model: not the one of the page when it has its own (#283)', () => {
+  start([item('a')]);
+  hub.patch({ imageSize: '2K', referenceAspectRatio: '16:9' });
+  const size = (model: string) => { app.state.setReferenceImageModel(model as never); return batch.getBatchSize(false); };
+  assert.equal(size('seedream-v55-fal'), '2K');
+  assert.equal(size('flux'), "the model's own size");
+  assert.equal(size('ideogram-v4-fal'), "the model's own size, Quality");
+  hub.patch({ imageSize: '4K' });
+  assert.equal(size('wan-2.7-image-pro'), '4K');
+  app.session.setStoryBible((bible: object) => ({ ...bible, moodboard: [{ id: 'm', url: PIXEL }] }) as never);
+  assert.match(size('wan-2.7-image-pro'), /^2K /, 'the moodboard goes too, and the model makes 4K from text alone');
+  app.session.setStoryBible((bible: object) => ({ ...bible, moodboard: [] }) as never);
+  hub.patch({ imageSize: '2K' });
+  app.state.setReferenceImageModel('flux');
+  assert.equal(batch.getBatchSize(true), '2K', 'the angles are of their own model');
+});

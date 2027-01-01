@@ -90,7 +90,7 @@ test('labels and purposes reach the prompts as one capped line', () => {
 
 test('PixVerse C1 gets its own reference names, the same ones the request sends', () => {
   const images = orderShotFilmingImages({ references: refs, startFrameUrl: 'https://x/start.png', limit: 4, besideFrames: null });
-  assert.deepEqual(numberFilmingImages(images, 0, 'pixverse-c1-reference-fal').map((image) => image.id), ['subject', 'background_1', 'background_2', 'background_3']);
+  assert.deepEqual(numberFilmingImages(images, 0, 'pixverse-c1-reference-fal').map((image) => image.id), ['@image_1', '@image_2', '@image_3', '@image_4']);
 });
 
 test('a start frame also listed as a reference, or one image listed twice, is sent and numbered once', () => {

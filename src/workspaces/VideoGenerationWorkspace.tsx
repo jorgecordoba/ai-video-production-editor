@@ -32,8 +32,9 @@ import { getMachgenApiKey } from '../services/machgenService';
 import { generateVideo } from '../services/videoGenerationDispatch';
 import { parseKlingMultiPrompt } from '../utils/klingText';
 import { videoPageJob } from './videoGen/videoJob';
-import { needsStartFrame, videoModelSpec } from '../services/videoModels';
-import { takeFollows, takePrice, resolutionName } from '../utils/takePrice.ts';
+import { billsClip, needsStartFrame, videoModelSpec } from '../services/videoModels';
+import { nameEveryPixverseImage } from '../utils/filmingShotReferences.ts';
+import { costsMore, takeFollows, takePrice, resolutionName } from '../utils/takePrice.ts';
 import { measureMedia } from '../utils/measureMedia.ts';
 import { readAudioDuration } from '../utils/audioReferences.ts';
 import { ASPECT_RATIOS, AUTO_CANDIDATES, MODEL_ASPECT_RATIOS, MODEL_OPTIONS, VIDEO_DURATION_OPTIONS, videoEngineOptionsFor, videoPagePricing, type AspectRatioOption, type VideoModelId } from './videoGen/videoPageModels';
@@ -81,7 +82,7 @@ interface VideoGenerationWorkspaceProps {
 
 const REQUIRED_GUIDE_READINESS_LABELS = new Set(['Start frame', 'Reference', 'Motion ref', 'Ref video', 'Audio']);
 
-/** Seedance from a start frame, from references, and the 2.5 family (it also runs on BytePlus, which adds 4K). */
+/** Seedance from a start frame, from references, and the 2.5 family (it also runs on BytePlus). */
 const isSeedanceI2V = (modelId: string) => { const spec = videoModelSpec(modelId); return spec?.settings === 'seedance' && needsStartFrame(spec); };
 const isSeedanceOmni = (modelId: string) => videoModelSpec(modelId)?.settings === 'seedance-omni';
 const isSeedance25 = (modelId: string) => videoModelSpec(modelId)?.host === 'fal or byteplus';
@@ -341,9 +342,6 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
   const [pVideoPromptUpsampling, setPVideoPromptUpsampling] = useState<boolean>(true);
   const [seedanceGenerateAudio, setSeedanceGenerateAudio] = useState<boolean>(true);
   const [seedanceResolution, setSeedanceResolution] = useState<SeedanceResolution>('720p');
-  // Seedance 2.5 in 4K always runs on BytePlus (falAiService: shouldUseBytePlus({ needs4k })).
-  // Applied only when checking a run of Seedance 2.5 (or Auto, which may pick it), never in the
-  // picker: there a stale 4K would hide every Seedance 2.5 model with no resolution control left.
   // Seedance 2.5 Omni with a video or audio reference always runs on fal: BytePlus takes those only
   // as hosted URLs (falAiService.generateVideoWithFalSeedance25Reference).
   const runHostEnv = (runModelId: VideoModelId): ModelEnv => {
@@ -351,9 +349,7 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
     if (isSeedance25(runModelId) && isSeedanceOmni(runModelId) && (motionReferenceFile || motionReferenceUrl || audioFile)) {
       return { ...env, byteDanceOnBytePlus: () => false };
     }
-    return seedanceResolution === '4k' && (runModelId === 'auto' || isSeedance25(runModelId))
-      ? { ...env, byteDanceOnBytePlus: () => true }
-      : env;
+    return env;
   };
   const [seedanceOmniGenerateAudio, setSeedanceOmniGenerateAudio] = useState<boolean>(true);
   const [pixverseGenerateAudio, setPixverseGenerateAudio] = useState<boolean>(false);
@@ -463,7 +459,11 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
   const pricedResolution = pricedGroup === 'seedance' || pricedGroup === 'seedance-omni' ? seedanceResolution
     : pricedGroup === 'ltx-2.3-fast' || pricedGroup === 'ltx-2.3-pro' ? ltxResolution
     : pricedGroup === 'p-video' ? pVideoResolution : pricedGroup === 'gemini-omni' ? omniResolution : undefined;
-  const pricing = videoPagePricing(modelId, omniResolution, takeSeconds ?? undefined);
+  // Without sound, or with a clip, some cost another price; the clip's own seconds are billed too.
+  const withClip = hasMotionReference && billsClip(pricedSpec);
+  const isSilent = ['kling-o3', 'kling-v3', 'pixverse'].includes(pricedGroup ?? '') && !makesSound;
+  const pricing = videoPagePricing(modelId, omniResolution, { seconds: takeSeconds ?? undefined, silent: isSilent, withClip });
+  const billedSeconds = (pricedSpec?.wholeSeconds ? Math.ceil((takeSeconds ?? 1) - 1e-6) : takeSeconds ?? 1) + (withClip ? followedSeconds ?? 0 : 0);
   const pricingKey = pricing && `${pricing.provider} ${pricing.model}`;
   const [generationCostEstimate, listCostEstimate] = useMemo(() => {
     if (runway.costEstimate) return [runway.costEstimate, runway.costEstimate];
@@ -473,14 +473,14 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
       provider: pricing.provider,
       kind: pricing.kind,
       model: pricing.model,
-      units: takeSeconds ?? 1,
+      units: billedSeconds,
     }));
-  }, [costRates, listRates, takeSeconds, pricingKey, runway.costEstimate]);
+  }, [costRates, listRates, billedSeconds, pricingKey, runway.costEstimate]);
   /** The list price in words, and what of it is not known: for the question of an agent, and for the note here. */
   const listPrice = modelId === 'auto' ? { usd: null, text: 'not known until Auto picks a model; the provider bills it' }
     : !listCostEstimate ? null
     : runway.costEstimate ? { usd: listCostEstimate.providerUsd, text: `about ${formatUsd(listCostEstimate.providerUsd)} (${estimatedDurationSeconds} s, list price)` }
-    : takePrice({ spec: pricedSpec, usdPerSecond: listCostEstimate.rate.unitCost, seconds: takeSeconds, follows, resolution: pricedResolution });
+    : takePrice({ spec: pricedSpec, usdPerSecond: listCostEstimate.rate.unitCost, seconds: takeSeconds, follows, resolution: pricedResolution, clipSeconds: withClip ? followedSeconds : undefined });
   /** What can change the price, or what a free model needs: always on screen, as hover does not exist on touch. */
   const generationCostNote = useMemo(() => {
     if (modelSpec?.host === 'local') return 'Download the model in Local AI first.';
@@ -489,11 +489,11 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
       runway.costDetail(formatUnitSummary(generationCostEstimate.units, generationCostEstimate.unitLabel)),
       follows && `The video lasts as long as ${follows === 'audio' ? 'its audio' : 'its reference video'}${takeSeconds === null ? ', and is paid by the second' : ''}.`,
       modelId === 'auto' && 'This is the price of Seedance 2.5: Auto can pick another model, with another price.',
-      modelId !== 'auto' && listPrice?.usd === null && takeSeconds !== null && `This is the price at ${pricedSpec?.pricedAt}: ${resolutionName(pricedResolution)} costs more.`,
+      withClip && (followedSeconds === null ? 'The seconds of the reference video are billed too. Its length could not be read, so this is not the whole price.' : `The ${Number(followedSeconds.toFixed(1))} s of the reference video are billed too, and are in this price.`),
+      modelId !== 'auto' && listPrice?.usd === null && takeSeconds !== null && costsMore(pricedSpec, pricedResolution) && `This is the price at ${pricedSpec?.pricedAt}: ${resolutionName(pricedResolution)} costs more.`,
       projectRateNote(generationCostEstimate, listCostEstimate),
-      settingsGroup === 'pixverse' && pixverseGenerateAudio && 'PixVerse audio generation can increase the final provider cost above the base 720p estimate.',
     ].filter(Boolean).join(' ');
-  }, [modelId, generationCostEstimate, listCostEstimate, listPrice?.usd, follows, takeSeconds, pricedSpec, pricedResolution, modelSpec, pixverseGenerateAudio, runway, settingsGroup]);
+  }, [modelId, generationCostEstimate, listCostEstimate, listPrice?.usd, follows, takeSeconds, pricedSpec, pricedResolution, modelSpec, runway, withClip, followedSeconds]);
   const selectedModelBadges = useMemo(() => {
     const durationLabel = durationConfig.supported
       ? `${durationConfig.options[0]}-${durationConfig.options[durationConfig.options.length - 1]}s`
@@ -660,6 +660,19 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
     if (referenceFile) return URL.createObjectURL(referenceFile);
     return referenceUrl;
   }, [referenceFile, referenceUrl]);
+  const allowFrameGuides = modelOption?.supportsImage !== false;
+  const primaryReferenceSourceUrl = allowFrameGuides ? (referencePreviewUrl || referenceUrl || '') : '';
+  const storyboardSourceItems = supportsStoryboardRefs
+    ? dedupeStoryboardSourceItems([
+      ...(primaryReferenceSourceUrl ? [{ url: primaryReferenceSourceUrl, name: 'Start frame' }] : []),
+      ...storyboardReferenceAssets.map((item, index) => ({
+        url: item.url,
+        name: item.name || `Storyboard ${index + 1}`,
+      })),
+    ])
+    : [];
+  // PixVerse follows the references that its text names: what is added for it is shown and said (#283).
+  const namesImages = pricedGroup === 'pixverse' && !burstMode ? (text: string) => nameEveryPixverseImage(text, Math.min(storyboardSourceItems.length, modelSpec?.references ?? 0)) : undefined;
 
   const endFramePreviewUrl = useMemo(() => {
     if (endFrameFile) return URL.createObjectURL(endFrameFile);
@@ -676,7 +689,7 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
     return null;
   }, [audioFile]);
 
-  const followedUrl = follows === 'audio' ? audioPreviewUrl : follows === 'video' ? motionReferencePreviewUrl : null;
+  const followedUrl = follows === 'audio' ? audioPreviewUrl : follows === 'video' || withClip ? motionReferencePreviewUrl : null;
   useEffect(() => {
     let isCurrent = true;
     setFollowedSeconds(null);
@@ -839,7 +852,6 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
     setIsGenerating(true);
     setStatus('Starting video generation...');
     try {
-      const allowFrameGuides = modelOption?.supportsImage !== false;
       const reference = allowFrameGuides && referenceFile
         ? {
           base64: await fileToBase64(referenceFile),
@@ -878,16 +890,6 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
           mimeType: audioFile.type || 'audio/mpeg',
         }
         : undefined;
-      const primaryReferenceSourceUrl = allowFrameGuides ? (referencePreviewUrl || referenceUrl || '') : '';
-      const storyboardSourceItems = supportsStoryboardRefs
-        ? dedupeStoryboardSourceItems([
-          ...(primaryReferenceSourceUrl ? [{ url: primaryReferenceSourceUrl, name: 'Start frame' }] : []),
-          ...storyboardReferenceAssets.map((item, index) => ({
-            url: item.url,
-            name: item.name || `Storyboard ${index + 1}`,
-          })),
-        ])
-        : [];
       const storyboardReferencePayloads = storyboardSourceItems.length > 0
         ? await Promise.all(storyboardSourceItems.map((item) => (
           reference && item.url === primaryReferenceSourceUrl
@@ -1093,7 +1095,7 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
       sends: [
         `Length: ${takeSeconds === null ? 'as long as its' : `${Number(takeSeconds.toFixed(1))} s${follows ? ', as long as its' : ''}`}${follows ? ` ${follows === 'audio' ? 'audio' : 'reference video'}` : ''}`,
         ...(pricedResolution ? [`Resolution: ${pricedResolution}`] : []),
-        ...(makesSound ? [`Sound: on${settingsGroup === 'pixverse' ? ', which can cost more than the price here' : ''}`] : []),
+        ...(makesSound ? ['Sound: on'] : []),
         ...(audioFile ? [`Audio: ${quotedName(audioFile.name)} (${Math.round(audioFile.size / 1024)} KB)`] : []),
         ...(storyboardReferenceAssets.length ? [`Reference images: ${storyboardReferenceAssets.map((item) => quotedName(item.name)).join(', ')}`] : []),
         ...(elementReferenceAssets.length ? [`Elements: ${elementReferenceAssets.map((item) => quotedName(item.name)).join(', ')}`] : []),
@@ -1110,6 +1112,7 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
       ],
       // Kling films its segments instead of the prompt (handleGenerate).
       ...(klingSegmentsNow.length ? { promptSent: [`Kling films these ${klingSegmentsNow.length} segments, not the prompt:`, ...klingSegmentsNow.map(({ prompt: text, duration }, index) => `Segment ${index + 1}${duration ? ` (${duration} s)` : ''}: ${text}`)] } : {}),
+      ...(namesImages ? { promptSent: [namesImages(prompt.trim())] } : {}),
       readiness: generationReadinessItems,
       audioTrack: audioFile ? audioFile.name : null,
       elementReferences: elementReferenceAssets.map((item) => ({ ...item, url: urlForState(item.url) })),
@@ -1237,7 +1240,7 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
                     placeholder="Describe the action, subject, mood, and camera feel..."
                     className="app-textarea mt-2 h-32"
                   />
-                  {!burstMode && <PromptPreview modelId={modelId} modelLabel={modelOption?.label} prompt={prompt} kind="video" aspectRatio={aspectRatio} hasReferences={Boolean(referenceFile)} durationSeconds={normalizedDurationSeconds} />}
+                  {!burstMode && <PromptPreview modelId={modelId} modelLabel={modelOption?.label} prompt={prompt} kind="video" aspectRatio={aspectRatio} hasReferences={Boolean(referenceFile)} durationSeconds={normalizedDurationSeconds} finish={namesImages} />}
                 </div>
               </div>
 
@@ -1488,7 +1491,7 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
                       ? 'Sent to Runway as reference images (cast, location, props).'
                       : isSeedanceOmni(modelId)
                       ? 'Start frame, storyboard frames, optional reference video, and optional audio are sent as native Seedance Omni references.'
-                      : 'The first image becomes the PixVerse subject; additional frames are sent as background anchors.'}
+                      : 'Image 1 (your start frame, or the first reference image) is the subject; the others are backgrounds. Mention them in the prompt as Image 1, Image 2…; any you leave out are added at the end of the prompt.'}
                 </p>
                 {storyboardReferenceAssets.length > 0 ? (
                   <div className="flex flex-wrap gap-2">
@@ -1653,7 +1656,7 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
                     <option value="480p">480p</option>
                     <option value="720p">720p</option>
                     <option value="1080p">1080p</option>
-                    <option value="4k">4K (BytePlus)</option>
+                    <option value="4k">4K</option>
                   </select>
                 </label>
                 <p className="text-[11px] text-gray-500">
@@ -1684,13 +1687,13 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
                       <option value="480p">480p</option>
                       <option value="720p">720p</option>
                       <option value="1080p">1080p</option>
-                      <option value="4k">4K (BytePlus)</option>
+                      <option value="4k">4K</option>
                     </select>
                   </label>
                 )}
                 <p className="text-[11px] text-gray-500">
                   {isSeedance25(modelId)
-                    ? 'FAL Seedance 2.5 image-to-video: start frame, optional end frame, 4-30s single shot with synced audio, up to 1080p (4K via BytePlus).'
+                    ? 'FAL Seedance 2.5 image-to-video: start frame, optional end frame, 4-30s single shot with synced audio, up to 4K.'
                     : 'Uses FAL Seedance 2.0 image-to-video with start frame, optional end frame, 4-15s duration, and fixed 720p output.'}
                 </p>
               </div>
@@ -1718,7 +1721,7 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
                       <option value="480p">480p</option>
                       <option value="720p">720p</option>
                       <option value="1080p">1080p</option>
-                      <option value="4k">4K (BytePlus)</option>
+                      <option value="4k">4K</option>
                     </select>
                   </label>
                 )}
@@ -1741,9 +1744,6 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
                   />
                   Generate model audio
                 </label>
-                <p className="text-[11px] text-gray-500">
-                  Uses named image references. Start frame becomes the primary subject, and storyboard refs extend the scene/background guidance.
-                </p>
               </div>
             )}
 

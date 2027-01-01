@@ -28,7 +28,7 @@ const OTHER_PROCESS_MS = 60 * 60 * 1000;
 /** Many more than anybody has open. */
 const MOST_BROUGHT = 5000;
 const ENDED = new Set(['done', 'failed']);
-const TASK_FIELDS = ['taskId', 'provider', 'statusUrl', 'responseUrl', 'kind', 'label', 'startedAt', 'duration', 'model', 'draft', 'draftTaskId', 'estimatedCredits', 'shot', 'silent'];
+const TASK_FIELDS = ['taskId', 'provider', 'statusUrl', 'responseUrl', 'kind', 'label', 'startedAt', 'duration', 'model', 'draft', 'draftTaskId', 'estimatedCredits', 'shot', 'silent', 'clipSeconds'];
 
 const text = (value, most = 300) => (typeof value === 'string' && value ? value.slice(0, most) : undefined);
 const taskOf = (task) => {

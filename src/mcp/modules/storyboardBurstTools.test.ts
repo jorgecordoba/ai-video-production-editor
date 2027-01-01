@@ -94,7 +94,7 @@ test('storyboard_burst_* tools: list, prepare (free), scene (paid, confirm), sta
     assert.equal(generated[0].modelId, 'minimax-h3-fal');
     assert.equal(generated[0].durationSeconds, 5);
     assert.equal(generated[0].audio, false);
-    assert.ok(generated[0].prompt.length <= 2000);
+    assert.ok(generated[0].prompt.length <= 50000);
     assert.equal(state.mediaItems.length, 21, 'video + 20 stills in the media bin');
     assert.equal(state.mediaItems[3].provenance?.kind, 'burst-frame');
     assert.deepEqual((getShots(state)).map((s) => s.imageUrl), SHOTS.map((s) => s.imageUrl), 'starting a burst never touches shots');

@@ -7,6 +7,7 @@ import { assertProviderOn } from './modelToggles.ts';
 import { errorStatus, isTransientProviderError, MAX_STATUS_CHECK_FAILURES, providerJobs, statusCheckFailed, TaskStillRunningError, waitRanOut } from './providerTasks';
 import { getVideoDuration } from '../utils/helpers';
 import { recordUsage } from '../utils/usageTracker';
+import { modelTable } from '../utils/modelTable.ts';
 import { listedImages } from '../utils/usagePrice.ts';
 import { startTask } from './taskCenter';
 
@@ -50,11 +51,10 @@ const hasFalKey = () => { try { return Boolean(localStorage.getItem('fal_api_key
 
 /**
  * Seedream and Seedance exist on fal and on BytePlus. "auto" keeps fal when a fal key
- * is set and falls back to BytePlus otherwise; 4K Seedance always needs BytePlus.
+ * is set and falls back to BytePlus otherwise.
  */
-export const shouldUseBytePlus = (opts?: { needs4k?: boolean }): boolean => {
+export const shouldUseBytePlus = (): boolean => {
   if (!hasBytePlusApiKey()) return false;
-  if (opts?.needs4k) return true;
   const preference = getByteDanceProviderPreference();
   if (preference === 'byteplus') return true;
   if (preference === 'fal') return false;
@@ -85,8 +85,9 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 export type BytePlusSeedreamVersion = '5.5' | '5.0-pro';
 
-// Seedream 5.x accepts 0.92–4.62 MP; these sit at the 2K tier for each ratio.
-const SEEDREAM_2K_SIZES: Record<string, string> = {
+// Seedream 5.x accepts 0.92–4.62 MP. The word "1K" or "2K" alone would leave the ratio to the model.
+const SEEDREAM_1K_SIZES: Record<string, string> = modelTable({ '16:9': '1536x864', '9:16': '864x1536', '1:1': '1024x1024', '4:3': '1152x864', '3:4': '864x1152' });
+const SEEDREAM_2K_SIZES: Record<string, string> = modelTable({
   '16:9': '2560x1440',
   '9:16': '1440x2560',
   '1:1': '2048x2048',
@@ -96,7 +97,10 @@ const SEEDREAM_2K_SIZES: Record<string, string> = {
   '3:2': '2496x1664',
   '2:3': '1664x2496',
   '4:5': '1824x2280',
-};
+});
+
+/** "1536x864" for a ratio it knows, in the size asked for (2K when none is). */
+export const seedreamSize = (ratio: string | undefined, resolution: '1K' | '2K' = '2K'): string => (resolution === '1K' ? SEEDREAM_1K_SIZES : SEEDREAM_2K_SIZES)[ratio ?? ''] ?? resolution;
 
 export const generateImageWithBytePlusSeedream = async (
   prompt: string,
@@ -117,7 +121,7 @@ export const generateImageWithBytePlusSeedream = async (
   const body: Record<string, unknown> = {
     model,
     prompt,
-    size: opts?.resolution !== '1K' && SEEDREAM_2K_SIZES[ratio] ? SEEDREAM_2K_SIZES[ratio] : opts?.resolution === '1K' ? '1K' : '2K',
+    size: seedreamSize(ratio, opts?.resolution),
     response_format: 'url',
     output_format: 'png',
     watermark: false,

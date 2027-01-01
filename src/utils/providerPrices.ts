@@ -68,8 +68,8 @@ export type PriceKey = keyof typeof BUILT_IN_PRICES;
  * value is one the user never changed (withProviderPrices).
  */
 export const BUILT_IN_RATE_PRICES: Readonly<Record<string, number>> = {
-  'fal-wan-v27-t2v': 0.1,
-  'fal-wan-v27-i2v': 0.1,
+  'fal-wan-v27-t2v': 0.15, // 1080p, as it is asked for
+  'fal-wan-v27-i2v': 0.15,
   'fal-wan-30-t2v': 0.2,
   'fal-catalog-wan-3.0-fal-text-to-video': 0.2,
   'fal-wan-30-i2v': 0.2,
@@ -84,19 +84,28 @@ export const BUILT_IN_RATE_PRICES: Readonly<Record<string, number>> = {
   'fal-happy-horse-i2v': 0.28,
   'fal-seedance-2-i2v': 0.3034,
   'fal-seedance-2-ref': 0.3024,
+  'fal-seedance-2-ref-clip': 0.185795, // each second of the take and of the clip
   'fal-seedance-25-t2v': 0.473,
   'fal-seedance-25-i2v': 0.473,
   'fal-seedance-25-ref': 0.473,
+  'fal-seedance-25-ref-clip': 0.27648,
+  'fal-minimax-h3-ref': 0.06, // at 768p
   'fal-flux-3-t2v': 0.29,
   'fal-flux-3-i2v': 0.29,
   'fal-flux-3-klein-t2i': 0.009,
   'fal-flux-3-klein-edit': 0.009,
   'fal-kling-o3': 0.14,
+  'fal-kling-o3-silent': 0.112,
   'fal-kling-o3-ref': 0.14,
+  'fal-kling-o3-ref-silent': 0.112,
   'fal-kling-v3-i2v': 0.168,
+  'fal-kling-v3-i2v-silent': 0.112,
   'fal-kling-v3-t2v': 0.168,
+  'fal-kling-v3-t2v-silent': 0.112,
   'fal-catalog-kling-v3-std-fal-text-to-video': 0.126,
   'fal-catalog-kling-v3-std-fal-image-to-video': 0.126,
+  'fal-catalog-kling-v3-std-fal-text-to-video-silent': 0.084,
+  'fal-catalog-kling-v3-std-fal-image-to-video-silent': 0.084,
   'burst-kling-v3-std-silent': 0.084, // Burst Frame films without sound
   'fal-catalog-kling-v3-4k-fal-text-to-video': 0.42,
   'fal-catalog-kling-v3-4k-fal-image-to-video': 0.42,
@@ -106,9 +115,14 @@ export const BUILT_IN_RATE_PRICES: Readonly<Record<string, number>> = {
   'fal-catalog-minimax-h3-fal-image-to-video': 0.13,
   'fal-catalog-hailuo-2.3-fal-text-to-video': 0.0466667,
   'fal-catalog-hailuo-2.3-fal-image-to-video': 0.0466667,
+  'fal-catalog-hailuo-2.3-fal-text-to-video-long': 0.056, // 10 s
+  'fal-catalog-hailuo-2.3-fal-image-to-video-long': 0.056,
   'fal-catalog-pixverse-v6-fal-text-to-video': 0.115,
   'fal-catalog-pixverse-v6-fal-image-to-video': 0.115,
-  'fal-pixverse-c1-ref': 0.05,
+  'fal-catalog-pixverse-v6-fal-text-to-video-silent': 0.09,
+  'fal-catalog-pixverse-v6-fal-image-to-video-silent': 0.09,
+  'fal-pixverse-c1-ref': 0.065,
+  'fal-pixverse-c1-ref-silent': 0.05,
   'fal-catalog-ltx-2.5-pro-fal-pro': 0.17,
   'fal-catalog-ltx-2.5-pro-fal-pro-image': 0.17,
   // The same models on Higgsfield, whose prices are its own.

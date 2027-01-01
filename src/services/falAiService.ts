@@ -8,13 +8,14 @@ import { assertProviderOn } from './modelToggles.ts';
 import { assertNotRemoved } from '../utils/removedModels.ts';
 import { getVideoDuration } from '../utils/helpers';
 import { recordUsage } from '../utils/usageTracker';
-import { listedFalSeedream2K, listedImages } from '../utils/usagePrice.ts';
-import { buildSchemaVideoInput, schemaVideoPath, videoModelSpec } from './videoModels';
+import { measureMedia } from '../utils/measureMedia.ts';
+import { listedImages } from '../utils/usagePrice.ts';
+import { buildSchemaVideoInput, schemaVideoPath, videoModelSpec, videoUsageModel } from './videoModels';
 import { klingElementInputs, klingStory, type KlingElement, type KlingSegment, type KlingShotType } from './klingRequest.ts';
 import { startTask, type TaskKind } from './taskCenter';
 import { errorStatus, isTransientProviderError, MAX_STATUS_CHECK_FAILURES, providerJobs, statusCheckFailed, TaskStillRunningError, waitRanOut } from './providerTasks';
 import type { RunwayPendingTask } from '../types';
-import { generateImageWithBytePlusSeedream, generateVideoWithBytePlusSeedance25, shouldUseBytePlus } from './byteplusService';
+import { generateImageWithBytePlusSeedream, seedreamSize, generateVideoWithBytePlusSeedance25, shouldUseBytePlus } from './byteplusService';
 
 const MODELS = {
     GROK_IMAGINE_IMAGE_T2I: 'xai/grok-imagine-image',
@@ -203,8 +204,21 @@ const FAL_HOSTS = ['queue.fal.run'];
 /** What the task list and the record of paid work say of a job. */
 const falTaskAbout = (model: string, input: Record<string, any>) => {
     const kind = falTaskKind(model);
-    return { provider: 'fal' as const, model, kind, label: `fal · ${describeFalModel(model)}`, duration: kind === 'video' ? Number(input.duration) || undefined : 0 };
+    return { provider: 'fal' as const, model, kind, label: `fal · ${describeFalModel(model)}`, duration: kind === 'video' ? Number(input.duration) || undefined : 0, ...(isSilent(input) ? { silent: true as const } : {}) };
 };
+/** A take asked for without sound: some models have another price for it. */
+const isSilent = (input: Record<string, any>) => input.generate_audio === false || input.generate_audio_switch === false;
+/** The row of Usage & Cost of a video job. */
+const usageModel = (model: string, input: Record<string, any>) => videoUsageModel(model, { seconds: Number(input.duration) || undefined, silent: isSilent(input) });
+/** The length of the clips that a take follows together, or undefined when one cannot be read. */
+const clipSecondsOf = async (clips: unknown): Promise<number | undefined> => {
+    if (!Array.isArray(clips) || !clips.length) return undefined;
+    const lengths = await Promise.all(clips.map(async (clip) => (await measureMedia(String(clip), 'video'))?.seconds));
+    return lengths.every((length) => length && Number.isFinite(length)) ? lengths.reduce<number>((sum, length) => sum + length!, 0) : undefined;
+};
+/** With a clip to follow, Seedance bills its seconds too, at another price. When the clip cannot be read, only the take is written down. */
+const usageWithClips = (model: string, seconds: number, clipSeconds: number | undefined): { model: string; units: number } =>
+    (clipSeconds ? { model: videoUsageModel(model, { withClip: true }), units: seconds + clipSeconds } : { model, units: seconds });
 
 /** A finished job answers with the error of the model (its rules, a wrong input): there is no result to wait for. */
 const wasRefusedByModel = (error: unknown) => [400, 422].includes(errorStatus(error));
@@ -214,18 +228,21 @@ const runFalQueueInner = async (
     input: Record<string, any>,
     opts?: { pollIntervalMs?: number; maxChecks?: number },
     onStatus?: (status: string, checks: number) => void,
-    control?: { onQueued?: (cancelUrl: string | null, job: { requestId: string; statusUrl: string; responseUrl?: string }) => void; isCancelled?: () => boolean },
+    control?: { onQueued?: (cancelUrl: string | null, job: { requestId: string; statusUrl: string; responseUrl?: string; clipSeconds?: number }) => void; isCancelled?: () => boolean },
 ) => {
     const token = getFalKeyOptional();
     if (!token) throw new Error('FAL API key is missing. Add it in Settings.');
     const url = `https://queue.fal.run/${model}`;
+    // Kept with the job: its usage is written down also when it is collected later.
+    let clipSeconds: number | undefined;
     const falTaskOf = (answer: FalQueueStatus) => {
         const id = answer.request_id;
         if (!id) return null;
         const jobUrl = `https://queue.fal.run/${model}/requests/${id}`;
-        return { taskId: id, isCollectable: falTaskKind(model) !== 'audio', statusUrl: providerJobUrl(answer.status_url, FAL_HOSTS, `${jobUrl}/status`), responseUrl: providerJobUrl(answer.response_url, FAL_HOSTS, jobUrl) };
+        return { taskId: id, isCollectable: falTaskKind(model) !== 'audio', ...(clipSeconds ? { clipSeconds } : {}), statusUrl: providerJobUrl(answer.status_url, FAL_HOSTS, `${jobUrl}/status`), responseUrl: providerJobUrl(answer.response_url, FAL_HOSTS, jobUrl) };
     };
     const start = await submitPaid<FalQueueStatus>(falTaskAbout(model, input), async (sent) => {
+        if (input.video_urls) clipSeconds = await clipSecondsOf(input.video_urls);
         const response = await fetch(url, {
             method: 'POST',
             headers: {
@@ -250,7 +267,7 @@ const runFalQueueInner = async (
     const jobUrl = `https://queue.fal.run/${model}/requests/${requestId}`;
     let responseUrl = providerJobUrl(start.response_url, FAL_HOSTS, jobUrl);
     let statusUrl = providerJobUrl(start.status_url, FAL_HOSTS, `${jobUrl}/status`);
-    control?.onQueued?.(providerJobUrl(start.cancel_url, FAL_HOSTS, `${jobUrl}/cancel`), { requestId, statusUrl, responseUrl });
+    control?.onQueued?.(providerJobUrl(start.cancel_url, FAL_HOSTS, `${jobUrl}/cancel`), { requestId, statusUrl, responseUrl, clipSeconds });
 
     const pollIntervalMs = opts?.pollIntervalMs ?? 5000;
     const maxChecks = opts?.maxChecks ?? 120;
@@ -360,11 +377,11 @@ export const runFalQueue = async (
     let audioId: string | null = null;
     const ended = paidTaskEnder();
     const scope = providerJobs.scope();
-    const announce = (job: { requestId: string; statusUrl: string; responseUrl?: string }) => {
+    const announce = (job: { requestId: string; statusUrl: string; responseUrl?: string; clipSeconds?: number }) => {
         const about = falTaskAbout(model, input);
         if (about.kind === 'audio') { audioId = job.requestId; return; }
         announcedId = job.requestId;
-        providerJobs.emit({ scope, type: 'started', task: { ...about, kind: about.kind === 'video' ? 'video' : 'image', duration: about.duration as number, taskId: job.requestId, statusUrl: job.statusUrl, responseUrl: job.responseUrl, startedAt: new Date().toISOString() } });
+        providerJobs.emit({ scope, type: 'started', task: { ...about, ...(job.clipSeconds ? { clipSeconds: job.clipSeconds } : {}), kind: about.kind === 'video' ? 'video' : 'image', duration: about.duration as number, taskId: job.requestId, statusUrl: job.statusUrl, responseUrl: job.responseUrl, startedAt: new Date().toISOString() } });
     };
     try {
         const output = await runFalQueueInner(model, input, opts, (status) => {
@@ -439,7 +456,8 @@ export const collectFalVideoJob = async (pending: RunwayPendingTask, onStatus?: 
     } catch {
         // keep the requested duration
     }
-    recordUsage({ provider: 'fal', model, kind: 'video', units: duration, unitLabel: 'second', note: `fal job collected (${requestId})` }, requestId);
+    const clipSeconds = Number.isFinite(pending.clipSeconds) && pending.clipSeconds! > 0 ? pending.clipSeconds : undefined;
+    recordUsage({ provider: 'fal', ...(clipSeconds ? usageWithClips(model, duration, clipSeconds) : { model: videoUsageModel(model, { seconds: pending.duration || duration, silent: pending.silent === true }), units: duration }), kind: 'video', unitLabel: 'second', note: `fal job collected (${requestId})` }, requestId);
     return {
         id: `fal-video-${requestId}`,
         name: `fal_${describeFalModel(model).replace(/[^a-z0-9]+/gi, '_').toLowerCase().slice(0, 40) || 'video'}.mp4`,
@@ -1346,7 +1364,7 @@ export const generateVideoWithFalKlingO3 = async (
 
     recordUsage({
         provider: 'fal',
-        model,
+        model: usageModel(model, input),
         kind: 'video',
         units: resolvedDuration || duration,
         unitLabel: 'second',
@@ -1415,7 +1433,7 @@ export const generateVideoWithFalKlingV3Image = async (
 
     recordUsage({
         provider: 'fal',
-        model: MODELS.KLING_V3_PRO_I2V,
+        model: usageModel(MODELS.KLING_V3_PRO_I2V, input),
         kind: 'video',
         units: resolvedDuration || duration,
         unitLabel: 'second',
@@ -1475,7 +1493,7 @@ export const generateVideoWithFalKlingV3Text = async (
 
     recordUsage({
         provider: 'fal',
-        model: MODELS.KLING_V3_PRO_T2V,
+        model: usageModel(MODELS.KLING_V3_PRO_T2V, input),
         kind: 'video',
         units: resolvedDuration || duration,
         unitLabel: 'second',
@@ -1536,7 +1554,7 @@ export const generateVideoWithFalCreatifyAurora = async (
         provider: 'fal',
         model: MODELS.CREATIFY_AURORA,
         kind: 'video',
-        units: resolvedDuration || 0,
+        units: Math.ceil(resolvedDuration || 0), // a part of a second is billed as a whole one
         unitLabel: 'second',
         note: 'FAL Creatify Aurora video',
     });
@@ -1722,9 +1740,8 @@ export const generateVideoWithFalSeedanceReference = async (
 
     recordUsage({
         provider: 'fal',
-        model: MODELS.SEEDANCE_2_REFERENCE,
+        ...usageWithClips(MODELS.SEEDANCE_2_REFERENCE, resolvedDuration || (duration === 'auto' ? 10 : Number(duration)), await clipSecondsOf(input.video_urls)),
         kind: 'video',
-        units: resolvedDuration || (duration === 'auto' ? 10 : Number(duration)),
         unitLabel: 'second',
         note: 'FAL Seedance 2.0 reference-to-video',
     });
@@ -1794,7 +1811,7 @@ export const generateVideoWithFalPixverseC1Reference = async (
 
     recordUsage({
         provider: 'fal',
-        model: MODELS.PIXVERSE_C1_REFERENCE_TO_VIDEO,
+        model: usageModel(MODELS.PIXVERSE_C1_REFERENCE_TO_VIDEO, input),
         kind: 'video',
         units: resolvedDuration || duration,
         unitLabel: 'second',
@@ -2074,16 +2091,10 @@ export const generateVideoWithFalHappyHorseImage = async (
 // Seedance 2.5 (ByteDance) - text / image / reference to video, 4-30s, up to 1080p
 // ---------------------------------------------------------------------------
 
-// '4k' exists only on BytePlus; those requests are routed there.
 export type FalSeedance25Resolution = '480p' | '720p' | '1080p' | '4k';
 export type FalSeedance25AspectRatio = FalSeedanceVideoAspectRatio;
 
-const seedance25OnBytePlus = (resolution?: FalSeedance25Resolution) => {
-    if (resolution === '4k' && !shouldUseBytePlus({ needs4k: true })) {
-        throw new Error('Seedance 2.5 in 4K runs on BytePlus. Add a BytePlus API key in Settings → API keys, or pick 1080p.');
-    }
-    return shouldUseBytePlus({ needs4k: resolution === '4k' });
-};
+
 
 const normalizeFalSeedance25Duration = (value: number | 'auto' | undefined): 'auto' | string => {
     if (value === 'auto' || value === undefined) return 'auto';
@@ -2098,6 +2109,7 @@ const finalizeFalSeedance25Video = async (
     duration: 'auto' | string,
     label: string,
     idPrefix: string,
+    clips: string[] = [],
 ): Promise<MediaItem> => {
     const urls = Array.from(new Set(collectFalVideoUrls(output)));
     if (urls.length === 0) {
@@ -2113,9 +2125,8 @@ const finalizeFalSeedance25Video = async (
     }
     recordUsage({
         provider: 'fal',
-        model,
+        ...usageWithClips(model, resolvedDuration || fallbackDuration, await clipSecondsOf(clips)),
         kind: 'video',
-        units: resolvedDuration || fallbackDuration,
         unitLabel: 'second',
         note: `FAL ${label}`,
     });
@@ -2141,7 +2152,7 @@ export const generateVideoWithFalSeedance25Text = async (
         highBitrate?: boolean;
     }
 ): Promise<MediaItem> => {
-    if (seedance25OnBytePlus(opts?.resolution)) {
+    if (shouldUseBytePlus()) {
         return generateVideoWithBytePlusSeedance25(prompt, { duration: opts?.duration, aspectRatio: opts?.aspectRatio, resolution: opts?.resolution, generateAudio: opts?.generateAudio });
     }
     const duration = normalizeFalSeedance25Duration(opts?.duration);
@@ -2168,7 +2179,7 @@ export const generateVideoWithFalSeedance25Image = async (
         highBitrate?: boolean;
     }
 ): Promise<MediaItem> => {
-    if (seedance25OnBytePlus(opts?.resolution)) {
+    if (shouldUseBytePlus()) {
         return generateVideoWithBytePlusSeedance25(prompt, { image, endImage: opts?.endImage, duration: opts?.duration, resolution: opts?.resolution, generateAudio: opts?.generateAudio });
     }
     const duration = normalizeFalSeedance25Duration(opts?.duration);
@@ -2208,7 +2219,7 @@ export const generateVideoWithFalSeedance25Reference = async (
         throw new Error('Seedance 2.5 reference mode needs at least one image or video reference.');
     }
     // BytePlus only takes video/audio references as hosted URLs, so those stay on fal.
-    if (videos.length === 0 && audios.length === 0 && seedance25OnBytePlus(opts?.resolution)) {
+    if (videos.length === 0 && audios.length === 0 && shouldUseBytePlus()) {
         return generateVideoWithBytePlusSeedance25(prompt, { referenceImages: images, duration: opts?.duration, aspectRatio: opts?.aspectRatio, resolution: opts?.resolution, generateAudio: opts?.generateAudio });
     }
     const duration = normalizeFalSeedance25Duration(opts?.duration);
@@ -2224,7 +2235,7 @@ export const generateVideoWithFalSeedance25Reference = async (
     if (videos.length > 0) input.video_urls = videos.map((video) => toDataUri(video));
     if (audios.length > 0) input.audio_urls = audios.map((audio) => toDataUri(audio));
     const output = await runFalQueue(MODELS.SEEDANCE_25_REFERENCE, input, { pollIntervalMs: 5000, maxChecks: 360 });
-    return finalizeFalSeedance25Video(output, MODELS.SEEDANCE_25_REFERENCE, prompt, duration, 'Seedance 2.5 reference-to-video', 'fal-seedance-25-ref');
+    return finalizeFalSeedance25Video(output, MODELS.SEEDANCE_25_REFERENCE, prompt, duration, 'Seedance 2.5 reference-to-video', 'fal-seedance-25-ref', input.video_urls);
 };
 
 export type FalMinimaxH3Resolution = '480P' | '768P' | '2K' | '4K';
@@ -2324,6 +2335,12 @@ const seedreamEndpoint = (version: SeedreamVersion | undefined, mode: 't2i' | 'e
         ? { model: mode === 'edit' ? MODELS.SEEDREAM_V55_EDIT : MODELS.SEEDREAM_V55_T2I, label: 'Seedream 5.5', tag: 'fal-seedream-v55' }
         : { model: mode === 'edit' ? MODELS.SEEDREAM_V5_PRO_EDIT : MODELS.SEEDREAM_V5_PRO_T2I, label: 'Seedream 5.0 Pro', tag: 'fal-seedream-v5-pro' };
 
+/** fal's presets are about 1 MP whatever the size asked for: 2K is said in pixels, which is also what its price goes by (#283). */
+const seedreamFalSize = (aspectRatio?: string, resolution: '1K' | '2K' = '2K') => {
+    const [width, height] = seedreamSize(aspectRatio, resolution).split('x').map(Number);
+    return width && height ? { width, height } : `auto_${resolution}`;
+};
+
 export const generateImageWithFalSeedreamV5Pro = async (
     prompt: string,
     opts?: { aspectRatio?: FalStandardImageAspectRatio; resolution?: '1K' | '2K'; numOutputs?: number; outputFormat?: 'png' | 'jpeg'; version?: SeedreamVersion }
@@ -2335,18 +2352,18 @@ export const generateImageWithFalSeedreamV5Pro = async (
     const endpoint = seedreamEndpoint(opts?.version, 't2i');
     const input: Record<string, any> = {
         prompt,
-        image_size: opts?.aspectRatio ? mapStandardImageSizePreset(opts.aspectRatio) : (opts?.resolution === '1K' ? 'auto_1K' : 'auto_2K'),
+        image_size: seedreamFalSize(opts?.aspectRatio, opts?.resolution),
         num_images: opts?.numOutputs || 1,
         output_format: opts?.outputFormat || 'png',
     };
     const output = await runFalQueue(endpoint.model, input, { pollIntervalMs: 2500, maxChecks: 120 });
-    return finalizeFalImages(output, endpoint.model, prompt, `${endpoint.label} text-to-image`, `${endpoint.tag}-t2i`, 'png', opts?.aspectRatio ? listedImages(opts.version === '5.5' ? 'seedream-v55-fal' : 'seedream-v5-pro-fal', {}) : opts?.resolution === '1K' ? undefined : listedFalSeedream2K(opts?.version, 0))[0];
+    return finalizeFalImages(output, endpoint.model, prompt, `${endpoint.label} text-to-image`, `${endpoint.tag}-t2i`, 'png', listedImages(opts?.version === '5.5' ? 'seedream-v55-fal' : 'seedream-v5-pro-fal', { imageSize: opts?.resolution ?? '2K' }))[0];
 };
 
 export const editImageWithFalSeedreamV5Pro = async (
     prompt: string,
     images: Array<{ base64: string; mimeType: string }>,
-    opts?: { aspectRatio?: FalStandardImageAspectRatio; numOutputs?: number; outputFormat?: 'png' | 'jpeg'; version?: SeedreamVersion }
+    opts?: { aspectRatio?: FalStandardImageAspectRatio; resolution?: '1K' | '2K'; numOutputs?: number; outputFormat?: 'png' | 'jpeg'; version?: SeedreamVersion }
 ): Promise<MediaItem[]> => {
     const endpoint = seedreamEndpoint(opts?.version, 'edit');
     const refs = images.slice(0, 10);
@@ -2354,21 +2371,21 @@ export const editImageWithFalSeedreamV5Pro = async (
         throw new Error(`${endpoint.label} Edit needs at least one reference image.`);
     }
     if (shouldUseBytePlus()) {
-        return generateImageWithBytePlusSeedream(prompt, { version: opts?.version === '5.5' ? '5.5' : '5.0-pro', images: refs, aspectRatio: opts?.aspectRatio });
+        return generateImageWithBytePlusSeedream(prompt, { version: opts?.version === '5.5' ? '5.5' : '5.0-pro', images: refs, aspectRatio: opts?.aspectRatio, resolution: opts?.resolution });
     }
     const input: Record<string, any> = {
         prompt,
         image_urls: refs.map((image) => toDataUri(image)),
-        image_size: opts?.aspectRatio ? mapStandardImageSizePreset(opts.aspectRatio) : 'auto_2K',
+        image_size: seedreamFalSize(opts?.aspectRatio, opts?.resolution),
         num_images: opts?.numOutputs || 1,
         output_format: opts?.outputFormat || 'png',
     };
     const output = await runFalQueue(endpoint.model, input, { pollIntervalMs: 2500, maxChecks: 120 });
-    return finalizeFalImages(output, endpoint.model, prompt, `${endpoint.label} edit`, `${endpoint.tag}-edit`, 'png', opts?.aspectRatio ? listedImages(opts.version === '5.5' ? 'seedream-v55-edit-fal' : 'seedream-v5-pro-edit-fal', { images: refs.length }) : listedFalSeedream2K(opts?.version, refs.length));
+    return finalizeFalImages(output, endpoint.model, prompt, `${endpoint.label} edit`, `${endpoint.tag}-edit`, 'png', listedImages(opts?.version === '5.5' ? 'seedream-v55-edit-fal' : 'seedream-v5-pro-edit-fal', { imageSize: opts?.resolution ?? '2K', images: refs.length }));
 };
 
 export type FalKrea2Variant = 'large' | 'turbo';
-export type FalKrea2AspectRatio = '1:1' | '4:3' | '3:2' | '16:9' | '2.35:1' | '4:5' | '2:3' | '9:16';
+export type FalKrea2AspectRatio = '1:1' | '4:3' | '3:2' | '16:9' | '2.35:1' | '4:5' | '3:4' | '2:3' | '9:16';
 
 export const generateImageWithFalKrea2 = async (
     prompt: string,
@@ -2387,7 +2404,7 @@ export const generateImageWithFalKrea2 = async (
         const preset = ratio === '9:16' ? 'portrait_16_9'
             : ratio === '4:3' ? 'landscape_4_3'
                 : ratio === '1:1' ? 'square_hd'
-                    : ratio === '2:3' || ratio === '4:5' ? 'portrait_4_3'
+                    : ratio === '3:4' || ratio === '2:3' || ratio === '4:5' ? 'portrait_4_3'
                         : 'landscape_16_9';
         const input: Record<string, any> = {
             prompt,
@@ -2483,7 +2500,7 @@ export const editImageWithFalKrea3 = async (
 };
 
 export type FalFlux3AspectRatio = 'auto' | '21:9' | '2:1' | '16:9' | '3:2' | '7:5' | '4:3' | '5:4' | '1:1' | '4:5' | '3:4' | '5:7' | '2:3' | '9:16' | '1:2';
-export type FalFlux3Resolution = '512sq' | '768sq' | '1k' | '2k' | '4k';
+export type FalFlux3Resolution = '768sq' | '1k' | '2k' | '4k';
 
 const FLUX_3_ASPECT_RATIOS = new Set<string>(['auto', '21:9', '2:1', '16:9', '3:2', '7:5', '4:3', '5:4', '1:1', '4:5', '3:4', '5:7', '2:3', '9:16', '1:2']);
 
@@ -2900,7 +2917,7 @@ export const generateVideoWithFalCatalog = async (
     const videoUrl = urls[0];
     let resolvedDuration = typeof output?.duration === 'number' ? output.duration : duration;
     try { resolvedDuration = await getVideoDuration(videoUrl); } catch { /* keep requested */ }
-    recordUsage({ provider: 'fal', model: path, kind: 'video', units: resolvedDuration, unitLabel: 'second', note: entry.label });
+    recordUsage({ provider: 'fal', model: usageModel(path, input), kind: 'video', units: resolvedDuration, unitLabel: 'second', note: entry.label });
     return {
         id: `${entry.id}-${Date.now()}`,
         name: `${entry.id.replace(/[^a-z0-9]+/gi, '_')}_${prompt.slice(0, 15) || 'clip'}.mp4`,

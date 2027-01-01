@@ -386,7 +386,7 @@ export const generateConceptReferenceImage = async (
                 }] : []),
                 ...moodUrls.map((url, index) => ({ url, kind: 'reference' as const, label: `Moodboard ${index + 1}`, purpose: 'Style', source: 'Moodboard' })),
             ];
-            const outputFor = (list: readonly string[]) => `${referenceAspectRatio} · ${storyboardOutputSize(model, imageSize, sentFor(list).length > 0, referenceAspectRatio)} · 1 image`;
+            const outputFor = (list: readonly string[]) => `${referenceAspectRatio} · ${storyboardOutputSize(model, imageSize, referenceAspectRatio, sentFor(list).length > 0)} · 1 image`;
             const priceFor = (list: readonly string[]) => asStarted(() => projectImagePrice(model, referenceAspectRatio, sentFor(list).length));
             const request: FilmingReviewRequest = {
                 variant: 'image',

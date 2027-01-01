@@ -55,6 +55,8 @@ export type ImageJob = {
 const NEEDS_REFERENCE: Record<string, string> = modelTable({
   'firered': 'FireRed Edit', 'gpt-image-2-fal': 'GPT Image 2', 'qwen': 'Qwen 2511', 'qwen-multiangle': 'Qwen Multi-Angle', 'qwen-multiangle-fal': 'Qwen Image Max Edit (FAL)', 'z-turbo-img2img': 'Z-Image Turbo Img2Img', 'flux-3-klein-edit-fal': 'FLUX.3 Klein Edit',
 });
+/** The longest text fal takes for each, in characters: more is refused there after the images went up. */
+const PROMPT_LIMITS: Record<string, number> = modelTable({ 'wan-2.7-pro-fal': 2000, 'krea-2-turbo-fal': 5000, 'krea-2-large-fal': 5000, 'krea-3-fal': 5000, 'krea-3-edit-fal': 5000, 'grok-image-fal': 8000 });
 const GEMINI_MODELS = modelTable({ 'nano': 'gemini-3.1-flash-image', 'nano-21': GEMINI_NANO_BANANA_21_IMAGE_MODEL, 'nano-3': GEMINI_NANO_BANANA_3_IMAGE_MODEL, 'gemini-pro': 'gemini-3-pro-image' } as const);
 
 const only = (items: MediaItem[], model: string): MediaItem => {
@@ -75,6 +77,8 @@ export const generateImage = async (job: ImageJob): Promise<MediaItem> => {
   const references = job.references ?? [];
   const some = references.length > 0 ? references : undefined;
   if (!some && NEEDS_REFERENCE[model]) throw new Error(`${NEEDS_REFERENCE[model]} needs at least one reference image. Nothing was sent.`);
+  const longest = PROMPT_LIMITS[model];
+  if (longest && prompt.length > longest) throw new Error(`This model allows up to ${longest.toLocaleString('en-US')} characters; this prompt has ${prompt.length.toLocaleString('en-US')}. Shorten it to continue. Nothing was sent.`);
 
   if (isRunwayImageModel(model)) return generateImageWithRunway({ model, prompt, aspectRatio: frame, size, references, scope: job.scope });
 
@@ -107,8 +111,8 @@ export const generateImage = async (job: ImageJob): Promise<MediaItem> => {
     case 'seedream-v55-fal':
     case 'seedream-v5-pro-edit-fal':
     case 'seedream-v55-edit-fal': {
-      const options = { version: model.startsWith('seedream-v55') ? '5.5' as const : '5.0-pro' as const, aspectRatio, outputFormat: 'png' as const };
-      return some && model.includes('-edit-') ? only(await editImageWithFalSeedreamV5Pro(prompt, some, { ...options, numOutputs: 1 }), model) : generateImageWithFalSeedreamV5Pro(prompt, { ...options, resolution: size === '1K' ? '1K' : '2K' });
+      const options = { version: model.startsWith('seedream-v55') ? '5.5' as const : '5.0-pro' as const, aspectRatio, resolution: size === '1K' ? '1K' as const : '2K' as const, outputFormat: 'png' as const };
+      return some && model.includes('-edit-') ? only(await editImageWithFalSeedreamV5Pro(prompt, some, { ...options, numOutputs: 1 }), model) : generateImageWithFalSeedreamV5Pro(prompt, options);
     }
     case 'wan-2.7-image-pro': return generateImageWithWan27ImagePro(prompt, aspectRatio, size, some);
     case 'wan-2.7-pro-fal': return some ? only(await editImageWithFalWanV27Pro(prompt, some, { aspectRatio, numOutputs: 1 }), model) : generateImageWithFalWanV27Pro(prompt, { aspectRatio });
@@ -130,7 +134,7 @@ export const generateImage = async (job: ImageJob): Promise<MediaItem> => {
     // Krea, Ideogram and FLUX
     case 'krea-2-large-fal':
     case 'krea-2-turbo-fal':
-      return generateImageWithFalKrea2(prompt, { variant: model === 'krea-2-large-fal' ? 'large' : 'turbo', aspectRatio: job.aspectRatio === '3:4' ? '4:5' : aspectRatio, styleReferences: model === 'krea-2-large-fal' ? some : undefined });
+      return generateImageWithFalKrea2(prompt, { variant: model === 'krea-2-large-fal' ? 'large' : 'turbo', aspectRatio, styleReferences: model === 'krea-2-large-fal' ? some : undefined });
     case 'krea-3-fal':
     case 'krea-3-edit-fal': {
       const options = { aspectRatio };

@@ -57,7 +57,7 @@ test('aspect ratio follows the start frame within what the model allows', () => 
 });
 
 test('MiniMax prompt fits 2000 characters and keeps every hard-cut / still-lock rule', () => {
-  for (const id of ['minimax-h3-fal', 'hailuo-2.3-fal', 'machgen-minimax-h3-turbo', 'machgen-minimax-h3']) {
+  for (const id of ['hailuo-2.3-fal', 'machgen-minimax-h3-turbo', 'machgen-minimax-h3']) {
     const out = buildBurstPromptForModel(id, input, { width: 1920, height: 1080 });
     assert.ok(out.prompt.length <= 2000, `${id}: ${out.prompt.length} characters`);
     assert.equal(out.fits, true);
@@ -71,6 +71,15 @@ test('MiniMax prompt fits 2000 characters and keeps every hard-cut / still-lock 
     assert.match(out.prompt, /instantaneous hard cuts; no transition frames/);
     assert.match(out.prompt, /No continuous camera move, orbit, zoom, pan, tilt, or dolly/);
   }
+});
+
+test('MiniMax H3 on fal takes 50,000 characters: its Burst prompt is not shortened (#283)', () => {
+  const out = buildBurstPromptForModel('minimax-h3-fal', input, { width: 1920, height: 1080 });
+  assert.equal(out.format, 'full');
+  assert.equal(out.fits, true);
+  assert.deepEqual(checkBurstFramePrompt(out.prompt, { maxChars: 50000 }).problems, []);
+  assert.match(out.prompt, /^\[Static shot\]/);
+  assert.match(out.prompt, /^#01 /m);
 });
 
 test('Hailuo 2.3 prompt states its real 6-second timing', () => {

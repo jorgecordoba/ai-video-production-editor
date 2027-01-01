@@ -177,27 +177,37 @@ export const storyboardSentInputs = <T>(
   }
 };
 
-/**
- * The size the request asks for, as shown in the review (#33): Seedream 5 text-to-image is sent at
- * 2K at most here, and Seedream 5 Edit with images sends no size (the model's default).
- */
-export const storyboardOutputSize = (model: string, imageSize: string, sendsImages: boolean, aspectRatio = '16:9'): string => {
+type ImageSize = '1K' | '2K' | '4K';
+/** Models whose request says no size, or always the same one: they have no size to choose (#283). */
+const ONE_SIZE = new Set([
+  'midjourney', // only its text is copied
+  'imagen', 'grok-image', 'grok-image-fal', 'gpt-image-1.5', 'gpt-image-2-fal', 'gpt-image-2-fal-t2i', 'gpt-image-25-flare-fal', 'gpt-image-25-sunburst-fal', 'gpt-image-26-flare-fal', 'gpt-image-26-sunburst-fal',
+  'seedream-v5-lite-fal', 'wan-2.7-pro-fal', 'krea-2-large-fal', 'krea-2-turbo-fal', 'krea-3-fal', 'krea-3-edit-fal', 'flux-3-klein-fal', 'flux-3-klein-edit-fal', 'flux', 'flux-klein', 'flux-2-turbo',
+  'qwen', 'qwen-2512', 'qwen-max-fal', 'qwen-multiangle', 'qwen-multiangle-fal', 'z-image', 'z-turbo', 'z-turbo-img2img', 'firered', 'gen4-turbo', 'soul-2-hf', 'soul-standard-hf', 'soul-cinema-hf',
+]);
+const UP_TO_2K = new Set(['seedream-v5-pro-fal', 'seedream-v5-pro-edit-fal', 'seedream-v55-fal', 'seedream-v55-edit-fal', 'qwen-image-21-fal', 'muse-image-2-hf', 'ideogram-v4-fal']);
+
+/** The sizes Project Hub and the Images page offer for a model (Runway has its own list). None: the model decides it. */
+export const imageSizesOf = (model: string): readonly ImageSize[] => (ONE_SIZE.has(model) ? [] : model === 'seedream' ? ['2K', '4K'] : UP_TO_2K.has(model) ? ['1K', '2K'] : ['1K', '2K', '4K']);
+/** The chosen size, or 2K (every model with sizes has it) when this model does not make it. */
+export const imageSizeFor = (model: string, size: ImageSize): ImageSize => (imageSizesOf(model).length === 0 || imageSizesOf(model).includes(size) ? size : '2K');
+/** Ideogram's two are speeds, each with its price: both make the same size. */
+export const imageSizeName = (model: string, size: string) => (model === 'ideogram-v4-fal' ? (size === '1K' ? 'Turbo' : 'Quality') : size);
+
+/** What the control of sizes is called. */
+export const imageSizeControl = (model: string) => (model === 'ideogram-v4-fal' ? 'Mode' : 'Size');
+
+/** The size the request asks for, as shown in the review (#33). */
+export const storyboardOutputSize = (model: string, imageSize: string, aspectRatio = '16:9', sendsImages = false): string => {
   if (isRunwayImageModel(model)) return runwayImageOutputLabel(model, imageSize, aspectRatio);
   // Soul is always asked for 1080p (generateImageWithHiggsfield).
   if (/^soul-.*-hf$/.test(model)) return '1080p';
-  if (model === 'muse-image-2-hf' && imageSize === '4K') return '2K (Muse Image 2.0 goes up to 2K; 4K is not sent)';
-  if (model === 'seedream-v5-pro-fal' || model === 'seedream-v55-fal'
-    || ((model === 'seedream-v5-pro-edit-fal' || model === 'seedream-v55-edit-fal') && !sendsImages)) {
-    return imageSize === '1K' ? '1K' : imageSize === '2K' ? '2K' : `2K (Seedream text-to-image goes up to 2K here; ${imageSize} is not sent)`;
-  }
-  if ((model === 'seedream-v5-pro-edit-fal' || model === 'seedream-v55-edit-fal') && sendsImages) return "the model's default size (no size is sent with images)";
-  return imageSize;
+  if (imageSizesOf(model).length === 0) return "the model's own size";
+  if (model === 'wan-2.7-image-pro' && sendsImages && imageSize === '4K') return '2K (this model makes 4K from text alone)';
+  const sent = imageSizeFor(model, imageSize as ImageSize);
+  if (model === 'ideogram-v4-fal') return `the model's own size, ${imageSizeName(model, sent)}`;
+  return sent === imageSize ? sent : `${sent} (this model does not make ${imageSize})`;
 };
-
-/** The sizes Project Hub and the Images page offer for a model (Runway has its own list). */
-export const imageSizesOf = (model: string): ReadonlyArray<'1K' | '2K' | '4K'> => (model === 'seedream' ? ['2K', '4K'] : model === 'muse-image-2-hf' ? ['1K', '2K'] : ['1K', '2K', '4K']);
-/** The chosen size, or 2K (every model has it) when this model does not make it. */
-export const imageSizeFor = (model: string, size: '1K' | '2K' | '4K') => (imageSizesOf(model).includes(size) ? size : '2K');
 
 /** Storyboard models that go through Gemini's generateImageWithReferences (it adds fixed labels). */
 export const isGeminiStoryboardModel = (model: string): boolean => ['nano', 'gemini-pro', 'nano-21', 'nano-3'].includes(model);

@@ -8,7 +8,7 @@ import { mergeSavedCostRates, withProviderPrices } from './generationPricing.ts'
 import { priceRow, ratePrice, setLivePrices } from './providerPrices.ts';
 import { UPSCALERS } from './upscaleRequest.ts';
 import { recordUsage, subscribeUsage } from './usageTracker.ts';
-import { listedFalSeedream2K, listedGeminiImage, listedImages, listedUpscale, openedUsage, priceUsage, recalculateUsage, summarizeUsage, undoRecalculation } from './usagePrice.ts';
+import { listedGeminiImage, listedImages, listedUpscale, openedUsage, priceUsage, recalculateUsage, summarizeUsage, undoRecalculation } from './usagePrice.ts';
 
 afterEach(() => setLivePrices(new Map()));
 
@@ -200,9 +200,9 @@ test('a free record next to an unknown one, and a damaged size, are told apart',
   assert.equal(summarizeUsage([damaged], [rate('veo', 0.5)]).usageTotal, 1);
 });
 
-test('Seedream without an aspect ratio is priced at 2K with its references', () => {
-  assert.ok(Math.abs(listedFalSeedream2K('5.5', 2).usd - (0.0525 + 0.024)) < 1e-9);
-  assert.equal(listedFalSeedream2K('5.0-pro', 1).usd, 0.135);
+test('Seedream at 2K is recorded with the price of 2K and its references', () => {
+  assert.ok(Math.abs(listedImages('seedream-v55-edit-fal', { imageSize: '2K', images: 2 })!.usd - (0.0525 + 0.024)) < 1e-9);
+  assert.equal(listedImages('seedream-v5-pro-edit-fal', { imageSize: '2K', images: 1 })!.usd, 0.135);
 });
 
 test('a single frame of a video is recorded with the image model it runs on', () => {

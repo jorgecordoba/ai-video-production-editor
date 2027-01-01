@@ -1165,6 +1165,8 @@ export type RunwayPendingTask = {
   shot?: number;
   /** Filmed without sound, where that costs less. */
   silent?: true;
+  /** Seconds of the clips it follows, which are billed too. */
+  clipSeconds?: number;
 };
 
 export type RunwayDraftTake = { videoUrl: string; taskId: string; duration: number; createdAt: string; upscaledUrl?: string; videoPath?: string };

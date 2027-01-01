@@ -166,12 +166,3 @@ test('Auto in the picker counts only the models Auto may pick (Video workspace l
     assert.equal(groupVideoModels(options, 'auto', runwayOnly).selectedUnavailable, null, 'Filming: Runway counts');
     assert.equal(groupVideoModels(options, 'auto', runwayOnly, (id) => !id.startsWith('runway-')).selectedUnavailable?.option.id, 'auto');
 });
-
-test('Seedance 2.5 in 4K needs BytePlus even when ByteDance models are set to fal', () => {
-    const falPreferred = env(['byteplus'], { byteDanceOnBytePlus: () => false });
-    assert.equal(resolveVideoModelHost('seedance-25-i2v-fal', falPreferred).available, false);
-    // The Video workspace passes this env when the resolution is 4K.
-    const fourK = { ...falPreferred, byteDanceOnBytePlus: () => true };
-    assert.equal(resolveVideoModelHost('seedance-25-i2v-fal', fourK).host, 'byteplus');
-    assert.equal(resolveVideoModelHost('seedance-25-i2v-fal', fourK).available, true);
-});

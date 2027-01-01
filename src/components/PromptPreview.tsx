@@ -18,12 +18,14 @@ const PromptPreview: React.FC<{
   negatives?: string[];
   /** This request sends the text without shaping it for the model. */
   asWritten?: boolean;
+  /** What this request adds to the shaped text. */
+  finish?: (shaped: string) => string;
   /** Shown instead of the preview when the prompt is still empty. */
   emptyHint?: string;
-}> = ({ modelId, modelLabel, prompt, kind, aspectRatio, hasReferences, durationSeconds, negatives, asWritten, emptyHint }) => {
+}> = ({ modelId, modelLabel, prompt, kind, aspectRatio, hasReferences, durationSeconds, negatives, asWritten, finish, emptyHint }) => {
   const [copied, setCopied] = useState(false);
   const isAuto = !modelId || modelId === 'auto';
-  const shaped = useMemo(() => {
+  const shapedText = useMemo(() => {
     if (!prompt.trim()) return '';
     if (isAuto || asWritten) return prompt.trim();
     try {
@@ -32,6 +34,8 @@ const PromptPreview: React.FC<{
       return prompt.trim();
     }
   }, [modelId, prompt, kind, aspectRatio, hasReferences, durationSeconds, negatives, isAuto, asWritten]);
+
+  const shaped = shapedText && finish ? finish(shapedText) : shapedText;
 
   if (!prompt.trim()) {
     return emptyHint ? <p className="pk-hint prompt-preview__empty">{emptyHint}</p> : null;

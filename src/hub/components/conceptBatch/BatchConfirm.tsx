@@ -5,7 +5,7 @@ import { cleanReviewText } from '../../../utils/directImageReview.ts';
 import { projectStore } from '../../../project/session.ts';
 import { observer } from '../../../state/observer.ts';
 import { getAnglePrice, resolveAngleModel } from '../../angles.ts';
-import { closeConceptBatch, generateBatch, getBatchPlan, isChosen, priceInBatch, setBatchStep, setWriteEmpty } from '../../conceptBatch.ts';
+import { closeConceptBatch, generateBatch, getBatchPlan, getBatchSize, isChosen, priceInBatch, setBatchStep, setWriteEmpty } from '../../conceptBatch.ts';
 import { angleModelLabel } from '../../models.ts';
 import { UsesSetting } from '../UsesSetting.tsx';
 import { getWriter, needsPrompt, writePrompts } from '../../promptWriting.ts';
@@ -16,7 +16,7 @@ import { anglesRow, GROUPS } from '../../conceptBatchRows.ts';
 
 /** Second step: what is paid. */
 export const BatchConfirm = observer(function BatchConfirm({ onEdit, onWrite }: { onEdit: (row: string) => void; onWrite: () => void }) {
-    const { conceptBatch, imageSize, referenceAspectRatio } = hub.get();
+    const { conceptBatch, referenceAspectRatio } = hub.get();
     const { making, writeEmpty } = conceptBatch;
     const { chosen, empty, angles, count, prices, total, problem } = getBatchPlan();
     const out = projectStore.get().references.filter((reference) => !reference.imageUrl && !isChosen(conceptBatch, reference)).length;
@@ -34,7 +34,7 @@ export const BatchConfirm = observer(function BatchConfirm({ onEdit, onWrite }: 
     }), angles.length && `${count - chosen.length} character angle${count - chosen.length === 1 ? '' : 's'}`].filter(Boolean).join(' · ');
     const stats: Array<[string, string, string, string?]> = [
         ['Images to generate', String(count), [kinds, again && `${again} made again`, out && `${out} left out`].filter(Boolean).join(' · ')],
-        ['Model & format', chosen.length ? getReferenceModelLabel() : angleModelLabel(resolveAngleModel()), `${imageSize} · ${formatCinemascopeLabel(referenceAspectRatio)}${chosen.length && angles.length ? ` · angles with ${angleModelLabel(resolveAngleModel())}` : ''}`],
+        ['Model & format', chosen.length ? getReferenceModelLabel() : angleModelLabel(resolveAngleModel()), `${getBatchSize(!chosen.length)} · ${formatCinemascopeLabel(referenceAspectRatio)}${chosen.length && angles.length ? ` · angles with ${angleModelLabel(resolveAngleModel())}` : ''}`],
         ['Price per image', units.map((price) => price?.label || 'Not known').join(' or '), chosen.length && angles.length ? `Each angle: ${getAnglePrice()?.label || 'not known'}` : 'One paid image each', imagePriceTitles(units)],
         ['Total', total || 'Not known', total ? 'The provider bills the final amount' : 'The app has no price for it here', imagePriceTitles(prices)],
     ];

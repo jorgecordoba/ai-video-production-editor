@@ -108,7 +108,7 @@ Read the [First 10 minutes](docs/FIRST_10_MINUTES.md), the
 - Character sheets, a creature workshop and acting-driven shot video prompts;
   local AI search over your own library.
 - New models: Seedream 5.5, GPT Image 2.6, Soul 2, ElevenLabs v4; BytePlus
-  ModelArk as a second host for Seedream and Seedance (needed for 4K Seedance).
+  ModelArk as a second host for Seedream and Seedance.
 
 **Agents (MCP)**
 - Every page has MCP tools; agents can take screenshots of any page, several

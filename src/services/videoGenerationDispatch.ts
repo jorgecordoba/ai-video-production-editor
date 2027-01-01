@@ -5,6 +5,7 @@
  * What each model takes is in `videoModelSpecs.ts`; here, only how a model with a body of its own is asked.
  */
 import { modelTable } from '../utils/modelTable.ts';
+import { PIXVERSE_C1_REFERENCE, nameEveryPixverseImage, pixverseImageName } from '../utils/filmingShotReferences.ts';
 import { isPublicHttpsUrl } from '../utils/publicUrl.ts';
 import type { MediaItem } from '../types';
 import { klingSegmentsProblem } from './klingRequest.ts';
@@ -22,7 +23,7 @@ import { generateVideoWithGeminiOmni, generateVideoWithVeo } from './geminiServi
 import type { GeminiOmniResolution } from './geminiOmniVideo';
 import { generateVideoWithGrok } from './xaiService';
 import { generateCatalogVideo } from './videoCatalogRouter';
-import { needsStartFrame, pickVideoAspect, pickVideoDuration, videoModelSpec, type MachgenVideoModelId, type OwnRequestModelId } from './videoModels';
+import { needsStartFrame, pickVideoAspect, pickVideoDuration, promptLengthProblem, videoModelSpec, type MachgenVideoModelId, type OwnRequestModelId } from './videoModels';
 import { generateVideoWithMagi2 } from './magi2Editor';
 import { generateVideoWithMachgen } from './machgenService';
 import { runLocalModel } from './localModelService';
@@ -48,6 +49,8 @@ export type VideoJob = {
   endImage?: Payload;
   /** Images to film from, in the order the text numbers them (with the start frame, when it is one of them). */
   references?: Payload[];
+  /** Which of them show a place (Filming, whose text already names them). */
+  referencePlaces?: boolean[];
   /** Videos to follow: reference clips, or the motion of Kling and MAGI-2. */
   videos?: Payload[];
   /** A voice or track: what the model speaks to, or its reference sound. */
@@ -69,6 +72,10 @@ export type VideoJob = {
 
 const listed = <T,>(items: T[] | undefined): T[] | undefined => (items?.length ? items : undefined);
 
+/** PixVerse C1 only follows the references that its text names. Filming names them itself; the Video page's text may say "Image 2" or nothing. */
+const sentPrompt = ({ model, prompt, references, referencePlaces }: VideoJob): string =>
+  (model === PIXVERSE_C1_REFERENCE && !referencePlaces ? nameEveryPixverseImage(prompt, references?.length ?? 0) : prompt);
+
 /** What is missing to film with this model, or null: nothing is sent then. */
 export const videoJobProblem = (job: VideoJob): string | null => {
   const spec = videoModelSpec(job.model);
@@ -80,6 +87,9 @@ export const videoJobProblem = (job: VideoJob): string | null => {
     : (spec.video === 'required' || spec.video === 'when chosen' && job.kling?.useReferenceVideo) && !job.videos?.length ? 'a reference video'
     : null;
   if (missing) return `${spec.label.replace(/ \(FAL\)$/, '')} requires ${missing}. Nothing was sent.`;
+  // Kling's segments take the place of the prompt.
+  const tooLong = job.kling?.multiPrompt?.length ? null : promptLengthProblem(spec.id, sentPrompt(job));
+  if (tooLong) return `${tooLong} Nothing was sent.`;
   return spec.settings === 'kling-o3' || spec.settings === 'kling-v3' ? klingSegmentsProblem(job.kling?.multiPrompt, pickVideoDuration(spec, job.duration), Boolean(spec.end && job.endImage)) : null;
 };
 
@@ -126,8 +136,9 @@ const SENDERS: Record<OwnRequestModelId, (job: Ready) => Promise<MediaItem>> = m
   'minimax-h3-reference-fal': ({ prompt, references, duration, ratio, exactPrompt }) =>
     // H3 names references "Image 1", "Image 2" … in the order they are sent (the map is in the prompt).
     generateVideoWithFalMinimaxH3Reference(prompt, { images: (references ?? []).slice(0, 9), duration, aspectRatio: ratio, resolution: '768P', promptExpansion: exactPrompt ? 'disabled' : 'balanced' }),
-  'pixverse-c1-reference-fal': ({ prompt, references, duration, ratio, generateAudio }) =>
-    generateVideoWithFalPixverseC1Reference(prompt, (references ?? []).map((image, index) => (index === 0 ? { refName: 'subject', type: 'subject' as const, image } : { refName: `background_${index}`, type: 'background' as const, image })), { duration, aspectRatio: ratio, resolution: '720p', generateAudio }),
+  'pixverse-c1-reference-fal': ({ references, referencePlaces, duration, ratio, generateAudio, ...job }) =>
+    generateVideoWithFalPixverseC1Reference(sentPrompt({ ...job, references, referencePlaces, duration, generateAudio }), (references ?? []).map((image, index) => (
+      { refName: pixverseImageName(index), type: (referencePlaces ? referencePlaces[index] : index > 0) ? 'background' as const : 'subject' as const, image })), { duration, aspectRatio: ratio, resolution: '720p', generateAudio }),
 
   // Wan, FLUX and Happy Horse
   'wan-2.2-i2v-fast': ({ prompt, start, duration }) => generateVideoWithWanI2V(prompt, start, { fps: 16, numFrames: duration * 16 + 1 }),

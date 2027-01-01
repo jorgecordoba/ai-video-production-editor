@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { ASPECT_RATIO_PRESETS } from '../data/extraAssetTypes.ts';
-import { marketingAspect, marketingImageSize, marketingSizeLabel, marketingInputs, type MarketingReference } from './marketingImageInputs.ts';
+import { marketingAspect, marketingImageSize, marketingInputs, type MarketingReference } from './marketingImageInputs.ts';
 
 const REFS: MarketingReference[] = [
   { role: 'character', url: 'c1', name: 'Ana' },
@@ -43,8 +43,6 @@ test('the size shown is the size asked for', () => {
   assert.equal(marketingImageSize('nano-banana-pro', '4K'), '1K');
   assert.equal(marketingImageSize('seedream', '1K'), '2K');
   assert.equal(marketingImageSize('nano-3', '4K'), '4K');
-  assert.match(marketingSizeLabel('flux', '4K'), /default size/);
-  assert.equal(marketingSizeLabel('nano-3', '4K'), '4K');
   assert.match(marketingInputs('flux-3-edit-fal', undefined, []).problemFor([]) || '', /edits images/);
 });
 

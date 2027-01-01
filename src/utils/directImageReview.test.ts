@@ -36,7 +36,7 @@ test('one image: text, sent images and price follow the ticks', () => {
 });
 
 test('one image: a Qwen angle sends no size, Gemini adds a label', () => {
-  assert.match(request('qwen-multiangle').output || '', /no size is sent/);
+  assert.match(request('qwen-multiangle').output || '', /the model's own size/);
   assert.ok(request('nano-3').notes.some((note) => /fixed label/.test(note)));
   assert.equal(request().notes.length, 0);
 });

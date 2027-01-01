@@ -6,7 +6,7 @@ import { observer } from '../../../state/observer.ts';
 import { getAnglePrice, resolveAngleModel } from '../../angles.ts';
 import { angleModelLabel } from '../../models.ts';
 import { isPartShown } from '../../castParts.ts';
-import { closeConceptBatch, getAnglesToMake, getAskedPrompts, getLookalikes, isChosen, setBatchStep, stateInBatch } from '../../conceptBatch.ts';
+import { closeConceptBatch, getAnglesToMake, getAskedPrompts, getBatchSize, getLookalikes, isChosen, setBatchStep, stateInBatch } from '../../conceptBatch.ts';
 import { getReferenceAngleMeta } from '../../prompts/presets.ts';
 import { formatCinemascopeLabel } from '../../prompts/style.ts';
 import { getReferenceModelLabel, projectImagePrice } from '../../referenceModels.ts';
@@ -40,7 +40,7 @@ const getRows = (filter: BatchFilter, search: string) => {
 
 /** Many images of Concept at once: first their prompts, then their price (#237). */
 export const ConceptBatchWindow = observer(function ConceptBatchWindow() {
-    const { conceptBatch, imageSize, referenceAspectRatio, referenceImageModel } = hub.get();
+    const { conceptBatch, referenceAspectRatio, referenceImageModel } = hub.get();
     const { references } = projectStore.get();
     const [filter, setFilter] = useState<BatchFilter>('all');
     const [search, setSearch] = useState('');
@@ -67,7 +67,7 @@ export const ConceptBatchWindow = observer(function ConceptBatchWindow() {
                     ))}
                 </ol>
                 <span className="batch-win__spec" title={imagePriceTitle(price)}>
-                    {isOnlyAngles ? angleModelLabel(resolveAngleModel()) : getReferenceModelLabel()} · {imageSize} · {formatCinemascopeLabel(referenceAspectRatio)}{price?.label && <> · <strong>{price.label}{price.usd ? ' / image' : ''}</strong></>}
+                    {isOnlyAngles ? angleModelLabel(resolveAngleModel()) : getReferenceModelLabel()} · {getBatchSize(isOnlyAngles)} · {formatCinemascopeLabel(referenceAspectRatio)}{price?.label && <> · <strong>{price.label}{price.usd ? ' / image' : ''}</strong></>}
                 </span>
                 <button type="button" onClick={closeConceptBatch} className="edit-icon-btn" aria-label="Close">&times;</button>
             </div>

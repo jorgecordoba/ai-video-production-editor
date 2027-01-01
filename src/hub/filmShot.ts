@@ -31,10 +31,10 @@ import { generateMotionPromptForShot, refineFilmingPromptForContinuity } from '.
 import { promptStyleGuide } from '../services/promptStyle';
 import { type LabelledFilmingImage, type ShotFilmingReference, enabledExtraReferences, purposeForReference, renumberImageMentions, withoutDuplicateContent } from '../utils/filmingShotReferences';
 import { getBase64FromUrl } from '../utils/helpers';
-import { isOfferableLibraryAudioUrl, isSendableReferenceImageUrl } from '../utils/libraryImages';
+import { isOfferableLibraryAudioUrl, isSendableReferenceImageUrl, isSendableVideoUrl } from '../utils/libraryImages';
 import { type AudioReference, audioReferencePayloads, filmingModelTakesAudio, formatClipLength, isPublicHttpsUrl, planShotAudioReferences } from '../utils/audioReferences';
 import { pickVideoModel } from '../utils/modelAutoSelect';
-import { pickVideoAspect, pickVideoDuration, videoModelSpec } from '../services/videoModels';
+import { pickVideoAspect, pickVideoDuration, promptLengthProblem, videoModelSpec } from '../services/videoModels';
 import { runwayInputImageCount } from '../services/runwayVideoRequest';
 import { CONTEXT_MEMORY, contextMemoryNote, filmingTakeRecord, withoutExcluded, withTakeRecords } from '../utils/filmingReview';
 import { generateVideo } from '../services/videoGenerationDispatch';
@@ -48,7 +48,7 @@ import { takesOf, withVideoVersions } from '../utils/shotTakes';
 import { rememberStart } from '../state/store.ts';
 import { formatShotLabel, getPreviousShotMap } from './scenes.ts';
 import { reviewGate } from './reviewGate.ts';
-import { measureTake } from './takeFiles.ts';
+import { measureTake, ownClip } from './takeFiles.ts';
 import { filmingCostLabel, filmingPriceTitle, resolveShotFilmingSettings, shotFilmingDurationSeconds } from './filmingSettings.ts';
 import {
     composeShotFilmingPrompt,
@@ -204,7 +204,7 @@ export const handleGenerateShotVideo = async (shotNumber: number, opts: { confir
                 // A reference list edited in the Advanced window is final: no extra image picks.
                 // Context memory's copies of cast characters are not sent: Concept sends them (#66).
                 filmingContextImageSuggestions = shot.filmingReferences || omniOwnImagesOnly ? [] : withoutOtherAges(shot, withoutCastIdentityCopies(contextResult.imageSuggestions || [], references, alignShotToConcept(shot, references).characters));
-                filmingContextVideoSuggestions = (contextResult.videoSuggestions || []).map((entry) => ({
+                filmingContextVideoSuggestions = (contextResult.videoSuggestions || []).filter((entry) => isSendableVideoUrl(entry.videoUrl, projectPath)).map((entry) => ({
                     videoUrl: entry.videoUrl,
                     name: entry.name,
                     similarityScore: entry.similarityScore,
@@ -246,7 +246,7 @@ export const handleGenerateShotVideo = async (shotNumber: number, opts: { confir
         }
         // One binding per image (a Concept image can also be a context pick).
         klingBound = klingBound.filter((item, index) => klingBound.findIndex((other) => other.url === item.url) === index).slice(0, klingFollowsVideo ? KLING_ELEMENTS - 1 : KLING_ELEMENTS);
-        const resolvedMotionReferenceUrl = shot.motionReferenceUrl || filmingContextVideoSuggestions[0]?.videoUrl;
+        const resolvedMotionReferenceUrl = ownClip(videoModel, shot.motionReferenceUrl, projectPath) || filmingContextVideoSuggestions[0]?.videoUrl;
         const resolvedMotionReferenceCandidates = Array.from(
             new Map(
                 [
@@ -300,8 +300,7 @@ export const handleGenerateShotVideo = async (shotNumber: number, opts: { confir
         const uniqueContent = withoutDuplicateContent(labelledImages, labelledPayloads, contentKey, [startSentApart]);
         labelledImages = uniqueContent.items;
         labelledPayloads = uniqueContent.payloads;
-        // PixVerse C1 names its images (subject, background_N) instead of numbering them.
-        const bodyFor = (modelPrompt: string, images: LabelledFilmingImage[]) => videoModel === 'pixverse-c1-reference-fal' ? modelPrompt : renumberImageMentions(modelPrompt, promptWrittenFor, images);
+        const bodyFor = (modelPrompt: string, images: LabelledFilmingImage[]) => renumberImageMentions(modelPrompt, promptWrittenFor, images);
         // Reference audio (Runway, #58): the ticked clips this model and mode take; the review can untick more.
         // Auto sends none: the Advanced window cannot say which model Auto will pick. After a review,
         // only the clips it showed as sent and left ticked may go, never one it showed as not sent.
@@ -349,7 +348,7 @@ export const handleGenerateShotVideo = async (shotNumber: number, opts: { confir
         // The text a model reads: Veo and Grok get the element hint, the others the REFERENCE IMAGES map.
         const finalTextFor = (activeModel: string, modelPrompt: string, images: LabelledFilmingImage[] = labelledImages, audio: AudioReference[] = sentAudioFor(activeModel as FilmingVideoModel).sent, elements = klingBound) => [activeModel === 'grok-imagine-video' || activeModel.startsWith('veo-')
             ? decorateShotPromptForModel(activeModel, modelPrompt, { veoElementsHint, images: [] })
-            : decorateShotPromptForModel(videoModel, bodyFor(modelPrompt, images), { images, audio, onScreen: asStarted(() => onScreenIn(shot)), endFrame: asStarted(() => shotSendsEndFrame(shot, filming)) }),
+            : decorateShotPromptForModel(activeModel, bodyFor(modelPrompt, images), { images, audio, onScreen: asStarted(() => onScreenIn(shot)), endFrame: asStarted(() => shotSendsEndFrame(shot, filming)) }),
             burstPrompt ? '' : klingElementsText(elements.map(({ name }) => name), klingFollowsVideo && Boolean(resolvedMotionReferenceUrl))].filter(Boolean).join('\n\n');
         // What the model is sent besides the text: the review and the take
         // record both read this, so neither can list an image that is not sent (or miss one).
@@ -416,7 +415,7 @@ export const handleGenerateShotVideo = async (shotNumber: number, opts: { confir
                     .filter((ref) => ref.enabled !== false && ref.url && ref.url !== referenceImageUrl && !promptWrittenFor.some((image) => image.url === ref.url))
                     .map((ref) => [ref.url, ref.label])).values()]
                 : [];
-            const take = await measureTake(activeForReview, secondsFor(activeForReview), { voiceUrl: voiceoverPayload && shot.voiceoverUrl, motionUrl: resolvedMotionReferenceUrl });
+            const take = await measureTake(activeForReview, secondsFor(activeForReview), { voiceUrl: voiceoverPayload && shot.voiceoverUrl, motionUrl: resolvedMotionReferenceUrl, clipUrls: isSeedanceOmni(activeForReview) ? resolvedMotionReferenceCandidates.slice(0, 3).map(({ videoUrl }) => videoUrl) : [] });
             const request: FilmingReviewRequest = {
                 shotLabel: asStarted(() => formatShotLabel(shot)),
                 requestedModel: videoModel,
@@ -437,7 +436,7 @@ export const handleGenerateShotVideo = async (shotNumber: number, opts: { confir
                 problemFor: (excludedUrls, text) => {
                     const shown = sentAudioFor(activeForReview).sent.map((clip) => clip.url).filter((url) => !excludedUrls.includes(url));
                     const images = labelledImages.filter((image) => image.isStartFrame || !excludedUrls.includes(image.url)).length;
-                    return ageProblem(text, excludedUrls) || audioShortfall(planAudio(activeForReview, excludedUrls, images, shown), shown);
+                    return ageProblem(text, excludedUrls) || (klingMultiPrompt?.length ? null : promptLengthProblem(activeForReview, text)) || audioShortfall(planAudio(activeForReview, excludedUrls, images, shown), shown);
                 },
                 audio: (() => {
                     const plan = sentAudioFor(activeForReview);
@@ -581,7 +580,7 @@ export const handleGenerateShotVideo = async (shotNumber: number, opts: { confir
             const omniAudios = isOmni ? await loaded(omniAudioPayloads(activeVideoModel)) : undefined;
             // MAGI-2 follows only the shot's own motion reference (a clay or previs render you chose), never an auto-picked clip.
             const followsVideo = spec?.video === 'required' || (spec?.video === 'when chosen' && klingUseReferenceVideoForO3);
-            const motionUrl = group === 'magi' ? shot.motionReferenceUrl : followsVideo ? resolvedMotionReferenceUrl : undefined;
+            const motionUrl = group === 'magi' ? ownClip(activeVideoModel, shot.motionReferenceUrl, projectPath) : followsVideo ? resolvedMotionReferenceUrl : undefined;
             const motionVideo = motionUrl ? await loaded(getBase64FromUrl(motionUrl)) : undefined;
             const deliveryAspectRatio = () => asStarted(() => resolveFilmingDeliveryAspectRatio(filming)) || asStarted(() => resolveShotEffectiveAspectRatio(shot));
             const isOmniFlash = activeVideoModel === GEMINI_OMNI_FLASH_MODEL;
@@ -596,7 +595,7 @@ export const handleGenerateShotVideo = async (shotNumber: number, opts: { confir
                     : group === 'p-video' ? pVideoAspectRatio
                     : isKlingPro ? klingAspectRatio
                     : group === 'magi' ? deliveryAspectRatio()
-                    : spec?.request ? pickVideoAspect(spec, deliveryAspectRatio())
+                    : spec ? pickVideoAspect(spec, deliveryAspectRatio())
                     : '16:9',
                 resolution: isOmniFlash ? geminiOmniResolutionOrDefault(filming.geminiOmniResolution)
                     : group?.startsWith('ltx-2.3-') ? ltxResolution
@@ -609,6 +608,7 @@ export const handleGenerateShotVideo = async (shotNumber: number, opts: { confir
                 references: isOmniFlash ? labelledPayloads.filter((_, index) => !labelledImages[index].isStartFrame)
                     : isReferenceModel(activeVideoModel) ? labelledPayloads
                     : undefined,
+                referencePlaces: labelledImages.length ? labelledImages.map((image) => Boolean(image.isPlace)) : undefined,
                 videos: isOmni ? seedanceOmniVideoPayloads : motionVideo && [motionVideo],
                 audios: isOmni ? omniAudios : voiceoverPayload && [voiceoverPayload],
                 // A Burst Frame is silent. Omni makes sound only with a clip to follow, PixVerse never.

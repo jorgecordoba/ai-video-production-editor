@@ -1094,6 +1094,32 @@ test('the length that a project says its voice has is not used for the price of 
   assert.ok(emptyModel.usd > 0, 'a shot with an empty model is filmed, and priced, with the one that was asked for');
 });
 
+test('a clip that smart matching may add is in the price before the yes, in a batch and for an agent (#283)', async () => {
+  await agent.project_new({});
+  const { filmingQuote, filmingLine } = (app as any).batch;
+  const shot = (number: number, more = {}) => ({ shot: number, scene: 1, prompt: 'A walk', ...more }) as any;
+  const shots = [shot(1), shot(2)];
+  projectStore.patch({ shotPrompts: shots } as never);
+  const key = localStorage.getItem('gemini_api_key');
+  const before = app.hub.hub.now().useGeminiContextMemory;
+  try {
+    localStorage.removeItem('gemini_api_key');
+    app.hub.hub.patch({ useGeminiContextMemory: true } as never);
+    assert.ok(filmingQuote(shots, 'seedance-2.5-omni-fal').every((line: { usd: number | null }) => line.usd! > 0), 'without the key nothing is added');
+    localStorage.setItem('gemini_api_key', 'made-up');
+    const [first, second] = filmingQuote(shots, 'seedance-2.5-omni-fal');
+    assert.ok(first.usd > 0, 'nothing comes before the first shot');
+    assert.equal(second.usd, null, 'the take of the first may be added to the second');
+    assert.match(second.priceText, /^more than US\$ .*not counting its reference video, which is billed per second too/);
+    assert.ok(filmingQuote(shots, 'kling-v3-pro-i2v-fal')[1].usd > 0, 'a model that does not bill clips keeps its price');
+    assert.deepEqual(filmingLine(shots[1], 'seedance-2.5-omni-fal'), filmingLine(shots[1], 'seedance-2.5-omni-fal'));
+    assert.ok(filmingLine(shots[1], 'seedance-2.5-omni-fal').usd > 0, 'what is compared before each shot does not change with the takes made meanwhile');
+  } finally {
+    app.hub.hub.patch({ useGeminiContextMemory: before } as never);
+    if (key === null) localStorage.removeItem('gemini_api_key'); else localStorage.setItem('gemini_api_key', key);
+  }
+});
+
 test('the sixth image of MiniMax H3 is in its price, and Veo is priced and sent by its length (#277)', async () => {
   const { filming } = app as any;
   const settings = filming.getGlobalFilmingSettings();

@@ -22,8 +22,32 @@ test('a take that follows a file is priced by that file (#267)', () => {
 
 test('a resolution above the one of the price is said, and is never the whole price (#267)', () => {
   assert.deepEqual(priceOf('seedance-2.5-i2v-fal', { resolution: '720p' }), { usd: 0.5, text: 'about US$ 0.50 (5 s, list price)' });
-  assert.deepEqual(priceOf('seedance-2.5-i2v-fal', { resolution: '4k' }), { usd: null, text: 'more than US$ 0.50 (5 s; the price at 720p, 4K costs more)' });
+  assert.deepEqual(priceOf('seedance-2.5-i2v-fal', { resolution: '4k' }), { usd: null, text: 'more than US$ 0.50 (5 s; 720p price, 4K costs more)' });
   assert.equal(priceOf('ltx-2.3-pro', { resolution: '1080p' }).usd, 0.5);
   assert.equal(priceOf('ltx-2.3-pro', { resolution: '2k' }).usd, null);
   assert.equal(priceOf('ltx-2.3-pro', { resolution: '4K' }).usd, null, 'written in another way');
+});
+
+test('fal: what a take costs depends on its sound, its length and the clip it follows (#283)', async () => {
+  const { videoModelRate, billsClip } = await import('../services/videoModels.ts');
+  const cost = (model: string, { seconds = 5, clipSeconds, hasAudio = false, ...take }: { seconds?: number; silent?: boolean; clipSeconds?: number | null; hasAudio?: boolean } = {}) => {
+    const spec = videoModelSpec(model)!;
+    const withClip = clipSeconds !== undefined && billsClip(spec);
+    const usdPerSecond = videoModelRate(spec, { seconds, withClip, ...take })!.unitCost;
+    return takePrice({ spec, usdPerSecond, seconds, follows: takeFollows(spec, hasAudio), clipSeconds: withClip ? clipSeconds : undefined });
+  };
+  assert.deepEqual([6, 10].map((seconds) => cost('hailuo-2.3-fal', { seconds }).usd), [0.27, 0.56]);
+  for (const model of ['kling-o3-pro-fal', 'kling-v3-pro-i2v-fal', 'kling-v3-pro-t2v-fal', 'kling-v3-std-fal']) {
+    assert.ok(cost(model, { silent: true }).usd! < cost(model).usd!, `${model}: less without sound`);
+  }
+  assert.equal(cost('aurora-fal', { seconds: 4.2, hasAudio: true }).usd, cost('aurora-fal', { seconds: 5, hasAudio: true }).usd, 'a part of a second is a whole one');
+  const grok = videoModelRate(videoModelSpec('grok-imagine-i2v-fal')!, { seconds: 5 })!.unitCost;
+  assert.equal(cost('grok-imagine-i2v-fal').usd, Math.round((grok * 5 + 0.002) * 1e5) / 1e5, 'and its image');
+  for (const model of ['seedance-2.0-omni-fal', 'seedance-2.5-omni-fal']) {
+    const followed = cost(model, { clipSeconds: 3 });
+    assert.match(followed.text, /\+ 3 s of reference video/);
+    const perSecond = videoModelRate(videoModelSpec(model)!, { withClip: true })!.unitCost;
+    assert.ok(Math.abs(followed.usd! - perSecond * 8) < 1e-4, model);
+    assert.equal(cost(model, { clipSeconds: null }).usd, null, 'never a whole price while a length is missing');
+  }
 });

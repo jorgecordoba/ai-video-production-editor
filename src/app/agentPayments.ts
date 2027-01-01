@@ -5,7 +5,7 @@ import { askToPay } from '../services/paidConsent.ts';
 import { describeAgentTool, findReference, outfitsToRender, PROJECT_AGENT_TOOL_DECLARATIONS } from '../services/projectAgentTools';
 import { quotedName } from '../utils/quotedName.ts';
 import { filmingBatchSummary } from '../utils/filmingReview';
-import { filmingLine, shotFilmingBlocker } from '../hub/filmBatch.ts';
+import { MATCHING_NOTE, filmingLine, filmingQuote, isMatching, shotFilmingBlocker } from '../hub/filmBatch.ts';
 import { findEnvironmentTargets, getModelsTool, getStoryboardOptionsTool } from '../hub/automation.ts';
 import { resolveAngleModel } from '../hub/angles.ts';
 import { alignShotToConcept } from '../hub/conceptMatch.ts';
@@ -218,8 +218,8 @@ const reviewQuote = (args: Record<string, unknown>): PaidQuote => {
 /** The shots, the model and the price, for the tools that say which ones they are. */
 const projectQuote = (name: string, args: Record<string, unknown>): PaidQuote => {
     if (isFilming(name, args)) {
-        const summary = filmingBatchSummary(shotsToFilm(args).map((shot) => filmingLine(shot, args.model as string | undefined)), 0);
-        return { details: [summary.headline, ...firstLines(summary.lines), ...(hub.now().useFilmingContinuityAutoRefine ? ['Continuity auto-refine is on: it can film each shot again, and each take is paid.'] : [])], price: summary.cost };
+        const summary = filmingBatchSummary(filmingQuote(shotsToFilm(args), args.model as string | undefined), 0);
+        return { details: [summary.headline, ...firstLines(summary.lines), ...(isMatching() ? [MATCHING_NOTE] : []), ...(hub.now().useFilmingContinuityAutoRefine ? ['Continuity auto-refine is on: it can film each shot again, and each take is paid.'] : [])], price: summary.cost };
     }
     if (isDrawing(name, args)) {
         const { id, aspect, isRefined } = imageSettings(args);

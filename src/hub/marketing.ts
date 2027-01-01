@@ -3,7 +3,7 @@ import type { MarketingReference } from '../utils/marketingImageInputs';
 import type { AspectRatioOption } from './types.ts';
 import type { MarketingImageModel } from './models.ts';
 import { getLocalModel } from '../services/localModelService';
-import { marketingAspect, marketingImageSize, marketingInputs, marketingSizeLabel } from '../utils/marketingImageInputs';
+import { marketingAspect, marketingImageSize, marketingInputs } from '../utils/marketingImageInputs';
 import { buildExtraAssetPrompt } from '../data/extraAssetTypes';
 import { cleanReviewText, directImageRequest } from '../utils/directImageReview';
 import { imagePrice } from '../utils/imagePrices';
@@ -64,7 +64,7 @@ export const planMarketingImage = (asset: ExtraAsset) => {
         model,
         modelLabel,
         aspectRatio,
-        imageSize: marketingSizeLabel(model, size),
+        imageSize: size,
         images: inputs.images.map((image) => ({
             url: image.url,
             kind: image.fixed ? 'composition' as const : 'reference' as const,

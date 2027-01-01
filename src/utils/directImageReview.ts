@@ -69,8 +69,8 @@ const NO_SIZE = new Set(['qwen-multiangle', 'qwen-multiangle-fal']);
 
 export const directImageRequest = (input: DirectImageReview): FilmingReviewRequest => {
   const outputFor = (excluded: readonly string[]) => (NO_SIZE.has(input.model)
-    ? "the model's default size (no size is sent) · 1 image"
-    : `${input.aspectRatio} · ${storyboardOutputSize(input.model, input.imageSize, input.sentFor(excluded).length > 0, input.aspectRatio)} · 1 image`);
+    ? "the model's own size · 1 image"
+    : `${input.aspectRatio} · ${storyboardOutputSize(input.model, input.imageSize, input.aspectRatio, input.sentFor(excluded).length > 0)} · 1 image`);
   const priceFor = (excluded: readonly string[]) => input.priceFor(input.sentFor(excluded).length);
   const sentAtFirst = input.sentFor([]);
   return {

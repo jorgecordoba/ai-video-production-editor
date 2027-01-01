@@ -10,7 +10,7 @@ import { MagicWandIcon } from '../../components/icons';
 import { ModelPicker } from '../../components/ModelPicker';
 import { estimateRunwayImageCost, isRunwayImageModel, RUNWAY_IMAGE_SPECS, runwayImageSizeFor, runwayImageSizes } from '../../services/runwayImageRequest';
 import { groupImageModelsByHost } from '../../utils/imageModelHosts';
-import { imageSizeFor, imageSizesOf } from '../../utils/storyboardImageReview';
+import { imageSizeControl, imageSizeFor, imageSizeName, imageSizesOf } from '../../utils/storyboardImageReview';
 import { liveImageModelEnv } from '../../services/modelAvailability';
 import { imagePriceTitle } from '../../utils/imagePrices';
 import { openConceptBatch } from '../conceptBatch.ts';
@@ -75,12 +75,12 @@ export const ConceptPhase = observer(function ConceptPhase() {
                         testId="concept-model-picker"
                         minWidthClass="min-w-0"
                     />
-                    {(referenceImageModel === 'gemini-pro' || referenceImageModel === 'nano' || referenceImageModel === 'nano-21' || referenceImageModel === 'nano-3' || referenceImageModel === 'nano-banana-2-fal' || referenceImageModel === 'nano-banana-21-fal' || referenceImageModel === 'wan-2.7-image-pro' || referenceImageModel === 'seedream' || referenceImageModel === 'qwen-image-21-fal' || referenceImageModel === 'machgen-flux2-dev' || referenceImageModel === 'muse-image-2-hf' || referenceImageModel === 'machgen-hidream-o1' || isRunwayImageModel(referenceImageModel)) && (
+                    {(isRunwayImageModel(referenceImageModel) || imageSizesOf(referenceImageModel).length > 1) && (
                         <select
                             title={imagePriceTitle(price)}
                             value={isRunwayImageModel(referenceImageModel) ? imageSize : imageSizeFor(referenceImageModel, imageSize)}
                             onChange={(e) => setImageSize(e.target.value as any)}
-                            aria-label="Image size"
+                            aria-label={`Image ${imageSizeControl(referenceImageModel).toLowerCase()}`}
                             className="concept-bar__field"
                         >
                             {isRunwayImageModel(referenceImageModel) ? (
@@ -88,7 +88,7 @@ export const ConceptPhase = observer(function ConceptPhase() {
                                 runwayImageSizes(referenceImageModel).map((size) => (
                                     <option key={size} value={size}>{RUNWAY_IMAGE_SPECS[referenceImageModel].sizeLabel?.[size] || size} · ${estimateRunwayImageCost(referenceImageModel, size, referenceAspectRatio, 0).usd.toFixed(2)}</option>
                                 ))
-                            ) : imageSizesOf(referenceImageModel).map((size) => <option key={size} value={size}>{size}</option>)}
+                            ) : imageSizesOf(referenceImageModel).map((size) => <option key={size} value={size}>{imageSizeName(referenceImageModel, size)}</option>)}
                         </select>
                     )}
                     {price?.label && <span className="concept-bar__price" title={imagePriceTitle(price)} data-testid="concept-image-price">{price.label}{price.usd ? ' / image' : ''}{paysReferences ? ' + references' : ''}</span>}

@@ -12,7 +12,7 @@ import {
     geminiOmniUsdPerSecond,
 } from '../services/geminiOmniVideo';
 import { priceUpdatedText } from '../utils/providerPrices';
-import { videoLength, videoModelSpec } from '../services/videoModels';
+import { billsClip, videoLength, videoModelSpec, type Take } from '../services/videoModels';
 import { videoTakeRate } from '../services/higgsfieldVideoModels.ts';
 import { takeFollows, takePrice, type TakePrice } from '../utils/takePrice.ts';
 import { rateTitle } from '../utils/generationPricing';
@@ -89,7 +89,7 @@ export const filmingTakeCredits = (model: string, filming: FilmingModelSettings,
         filmingRunwayEstimate(model, filming, seconds, imageCount, burst)?.credits ?? null;
 
 /** The list price of a model that bills by the second. Only its own rate: the one of another model would be a wrong price. */
-const listRate = (model: string, take?: { seconds?: number; silent?: boolean }) => {
+const listRate = (model: string, take?: Take) => {
     const { apiKeysRevision } = app.get();
     void apiKeysRevision; // the keys and the host chosen in Settings decide who films it
     const spec = videoModelSpec(model);
@@ -99,7 +99,7 @@ const listRate = (model: string, take?: { seconds?: number; silent?: boolean }) 
 };
 
 /** The files of a shot that can decide how long its take is. Seconds: undefined when nobody measured them. */
-export type TakeFiles = { hasAudio?: boolean; audioSeconds?: number; videoSeconds?: number };
+export type TakeFiles = { hasAudio?: boolean; audioSeconds?: number; videoSeconds?: number; /** A model with its own price for it follows a clip. */ hasClip?: boolean };
 
 /** The resolution of the models that let it be chosen here. */
 const chosenResolution = (model: string, filming: FilmingModelSettings): string | undefined => {
@@ -114,9 +114,16 @@ export const filmingTakeLength = (model: string, seconds: number, files: TakeFil
     return { follows, seconds: !follows ? seconds : measured && Number.isFinite(measured) && measured > 0 ? measured : null };
 };
 
+/** What `filmShot` asks for: a burst and PixVerse C1 are filmed without sound, and Kling as chosen. */
+const isSilent = (model: string, filming: FilmingModelSettings, burst: boolean): boolean => {
+    const group = videoModelSpec(model)?.settings;
+    return burst || group === 'pixverse' || ((group === 'kling-o3' || group === 'kling-v3') && !filming.klingGenerateAudio);
+};
+
 const filmingListPrice = (model: string, filming: FilmingModelSettings, seconds: number, files?: TakeFiles, images = 0, burst = false): TakePrice | null => {
-    const rate = listRate(model, { seconds, silent: burst }); // a burst is filmed without sound
-    return rate && takePrice({ spec: videoModelSpec(model), usdPerSecond: rate.unitCost, resolution: chosenResolution(model, filming), images, ...filmingTakeLength(model, seconds, files) });
+    const withClip = billsClip(videoModelSpec(model)) && Boolean(files?.hasClip);
+    const rate = listRate(model, { seconds, silent: isSilent(model, filming, burst), withClip });
+    return rate && takePrice({ spec: videoModelSpec(model), usdPerSecond: rate.unitCost, resolution: chosenResolution(model, filming), images, clipSeconds: withClip ? files?.videoSeconds ?? null : undefined, ...filmingTakeLength(model, seconds, files) });
 };
 
 /** What a take costs in US$, or null: Runway bills credits, Auto picks its model when the shot is filmed, and of some takes only a part is known. */
@@ -144,7 +151,7 @@ export const filmingPriceTitle = (model: string, filming: FilmingModelSettings, 
     void currentPrices;
     if (model === GEMINI_OMNI_FLASH_MODEL) return `Google's list price. ${priceUpdatedText(geminiOmniPriceDate(geminiOmniResolutionOrDefault(filming.geminiOmniResolution)))}. Google bills the final amount.`;
     const estimate = filmingRunwayEstimate(model, filming, 5, 0, burst);
-    return estimate?.rate.priceDate ? `Runway's list price. ${priceUpdatedText(estimate.rate.priceDate)}. Runway reports the final charge.` : rateTitle(listRate(model, { silent: burst }));
+    return estimate?.rate.priceDate ? `Runway's list price. ${priceUpdatedText(estimate.rate.priceDate)}. Runway reports the final charge.` : rateTitle(listRate(model, { silent: isSilent(model, filming, burst) }));
 };
 
 export const getVideoDurationConfig = (model: ReturnType<typeof hub.get>['videoModel']) => {

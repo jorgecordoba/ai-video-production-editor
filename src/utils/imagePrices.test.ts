@@ -23,11 +23,15 @@ test('the price follows the images that are sent', () => {
 
 test('the price follows the host that runs it', () => {
   assert.equal(usd('seedream-v55-edit-fal', { images: 2, host: 'fal' }), 0.054);
-  assert.equal(usd('seedream-v55-edit-fal', { images: 2, host: 'byteplus' }), 0.051);
+  assert.equal(usd('seedream-v55-edit-fal', { images: 2, host: 'byteplus' }), 0.036);
+  // Both hosts bill 2K more, also for an edit (#283).
+  assert.equal(usd('seedream-v55-edit-fal', { images: 2, host: 'byteplus', imageSize: '2K' }), 0.051);
+  assert.equal(usd('seedream-v55-edit-fal', { images: 2, host: 'fal', imageSize: '2K' }), 0.0765);
+  assert.equal(usd('seedream-v5-pro-fal', { host: 'fal', imageSize: '2K' }), 0.135);
   assert.equal(usd('seedream-v55-fal', { host: 'byteplus' }), 0.02);
   // Seedream 5.0 Pro: the first image is free.
-  assert.equal(usd('seedream-v5-pro-edit-fal', { images: 1, host: 'byteplus' }), 0.09);
-  assert.equal(usd('seedream-v5-pro-edit-fal', { images: 3, host: 'byteplus' }), 0.096);
+  assert.equal(usd('seedream-v5-pro-edit-fal', { images: 1, host: 'byteplus' }), 0.045);
+  assert.equal(usd('seedream-v5-pro-edit-fal', { images: 3, host: 'byteplus' }), 0.051);
   assert.equal(usd('gemini-pro', { host: 'replicate', imageSize: '4K' }), 0.3);
   assert.equal(price('gemini-pro', { host: 'replicate' })?.source, 'Replicate');
 });

@@ -2,6 +2,7 @@ import type { ReferenceItem } from '../types';
 import { conceptInputProblem } from '../utils/conceptImageInputs';
 import { imagesTotal, type ImagePrice } from '../utils/imagePrices';
 import { redactSecrets } from '../utils/rejectionBar';
+import { storyboardOutputSize } from '../utils/storyboardImageReview';
 import { findLookalikes } from '../utils/sameReference.ts';
 import { anglesRow, GROUPS } from './conceptBatchRows.ts';
 import { projectStore } from '../project/session.ts';
@@ -35,6 +36,13 @@ export const chooseReferences = (ids: readonly string[], isIn: boolean) => chang
 export const chooseAngles = (ids: readonly string[], isIn: boolean) => {
     const { angles } = hub.now().conceptBatch;
     change({ angles: isIn ? [...new Set([...angles, ...ids])] : angles.filter((id) => !ids.includes(id)) });
+};
+
+/** The size that is asked for: a model can have one of its own, whatever the page says (#283). */
+export const getBatchSize = (isOnlyAngles: boolean) => {
+    const { referenceImageModel, referenceAspectRatio, imageSize } = hub.get();
+    const sendsImages = isOnlyAngles || getChosen().chosen.some((reference) => sentWith(reference).length > 0);
+    return storyboardOutputSize(isOnlyAngles ? resolveAngleModel() : referenceImageModel, imageSize, referenceAspectRatio, sendsImages);
 };
 
 /** What one image costs, with the images it sends. */
