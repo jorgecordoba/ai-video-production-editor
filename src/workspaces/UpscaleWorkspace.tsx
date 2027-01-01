@@ -35,6 +35,7 @@ import {
   nextRunnableJob,
   parseSettings,
   planPipeline,
+  readyInput,
   previewRange,
   sanitizeSettings,
   stepPrice,
@@ -265,7 +266,7 @@ const UpscaleWorkspace: React.FC<UpscaleWorkspaceProps> = ({
   const probeInput = useCallback((input: QueueInput): Promise<QueueInput> => {
     const promise = probeMedia(input.url, input.kind)
       .then((meta) => {
-        const ready: QueueInput = { ...input, ...meta, duration: meta.duration || input.duration, status: 'ready' };
+        const ready: QueueInput = { ...input, ...meta, status: 'ready' };
         setInputs((prev) => prev.map((entry) => (entry.id === input.id ? { ...entry, ...ready, fps: entry.fps, fpsEstimated: entry.fpsEstimated } : entry)));
         return ready;
       })
@@ -278,8 +279,8 @@ const UpscaleWorkspace: React.FC<UpscaleWorkspaceProps> = ({
     return promise;
   }, []);
 
-  const addInput = useCallback((entry: Omit<QueueInput, 'id' | 'width' | 'height' | 'fps' | 'fpsEstimated' | 'status' | 'duration'> & { duration?: number }, file?: File) => {
-    const input: QueueInput = { id: nextId('in'), width: 0, height: 0, fps: 24, fpsEstimated: true, duration: entry.duration ?? 0, status: 'probing', ...entry };
+  const addInput = useCallback((entry: Omit<QueueInput, 'id' | 'width' | 'height' | 'fps' | 'fpsEstimated' | 'status' | 'duration'>, file?: File) => {
+    const input: QueueInput = { id: nextId('in'), width: 0, height: 0, fps: 24, fpsEstimated: true, duration: 0, status: 'probing', ...entry };
     if (file) filesRef.current.set(input.id, file);
     setInputs((prev) => [...prev, input]);
     setActiveId(input.id);
@@ -307,12 +308,12 @@ const UpscaleWorkspace: React.FC<UpscaleWorkspaceProps> = ({
       return probesRef.current.get(existing.id) ?? Promise.resolve(existing);
     }
     if (item.type !== 'image' && item.type !== 'video') return Promise.reject(new Error('Images and videos only.'));
-    return addInput({ name: item.name, kind: item.type, url: item.url, mediaId: item.id, duration: item.duration });
+    return addInput({ name: item.name, kind: item.type, url: item.url, mediaId: item.id });
   }, [inputs, addInput]);
 
   const addLibraryAsset = useCallback((asset: LibraryAsset) => {
     if (!asset.url) return;
-    void addInput({ name: asset.name, kind: asset.kind === 'video' ? 'video' : 'image', url: asset.url, duration: asset.duration });
+    void addInput({ name: asset.name, kind: asset.kind === 'video' ? 'video' : 'image', url: asset.url });
   }, [addInput]);
 
   const handleDrop = useCallback((event: React.DragEvent) => {
@@ -556,13 +557,11 @@ const UpscaleWorkspace: React.FC<UpscaleWorkspaceProps> = ({
       if (typeof args.mediaId === 'string') {
         const item = l.mediaItems.find((entry) => entry.id === args.mediaId);
         if (!item) throw new Error(`Media ${args.mediaId} not found.`);
-        const input = await l.addMediaItem(item);
-        if (input.status !== 'ready') throw new Error(input.error || 'Media could not be read.');
-        return input;
+        return readyInput(await l.addMediaItem(item));
       }
       const byId = typeof args.inputId === 'string' ? l.inputs.find((entry) => entry.id === args.inputId) : l.activeInput;
       if (!byId) throw new Error('No Upscale input; pass mediaId.');
-      return byId;
+      return readyInput(byId);
     };
     const describeJob = (job: UpscaleJob) => ({ ...job });
     const summaryOf = (input: QueueInput, s: UpscaleSettings, range?: Range | null, est = L().estimateInput(input, s, range)) => {

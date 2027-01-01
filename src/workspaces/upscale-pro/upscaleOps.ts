@@ -599,6 +599,13 @@ export const formatTimecode = (seconds: number, fps: number): string => {
 
 export type Range = { start: number; end: number };
 
+/** An input with no size or length yet would be priced at nothing: nobody is asked about it. */
+export const readyInput = <T extends { status: string; error?: string }>(input: T): T => {
+  if (input.status === 'probing') throw new Error('This input is still being read. Try again in a moment.');
+  if (input.status !== 'ready') throw new Error(input.error || 'Media could not be read.');
+  return input;
+};
+
 /** In/Out clamped into the clip with a minimum length of one frame. */
 export const clampRange = (range: Range, duration: number, fps: number): Range => {
   const dur = Math.max(0, finite(duration, 0));

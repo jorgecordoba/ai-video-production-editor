@@ -54,16 +54,12 @@ export const shotFilmingBlocker = (shot: ShotPrompt) => {
     });
 };
 
-/** What is known without opening them: a file of the project that is in the media bin has its length. */
-const filesOf = (shot: ShotPrompt, burst: boolean) => {
-    const { mediaItems } = projectStore.now();
-    const secondsOf = (url?: string) => (url ? mediaItems.find((item) => item.url === url)?.duration : undefined);
-    return burst ? {} : { hasAudio: Boolean(shot.voiceoverUrl), audioSeconds: secondsOf(shot.voiceoverUrl), videoSeconds: secondsOf(shot.motionReferenceUrl) };
-};
+/** The length saved in the project is not trusted for a price: its file can be longer. Without it the price is shown per second. */
+const filesOf = (shot: ShotPrompt, burst: boolean) => (burst ? {} : { hasAudio: Boolean(shot.voiceoverUrl) });
 
 /** A shot in the summary of a batch, with its price. `videoModel`: as if the toolbar had this model. */
 export const filmingLine = (shot: ShotPrompt, videoModel?: string) => {
-    const filming = videoModel ? { ...resolveShotFilmingSettings(shot), videoModel: shot.filmingOverride?.videoModel ?? videoModel } : resolveShotFilmingSettings(shot);
+    const filming = videoModel ? { ...resolveShotFilmingSettings(shot), videoModel: shot.filmingOverride?.videoModel || videoModel } : resolveShotFilmingSettings(shot);
     const model = filming.videoModel as FilmingVideoModel;
     // Burst Frame takes are 5 s without audio, as in handleGenerateShotVideo.
     const burst = Boolean(shot.burstFrame?.prompt?.trim());

@@ -23,9 +23,9 @@ export type TakePrice = {
 /** `seconds`: null when the length is that of a file nobody could measure. `usdPerSecond`: the list price. */
 export const takePrice = ({ spec, usdPerSecond, seconds, follows, resolution }: { spec: VideoModelSpec | undefined; usdPerSecond: number; seconds: number | null; follows: 'audio' | 'video' | null; resolution?: string }): TakePrice => {
   const what = follows === 'audio' ? 'its audio' : 'its reference video';
-  const isAbove = Boolean(resolution && spec?.pricedAt && HEIGHTS[resolution] > HEIGHTS[spec.pricedAt]);
+  const isAbove = Boolean(resolution && spec?.pricedAt && !(HEIGHTS[resolution] <= HEIGHTS[spec.pricedAt])); // one that is not in the list can cost more too
   const dearer = isAbove ? `; the price at ${spec!.pricedAt}, ${resolutionName(resolution)} costs more` : '';
-  if (seconds === null) return { usd: null, text: `${isAbove ? 'more than ' : ''}US$ ${usdPerSecond} per second (as long as ${what}, whose length could not be read${dearer})` };
+  if (seconds === null) return { usd: null, text: `${isAbove ? 'more than ' : ''}US$ ${usdPerSecond} per second (as long as ${what}, whose length is not known${dearer})` };
   const usd = Math.round(usdPerSecond * seconds * 1e5) / 1e5; // 0.473 × 5 is 2.3649999…, and the Video page says 2.37
   const length = `${Number(seconds.toFixed(1))} s${follows ? `, as long as ${what}` : ''}`;
   return isAbove ? { usd: null, text: `more than US$ ${usd.toFixed(2)} (${length}${dearer})` } : { usd, text: `about US$ ${usd.toFixed(2)} (${length}, list price)` };

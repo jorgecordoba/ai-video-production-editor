@@ -131,10 +131,16 @@ export const probeMedia = async (url: string, kind: UpscaleMediaKind): Promise<P
       const done = () => { video.removeEventListener('durationchange', done); resolve(); };
       video.addEventListener('durationchange', done);
       video.currentTime = 1e7;
-      setTimeout(done, 3000);
+      setTimeout(done, 10_000);
     });
   }
-  const duration = Number.isFinite(video.duration) ? video.duration : 0;
+  const { duration } = video;
+  // The price goes by the length, and the one saved in a project is not trusted for it (#267).
+  if (!Number.isFinite(duration) || duration <= 0) {
+    video.removeAttribute('src');
+    video.load();
+    throw new Error('The length of this video could not be read, so its price is not known. Convert it to MP4 and add it again.');
+  }
   await seek(video, Math.min(0.5, duration / 3));
   const result = { width: video.videoWidth, height: video.videoHeight, duration, thumbnail: thumbnailOf(video, video.videoWidth, video.videoHeight) };
   video.removeAttribute('src');

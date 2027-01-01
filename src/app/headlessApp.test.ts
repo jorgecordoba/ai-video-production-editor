@@ -7,7 +7,7 @@ import { rememberCloudLink } from '../utils/cloudLink.ts';
 const app = await startHeadlessApp({
   projects: 'services/projectService.ts', session: 'project/session.ts', state: 'app/appState.ts', tools: 'app/agentTools.ts', open: 'project/lifecycle/open.ts', save: 'project/lifecycle/save.ts', film: 'hub/filmShot.ts',
   cloud: 'project/lifecycle/cloud.ts', usage: 'app/usage.ts', rates: 'app/costRates.ts', effective: 'app/effectiveCostRates.ts', hub: 'hub/state.ts', reviewGate: 'hub/reviewGate.ts', director: 'hub/director.ts', writers: 'project/lifecycle/sessionWriters.ts',
-  store: 'state/store.ts', references: 'hub/references.ts', tracker: 'utils/usageTracker.ts', agentState: 'app/studioAgent.ts', sync: 'hub/scriptSync.ts', automation: 'hub/automation.ts', status: 'hub/status.ts', access: 'app/access.ts', offered: 'config/offered.ts', paid: 'services/paidMedia.ts', journal: 'utils/runwayTaskJournal.ts', pending: 'utils/runwayPendingTasks.ts', jobs: 'services/providerTasks.ts', consent: 'services/paidConsent.ts', payments: 'app/agentPayments.ts', assistant: 'app/assistantTools.ts', library: 'app/library.ts', script: 'hub/script.ts', filming: 'hub/filmingSettings.ts', batch: 'hub/filmBatch.ts', guard: 'mcp/paidGuard.ts', progress: 'hub/progress.ts', phase: 'hub/phase.ts', personas: 'hub/personas.ts', memory: 'services/geminiEmbeddingService.ts',
+  store: 'state/store.ts', references: 'hub/references.ts', tracker: 'utils/usageTracker.ts', agentState: 'app/studioAgent.ts', sync: 'hub/scriptSync.ts', automation: 'hub/automation.ts', status: 'hub/status.ts', access: 'app/access.ts', offered: 'config/offered.ts', paid: 'services/paidMedia.ts', journal: 'utils/runwayTaskJournal.ts', pending: 'utils/runwayPendingTasks.ts', jobs: 'services/providerTasks.ts', consent: 'services/paidConsent.ts', payments: 'app/agentPayments.ts', assistant: 'app/assistantTools.ts', library: 'app/library.ts', script: 'hub/script.ts', filming: 'hub/filmingSettings.ts', batch: 'hub/filmBatch.ts', upscale: 'workspaces/upscale-pro/upscaleRuntime.ts', guard: 'mcp/paidGuard.ts', progress: 'hub/progress.ts', phase: 'hub/phase.ts', personas: 'hub/personas.ts', memory: 'services/geminiEmbeddingService.ts',
   prompts: 'hub/promptWriting.ts', profile: 'hub/profileWriting.ts', cast: 'hub/newCharacter.ts', render: 'hub/referenceRender.ts', compose: 'hub/prompts/references.ts', versions: 'hub/versions.ts', concepts: 'hub/concepts.ts', shotText: 'hub/prompts/shotPromptText.ts',
 });
 const { projectAgentExecutor: agent } = app.tools;
@@ -977,6 +977,27 @@ test('a take as long as its voice, or at a higher resolution, is not shown at th
   assert.equal(filming.filmingTakeUsd('aurora-fal', settings, 8, { hasAudio: true }), null);
   assert.match(label('aurora-fal', { hasAudio: true }), /per second \(as long as its audio/);
   assert.match(label('ltx-2.3-pro', {}, { ltxResolution: '4k' }), /^more than US\$ .*4K costs more/);
+});
+
+test('the length that a project says its voice has is not used for the price of a batch (#267)', async () => {
+  await agent.project_new({});
+  const voiceoverUrl = 'https://example.com/voice.mp3';
+  projectStore.patch({ mediaItems: [{ id: 'voice', name: 'voice.mp3', type: 'audio', url: voiceoverUrl, duration: 0.5 }] } as never);
+  const { filmingLine } = (app as any).batch;
+  const line = filmingLine({ shot: 1, scene: 1, prompt: 'A speech', voiceoverUrl } as any, 'aurora-fal');
+  assert.equal(line.usd, null);
+  assert.equal(line.durationSeconds, null);
+  assert.match(line.priceText ?? '', /per second \(as long as its audio/);
+  const emptyModel = filmingLine({ shot: 1, scene: 1, prompt: 'A speech', filmingOverride: { videoModel: '' } } as any, 'seedance-2.5-i2v-fal');
+  assert.ok(emptyModel.usd > 0, 'a shot with an empty model is filmed, and priced, with the one that was asked for');
+});
+
+test('Upscale does not take a video whose length cannot be read (#267)', async (t) => {
+  const video = { duration: Infinity, videoWidth: 640, videoHeight: 360, load() {}, removeAttribute() {}, removeEventListener() {},
+    addEventListener(_: string, done: () => void) { queueMicrotask(done); }, set src(_: string) { queueMicrotask(() => (this as any).onloadeddata()); } };
+  (globalThis as any).document = { createElement: () => video };
+  t.after(() => { delete (globalThis as any).document; });
+  await assert.rejects((app as any).upscale.probeMedia('blob:long', 'video'), /length of this video could not be read/);
 });
 
 test('all the files that were chosen are imported, also when the input is emptied meanwhile (#157)', async () => {

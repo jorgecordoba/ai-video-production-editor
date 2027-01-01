@@ -62,6 +62,9 @@ export const mergeFilmingSettings = (base: FilmingModelSettings, override?: Shot
     // A stale or hand-edited Omni value never overrides (it would show one size and send another).
     if (key === 'geminiOmniResolution' && !(GEMINI_OMNI_RESOLUTIONS as readonly unknown[]).includes(value)) continue;
     if (key === 'geminiOmniAspectRatio' && !(GEMINI_OMNI_ASPECT_RATIOS as readonly unknown[]).includes(value)) continue;
+    // The price shown is that of a known size.
+    if (key === 'ltxResolution' && !['1080p', '2k', '4k'].includes(value as string)) continue;
+    if (key === 'pVideoResolution' && !['720p', '1080p'].includes(value as string)) continue;
     // Words that the providers never took, saved before #150.
     if (key === 'ltxCameraMotion' && !(LTX_CAMERA_MOTIONS as readonly unknown[]).includes(value)) continue;
     if (key === 'klingShotType' && !(KLING_SHOT_TYPES as readonly unknown[]).includes(value)) continue;

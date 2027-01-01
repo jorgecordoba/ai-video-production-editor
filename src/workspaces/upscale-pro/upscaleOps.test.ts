@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
+  readyInput,
   DEFAULT_SETTINGS,
   clampPan,
   clampRange,
@@ -284,4 +285,10 @@ test('unsharpMask increases local contrast and leaves flat areas', () => {
   assert.ok(edge[(1 * w + 1) * 4] < 50);
   assert.ok(edge[(1 * w + 2) * 4] > 200);
   assert.equal(edge[3], 255);
+});
+
+test('an input that is not read yet, or could not be, has no price to agree to (#267)', () => {
+  assert.throws(() => readyInput({ status: 'probing' }), /still being read/);
+  assert.throws(() => readyInput({ status: 'error', error: 'The length of this video could not be read.' }), /length of this video/);
+  assert.equal(readyInput({ status: 'ready' }).status, 'ready');
 });

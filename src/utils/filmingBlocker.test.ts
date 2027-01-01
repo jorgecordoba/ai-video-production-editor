@@ -62,4 +62,7 @@ test('Gemini Omni Flash (#22): films from text alone, takes an end frame, offers
   const merged = mergeFilmingSettings({ videoModel: 'auto', geminiOmniResolution: '720p' } as never, { geminiOmniResolution: '4k' });
   assert.equal(merged.geminiOmniResolution, '4k');
   assert.equal(mergeFilmingSettings({ videoModel: 'auto', geminiOmniResolution: '720p' } as never, { geminiOmniResolution: '2k' as never }).geminiOmniResolution, '720p', 'a stale value never overrides');
+  const sizes = { videoModel: 'auto', ltxResolution: '1080p', pVideoResolution: '720p' } as never;
+  assert.deepEqual(mergeFilmingSettings(sizes, { ltxResolution: '4K', pVideoResolution: '1080P' } as never), sizes);
+  assert.equal(mergeFilmingSettings(sizes, { ltxResolution: '4k' }).ltxResolution, '4k');
 });

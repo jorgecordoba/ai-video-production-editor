@@ -17,7 +17,7 @@ test('a take that follows a file is priced by that file (#267)', () => {
   assert.deepEqual(priceOf('aurora-fal', { seconds: 600 }), { usd: 60, text: 'about US$ 60.00 (600 s, as long as its audio, list price)' });
   const unknown = priceOf('aurora-fal', { seconds: null });
   assert.equal(unknown.usd, null);
-  assert.match(unknown.text, /^US\$ 0\.1 per second \(as long as its audio, whose length could not be read\)$/);
+  assert.match(unknown.text, /^US\$ 0\.1 per second \(as long as its audio, whose length is not known\)$/);
 });
 
 test('a resolution above the one of the price is said, and is never the whole price (#267)', () => {
@@ -25,4 +25,5 @@ test('a resolution above the one of the price is said, and is never the whole pr
   assert.deepEqual(priceOf('seedance-2.5-i2v-fal', { resolution: '4k' }), { usd: null, text: 'more than US$ 0.50 (5 s; the price at 720p, 4K costs more)' });
   assert.equal(priceOf('ltx-2.3-pro', { resolution: '1080p' }).usd, 0.5);
   assert.equal(priceOf('ltx-2.3-pro', { resolution: '2k' }).usd, null);
+  assert.equal(priceOf('ltx-2.3-pro', { resolution: '4K' }).usd, null, 'written in another way');
 });

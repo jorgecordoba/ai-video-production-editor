@@ -16,9 +16,12 @@ const BIG = { width: 1900, height: 1080 };
 const TABLET = { width: 820, height: 1180 };
 
 const boxOf = (locator) => locator.evaluate((element) => { const { left, right, top, bottom } = element.getBoundingClientRect(); return { left, right, top, bottom, width: innerWidth, height: innerHeight }; });
+/** A new size of the window moves things with a transition: what counts is where they end, within 3 s. */
 const isInside = async (locator, name) => {
-  const box = await boxOf(locator);
-  assert.ok(box.left >= -1 && box.top >= -1 && box.right <= box.width + 1 && box.bottom <= box.height + 1, `${name} is not whole on the screen: ${JSON.stringify(box)}`);
+  const fits = (box) => box.left >= -1 && box.top >= -1 && box.right <= box.width + 1 && box.bottom <= box.height + 1;
+  let box = await boxOf(locator);
+  for (let tries = 0; tries < 30 && !fits(box); tries += 1) { await new Promise((resolve) => setTimeout(resolve, 100)); box = await boxOf(locator); }
+  assert.ok(fits(box), `${name} is not whole on the screen: ${JSON.stringify(box)}`);
 };
 const styleOf = (locator, name) => locator.evaluate((element, property) => getComputedStyle(element)[property], name);
 
