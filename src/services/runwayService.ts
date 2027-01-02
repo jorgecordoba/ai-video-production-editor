@@ -1,5 +1,8 @@
+import { isPublicHttpsUrl } from '../utils/publicUrl.ts';
 import { givenTaskId, mayHaveStarted, paidTaskLeft, submitPaid, uncollectableEnded, untilPaidTaskEnds, type AtEnd, type PaidWork } from './paidSubmit.ts';
-import { isProviderMedia } from '../utils/providerMedia.ts';
+import { isProviderMedia, uploadPlace } from '../utils/providerMedia.ts';
+import type { UpscaledOutput } from '../utils/upscaleRequest.ts';
+import { listedUpscale } from '../utils/usagePrice.ts';
 import { alone, forItsProject } from './paidMedia.ts';
 import { providerJobs, providerLabel, TaskStillRunningError } from './providerTasks.ts';
 import { assertProviderOn } from './modelToggles.ts';
@@ -10,7 +13,9 @@ import type { RunwayVoiceRecord } from '../utils/characterVoice';
 import {
   buildRunwayVideoRequest,
   isRunwayApiVideoModel,
+  RUNWAY_DATA_URI_MAX,
   RUNWAY_VIDEO_SPECS,
+  runwayBilledInputs,
   runwayUsageModelKey,
   type RunwayAspect,
   type RunwayAudioInput,
@@ -160,11 +165,14 @@ const runwayFetch = async (path: string, init: RequestInit) => {
 
 export const toRunwayVideoUri = (video: { base64: string; mimeType: string }) => {
   if (video.base64.startsWith('data:')) return video.base64;
-  return `data:${video.mimeType || 'video/mp4'};base64,${video.base64}`;
+  // "video/webm;codecs=vp9", from a clip cut here: Runway takes the type alone.
+  return `data:${(video.mimeType || '').split(';')[0].trim() || 'video/mp4'};base64,${video.base64}`;
 };
 
 export type RunwayRubyInput = {
   videoUri: string;
+  /** Its size and length, which are what Runway bills. */
+  output?: UpscaledOutput;
   outputFormat?: RunwayRubyOutputFormat;
   proresProfile?: RunwayRubyProresProfile;
   sourceName?: string;
@@ -173,15 +181,23 @@ export type RunwayRubyInput = {
   maxChecks?: number;
 };
 
+/** An address that a provider can be given as it is: public, and with nothing in it that gives access to a file. */
+export const isBareVideoAddress = (url: string): boolean => url.length <= 2048 && isPublicHttpsUrl(url) && !/[?#]/.test(url);
+
 /** The Ruby (SDR -> HDR) request. Pure: validates and builds, sends nothing. */
 export const buildRunwayRubyRequest = (input: Pick<RunwayRubyInput, 'videoUri' | 'outputFormat' | 'proresProfile'>) => {
   const videoUri = input.videoUri.trim();
   if (!videoUri) {
     throw new Error('Runway Ruby requires an input video.');
   }
-  if (!videoUri.startsWith('data:') && !/^https:\/\//i.test(videoUri)) {
+  if (!videoUri.startsWith('data:') && !/^(https|runway):\/\//i.test(videoUri)) {
     throw new Error('Runway Ruby requires an HTTPS video URL or base64 data URI.');
   }
+  if (/^https:/i.test(videoUri) && !isBareVideoAddress(videoUri)) {
+    throw new Error('Runway Ruby: the address of this video is private, or has access data in it (anything after "?" or "#"). Add the video itself instead. Nothing was sent.');
+  }
+  if (/^runway:/i.test(videoUri) && !/^runway:\/\/\S{1,2048}$/i.test(videoUri)) throw new Error('Not an address of Runway. Nothing was sent.');
+  if (videoUri.length > RUNWAY_DATA_URI_MAX) throw new Error('Runway Ruby takes a video of up to about 3.9 MB inside the request. Nothing was sent.');
   const body: Record<string, unknown> = {
     model: RUNWAY_RUBY_MODEL,
     videoUri,
@@ -199,9 +215,41 @@ export const runwayRubyTaskLabel = (input: Pick<RunwayRubyInput, 'outputFormat' 
   return `Runway Ruby HDR conversion (${format?.label || 'HDR'})${input.sourceName ? ` of ${input.sourceName}` : ''}`;
 };
 
+const MOST_UPLOADED = 200_000_000;
+const VIDEO_ENDINGS: Record<string, string> = { 'video/mp4': 'mp4', 'video/quicktime': 'mov', 'video/webm': 'webm', 'video/x-matroska': 'mkv' };
+
+/** Puts a file in Runway's own store, for the ones too large to go inside a request. Gives its `runway://` address, good for 24 hours. */
+export const uploadToRunway = async (dataUri: string): Promise<string> => {
+  const [head, base64 = ''] = dataUri.split(/;base64,/, 2);
+  const type = head.slice(5).split(';')[0].toLowerCase();
+  const ending = Object.hasOwn(VIDEO_ENDINGS, type) ? VIDEO_ENDINGS[type] : null;
+  if (!ending) throw new Error('Runway takes MP4, MOV, WebM and MKV videos. Nothing was sent.');
+  if (base64.length * 3 / 4 > MOST_UPLOADED) throw new Error('This video is over 200 MB, the most Runway takes. Shorten it or make it smaller. Nothing was sent.');
+  const bytes = Uint8Array.from(atob(base64), (char) => char.charCodeAt(0));
+  // The name of the file stays on this computer.
+  const ticket = await runwayFetch('/uploads', { method: 'POST', body: JSON.stringify({ filename: `video.${ending}`, type: 'ephemeral' }) }) as { uploadUrl?: unknown; fields?: unknown; runwayUri?: unknown } | null;
+  if (typeof ticket?.uploadUrl !== 'string' || typeof ticket.runwayUri !== 'string' || !/^runway:\/\/\S+$/.test(ticket.runwayUri)) throw new Error('Runway did not say where to put the video. Nothing was generated.');
+  // The store is not Runway: it gets the form it asks for, and never the key.
+  const place = uploadPlace({ url: ticket.uploadUrl, method: 'POST' }, 'Runway', 'POST');
+  const form = new FormData();
+  const fields = ticket.fields && typeof ticket.fields === 'object' ? Object.entries(ticket.fields) : [];
+  if (fields.length > 50 || fields.some(([name, value]) => name === 'file' || typeof value !== 'string' || value.length > 20_000)) throw new Error('Runway gave a form for the video that the app does not know. Nothing was generated.');
+  for (const [name, value] of fields) form.append(name, value as string);
+  form.append('file', new Blob([bytes], { type }), `video.${ending}`);
+  const answer = await fetch(place.url, { method: 'POST', body: form });
+  if (!answer.ok) throw new Error(`Runway could not keep the video (${answer.status}). Nothing was generated.`);
+  return ticket.runwayUri;
+};
+
 export const submitRunwayRubyJob = async (input: RunwayRubyInput): Promise<string> => {
-  const request = buildRunwayRubyRequest(input);
-  return submitRunwayTask(runwayRubyTaskLabel(input), request.endpoint, request.body, { kind: 'video', model: RUNWAY_RUBY_MODEL }, false);
+  const scope = providerJobs.scope(); // before the upload
+  // Asked again before the paid step; here, before the video leaves this computer.
+  const problem = providerJobs.nowhereToKeep(scope);
+  if (problem) throw new Error(`${problem} Nothing was sent.`);
+  const isLarge = input.videoUri.startsWith('data:') && input.videoUri.length > RUNWAY_DATA_URI_MAX;
+  if (isLarge) input.onStatus?.('Uploading the video to Runway…');
+  const request = buildRunwayRubyRequest(isLarge ? { ...input, videoUri: await uploadToRunway(input.videoUri) } : input);
+  return submitRunwayTask(runwayRubyTaskLabel(input), request.endpoint, request.body, { kind: 'video', model: RUNWAY_RUBY_MODEL, scope }, false);
 };
 
 /** Runway task ids are UUIDs; anything else (e.g. ".." from an edited project file) is refused. */
@@ -363,8 +411,9 @@ const convertVideoToHdrWithRunwayRubyInner = async (input: RunwayRubyInput, atEn
     provider: 'runway',
     model: RUNWAY_RUBY_MODEL,
     kind: 'edit',
-    units: 1,
-    unitLabel: 'clip',
+    units: input.output?.seconds || 0,
+    unitLabel: 'second',
+    listed: listedUpscale(RUNWAY_RUBY_MODEL, input.output ?? null),
     note: `Runway Ruby ${format?.label || 'HDR'}`,
   }));
   return {
@@ -452,7 +501,8 @@ export const generateVideoWithRunway = (input: RunwayVideoInput): Promise<MediaI
       const promptImage = request.body.promptImage;
       const imageCount = (Array.isArray(promptImage) ? promptImage.length : promptImage ? 1 : 0)
         + (Array.isArray(request.body.references) ? request.body.references.length : 0);
-      const estimate = estimateRunwayVideoCost(model, request.resolution, input.duration, { imageCount, audio: request.body.audio === true });
+      const inputs = runwayBilledInputs(model, imageCount, Array.isArray(request.body.referenceAudio) ? request.body.referenceAudio.length : 0);
+      const estimate = estimateRunwayVideoCost(model, request.resolution, input.duration, { imageCount: inputs, audio: request.body.audio === true });
       if (estimate) {
         recordUsage({ provider: 'runway', model: RUNWAY_CREDITS_USAGE_MODEL, kind: 'video', units: estimate.credits, unitLabel: 'credit', note: `${label} (estimated)` });
       } else {
@@ -505,7 +555,7 @@ export const generateImageWithRunway = (input: RunwayImageRequestInput & { onSta
       const outputUrl = runwayOutputUrl(task);
       if (!outputUrl) throw new Error(`${taskLabel} finished without an image output (task ${taskId}).`);
       recordRunwayTaskUsage(task, 'image', taskLabel, () => {
-        recordUsage({ provider: 'runway', model: RUNWAY_CREDITS_USAGE_MODEL, kind: 'image', units: estimate.credits, unitLabel: 'credit', note: `${taskLabel} (${estimate.upTo ? 'estimated upper bound: Runway reported no charge' : 'estimated'})` });
+        recordUsage({ provider: 'runway', model: RUNWAY_CREDITS_USAGE_MODEL, kind: 'image', units: estimate.credits, unitLabel: 'credit', note: `${taskLabel} (estimated)` });
       });
       return { ...runwayImageItem(spec.apiModel, taskId, outputUrl, spec.label), prompt: String(request.body.promptText || '') };
     } catch (error) {

@@ -154,6 +154,17 @@ test('a file goes to the address that the provider gave for it, and to no other'
   await refused(ask(storage, { method: 'DELETE' }), /does not send this/);
 });
 
+test('a form goes to the address that Runway gave for a file, without the key (#284)', async (t) => {
+  const store = 'https://store.example.com/';
+  const { sent, ask } = await setUp(t, async ({ url }) => (url.pathname === '/v1/uploads' ? Response.json({ uploadUrl: store, fields: { key: 'a' }, runwayUri: 'runway://a', other: 'https://other.example.com/' }) : new Response(null)), { env: { STUDIO_RUNWAY_API_KEY: KEY } });
+  await refused(ask(store, { method: 'POST' }, 'x'), /does not send this/);
+  await ask('https://api.dev.runwayml.com/v1/uploads', { method: 'POST', headers: { Authorization: `Bearer ${KEPT_KEY}` } }, '{}');
+  await ask(store, { method: 'POST', headers: { 'Content-Type': 'multipart/form-data; boundary=x' } }, 'form');
+  assert.deepEqual([sent[1].url, sent[1].body, sent[1].headers], [store, 'form', { 'content-type': 'multipart/form-data; boundary=x' }]);
+  await refused(ask(store, { method: 'PUT' }, 'x'), /does not send this/);
+  await refused(ask('https://other.example.com/', { method: 'POST' }, 'x'), /does not send this/);
+});
+
 test('in the mock mode and in a test run nothing leaves and no key is used', async (t) => {
   for (const mode of [{ PROVIDER_MODE: 'mock' }, { STUDIO_TEST_MODE: '1', PROVIDER_MODE: 'live' }, { STUDIO_TEST_MODE: 'yes', LIVE_ROUTE_ALLOWLIST: 'fal', PROVIDER_MODE: 'mixed' }]) {
     const { sent, ask } = await setUp(t, undefined, { mode });

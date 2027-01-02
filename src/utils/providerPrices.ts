@@ -49,6 +49,7 @@ export const BUILT_IN_PRICES = {
   'replicate:crystal-upscaler': [0.05, 0.1, 0.2, 0.4, 0.8, 1.6, 3.2], // per image
   'replicate:topaz-image-upscale': [0.05, 0.05, 0.1, 0.1, 0.15, 0.2, 0.24, 0.29, 0.53, 0.82], // per image
   'replicate:crystal-video-upscaler': [0.1, 0.2, 0.3], // per megapixel and second
+  'runway-hdr:ruby': [0.2, 0.4], // per second; the second one above 4 megapixels
   'replicate:topaz-video-upscale': [0.027, 0.053, 0.093, 0.187, 0.373, 0.747], // for 5 seconds
   'higgsfield:soul-standard': [0.0938, 0.1875], // 720p, 1080p
   'higgsfield:soul-2': [0.0032, 0.0057], // 720p, 1080p
@@ -209,6 +210,7 @@ const RATE_ROWS: Readonly<Record<string, readonly [PriceKey, number, number?]>> 
   'replicate-upscale-topaz': ['replicate:topaz-image-upscale', 0],
   'replicate-video-upscale-crystal': ['replicate:crystal-video-upscaler', 0, (1920 * 1080) / 1_000_000],
   'replicate-video-upscale-topaz': ['replicate:topaz-video-upscale', 2, 1 / 5],
+  'runway-ruby': ['runway-hdr:ruby', 0],
   'higgsfield-soul-standard': ['higgsfield:soul-standard', 1],
   'higgsfield-soul-2': ['higgsfield:soul-2', 1],
   'higgsfield-muse-image-2': ['higgsfield:muse-image-2.0', 0],

@@ -135,3 +135,18 @@ test('a frame rate that makes no sense counts as not known (#74 review)', () => 
   for (const fps of [0, -5, NaN]) assert.equal(price(plan(fps)), highest, String(fps));
   assert.deepEqual(upscaleInput(UPSCALERS.realEsrgan, { scale: 50 }), { scale: 4, face_enhance: true });
 });
+
+test('Ruby is billed by the second, and twice as much above 4 megapixels (#284)', () => {
+  assert.equal(usd(UPSCALERS.ruby, 1920, 1080, 24, 5), 1);
+  assert.equal(usd(UPSCALERS.ruby, 3840, 2160, 24, 5), 2);
+  const plan = (enhance: boolean) => planPipeline(
+    sanitizeSettings({ output: { mode: 'preset', preset: '4k' }, enhance: { enabled: enhance, videoModel: 'topaz-video' }, hdr: { enabled: true, engine: 'runway-ruby' } }),
+    { kind: 'video', source: { width: 1920, height: 1080 }, fps: 24, rangeSeconds: 10, partialRange: false },
+  ).steps.find((step) => step.id === 'hdr')!;
+  assert.equal(stepPrice(plan(false), RATES)?.usd, 2);
+  assert.equal(stepPrice(plan(true), RATES)?.usd, 4, 'it gets the enlarged video');
+  const page = '| `ruby` | 25 credits per second; 50 credits per second when the source is larger than 4 megapixels (roughly 4K) |';
+  setLivePrices(readPrices({ runway: page }, '2027-01-01').prices);
+  assert.equal(stepPrice(plan(false), RATES)?.usd, 2.5);
+  assert.equal(stepPrice(plan(true), RATES)?.usd, 5);
+});

@@ -146,7 +146,8 @@ test('every request fits what its provider says that it takes', () => {
 test('every model that the app has is checked, and has a schema', () => {
   assert.deepEqual(Object.keys(schemas).sort(), schemaNames());
   assert.deepEqual(Object.keys(schemas).filter((name) => !checked.has(name)), []);
-  for (const model of Object.values(UPSCALERS)) assert.ok(checked.has(`replicate ${model}`), model);
+  // Ruby is Runway's: `runwayContract.test.ts` checks it.
+  for (const model of Object.values(UPSCALERS).filter((id) => id !== UPSCALERS.ruby)) assert.ok(checked.has(`replicate ${model}`), model);
 });
 
 test('what a provider writes stays a value: in the log, in the copy and here', () => {

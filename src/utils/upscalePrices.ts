@@ -11,8 +11,11 @@ export const TOPAZ_MEGAPIXELS = [12, 24, 36, 48, 60, 96, 132, 168, 336, 512] as 
 /** Topaz Video: its table, for 5 seconds. */
 export const TOPAZ_VIDEO_ROWS = ['720p/30', '720p/60', '1080p/30', '1080p/60', '4K/30', '4K/60'] as const;
 
+/** Runway Ruby (HDR): above these pixels of the source, its second price. */
+export const RUBY_PIXELS = 4_000_000;
+
 /** Models whose price depends on the output. When this output has none, no other price stands for it. */
-export const isPricedByOutput = (model: string | undefined) => ([UPSCALERS.crystal, UPSCALERS.topaz, UPSCALERS.crystalVideo, UPSCALERS.topazVideo] as Array<string | undefined>).includes(model);
+export const isPricedByOutput = (model: string | undefined) => ([UPSCALERS.crystal, UPSCALERS.topaz, UPSCALERS.crystalVideo, UPSCALERS.topazVideo, UPSCALERS.ruby] as Array<string | undefined>).includes(model);
 
 const step = (limits: readonly number[], value: number) => {
   const index = limits.findIndex((limit) => value <= limit);
@@ -21,7 +24,7 @@ const step = (limits: readonly number[], value: number) => {
 
 /** What the provider bills for this output, or null for a model without such a price (or a size not in its table). */
 export const upscalePrice = (model: string | undefined, { width, height, fps, seconds }: UpscaledOutput): { usd: number; date: string } | null => {
-  const isVideo = model === UPSCALERS.crystalVideo || model === UPSCALERS.topazVideo;
+  const isVideo = model === UPSCALERS.crystalVideo || model === UPSCALERS.topazVideo || model === UPSCALERS.ruby;
   // Without a size or a length there is no price: 0 would read as free. `fps` can be Infinity: not known, the highest price.
   if (![width, height, ...(isVideo ? [seconds] : [])].every((value) => Number.isFinite(value) && value > 0) || (isVideo && !(fps > 0))) return null;
   const pixels = width * height;
@@ -48,6 +51,10 @@ export const upscalePrice = (model: string | undefined, { width, height, fps, se
       // The table has 30 and 60 fps; in between, in proportion.
       const share = Math.min(1, Math.max(0, (fps - 30) / 30));
       return { usd: ((values[row] + (values[row + 1] - values[row]) * share) / 5) * seconds, date };
+    }
+    case UPSCALERS.ruby: {
+      const { values, date } = priceRow('runway-hdr:ruby');
+      return { usd: values[pixels > RUBY_PIXELS ? 1 : 0] * seconds, date };
     }
     case UPSCALERS.clarity: return ratePrice('replicate-upscale-clarity');
     case UPSCALERS.realEsrgan: return ratePrice('replicate-upscale-real');

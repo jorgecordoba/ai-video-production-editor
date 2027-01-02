@@ -89,6 +89,7 @@ test('the tags of a prompt make it fail as a provider would', async () => {
   assert.equal((await parsed({ url: slow.body.status_url }, { now: asked + 61_000 })).body.status, 'COMPLETED');
   const chosen = await parsed(post(FAL, { prompt: 'x [[mock:slow=20]]' }), { now: asked });
   assert.equal((await parsed({ url: chosen.body.status_url }, { now: asked + 21_000 })).body.status, 'COMPLETED');
+  assert.match((await parsed(post('https://api.dev.runwayml.com/v1/uploads', { filename: 'video.mp4', type: 'ephemeral' }), {})).body.runwayUri, /^runway:/);
   const runway = await parsed(post('https://api.dev.runwayml.com/v1/text_to_video', { promptText: 'x [[mock:fail=moderation]]', ratio: '1280:720', duration: 5 }), {});
   const task = await parsed({ url: `https://api.dev.runwayml.com/v1/tasks/${runway.body.id}` }, later);
   assert.deepEqual([task.body.status, task.body.failureCode], ['FAILED', 'SAFETY.INPUT.TEXT']);

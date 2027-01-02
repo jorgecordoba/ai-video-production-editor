@@ -12,9 +12,8 @@
  * - gemini_image3.1_flash: 7 / 11 / 16 credits at 1K / 2K / 4K (512 px not offered).
  * - gen4_image: 5 credits at 720p, 8 at 1080p. gen4_image_turbo: 2 credits, any resolution; it needs
  *   at least one reference image (spec: minItems 1).
- * - gpt_image_2_6_sunburst / _flare (one price table): quality high (Runway's default) is 11 / 16 / 19
- *   credits for a square image at 1K / 2K / 4K and at most 8 / 11 / 15 for other ratios; plus 1 credit
- *   per reference image. Other ratios are priced at that upper bound here ("up to").
+ * - gpt_image_2_6_sunburst / _flare (one price table): quality high (Runway's default), by
+ *   size and ratio (2027-01-01), from 4 credits (21:9 at 1K) to 19 (square at 4K); plus 1 credit per reference image.
  */
 import { livePrice } from '../utils/providerPrices.ts';
 import { toRunwayImageUri, type RunwayImageInput } from './runwayVideoRequest.ts';
@@ -56,14 +55,15 @@ export type RunwayImageSpec = {
   /** Text shown in the pickers. */
   goodFor: string;
   promptMax: number;
+  promptMin?: number;
   minReferences: number;
   maxReferences: number;
   /** Ratios (from the spec's enum) per size the app offers; the one closest to the aspect is sent. */
   ratios: Partial<Record<RunwayImageSize, string[]>>;
   /** What the size is called on Runway's price list ("720p" for Gen-4 Image's 1K). */
   sizeLabel?: Partial<Record<RunwayImageSize, string>>;
-  /** Credits for one image; `upTo` when the real price may be lower (GPT Image 2.6 off-square). */
-  credits: (size: RunwayImageSize, references: number, ratio: string) => { credits: number; upTo?: boolean };
+  /** Credits for one image. */
+  credits: (size: RunwayImageSize, references: number, ratio: string) => { credits: number };
   /** Fixed extra fields (GPT Image 2.6 quality). */
   extra?: Record<string, unknown>;
 };
@@ -78,11 +78,6 @@ const GPT_1K = ['1920:1920', '2048:880', '1920:1088', '1920:1280', '1920:1440', 
 const GPT_2K = ['2560:2560', '2912:1248', '2560:1440', '2560:1712', '2560:1920', '2560:2048', '2048:2560', '1920:2560', '1712:2560', '1440:2560'];
 const GPT_4K = ['2880:2880', '3840:1648', '3840:2160', '3504:2336', '3264:2448', '3200:2560', '2560:3200', '2448:3264', '2336:3504', '2160:3840'];
 
-const isSquare = (ratio: string) => {
-  const [w, h] = ratio.split(':');
-  return w === h;
-};
-
 const gptImage26 = (apiModel: string, label: string, goodFor: string): RunwayImageSpec => ({
   apiModel,
   label,
@@ -92,9 +87,11 @@ const gptImage26 = (apiModel: string, label: string, goodFor: string): RunwayIma
   maxReferences: 16,
   ratios: { '1K': GPT_1K, '2K': GPT_2K, '4K': GPT_4K },
   credits: (size, references, ratio) => {
-    const square = { '1K': 11, '2K': 16, '4K': 19 }[size];
-    const other = { '1K': 8, '2K': 11, '4K': 15 }[size];
-    return isSquare(ratio) ? { credits: square + references } : { credits: other + references, upTo: true };
+    const [width, height] = ratio.split(':').map(Number);
+    const long = Math.max(width, height) / Math.min(width, height);
+    // Its table has 1:1, 5:4, 4:3, 3:2, 16:9 and 21:9; the pixel sizes are close to one of them.
+    const column = [1, 5 / 4, 4 / 3, 3 / 2, 16 / 9, 21 / 9].reduce((best, shape, index, all) => (Math.abs(shape - long) < Math.abs(all[best] - long) ? index : best), 0);
+    return { credits: { '1K': [11, 8, 7, 6, 5, 4], '2K': [16, 11, 10, 8, 6, 5], '4K': [19, 15, 14, 13, 11, 7] }[size][column] + references };
   },
   extra: { quality: 'high' },
 });
@@ -129,6 +126,7 @@ export const RUNWAY_IMAGE_SPECS: Record<RunwayImageModelId, RunwayImageSpec> = {
   'gemini-3-pro-runway': {
     apiModel: 'gemini_image3_pro',
     label: 'Nano Banana Pro (Runway)',
+    promptMin: 3,
     goodFor: 'Gemini 3 Pro Image on your Runway key: up to 9 references, up to 4K',
     promptMax: 45000,
     minReferences: 0,
@@ -233,6 +231,7 @@ export const runwayImageRequestProblem = (input: Pick<RunwayImageRequestInput, '
   const spec = RUNWAY_IMAGE_SPECS[input.model];
   const text = input.prompt.trim();
   if (!text) return `${spec.label} needs a prompt.`;
+  if (spec.promptMin && text.length < spec.promptMin) return `${spec.label} needs at least ${spec.promptMin} characters of text.`;
   if (text.length > spec.promptMax) return `${spec.label} takes up to ${spec.promptMax} characters; this text has ${text.length}. Shorten it.`;
   if (input.referenceCount < spec.minReferences) return `${spec.label} needs at least ${spec.minReferences} reference image${spec.minReferences === 1 ? '' : 's'}.`;
   return null;
@@ -264,15 +263,14 @@ export const estimateRunwayImageCost = (model: RunwayImageModelId, requestedSize
   const size = runwayImageSizeFor(model, requestedSize);
   const ratio = runwayImageRatio(model, size, aspectRatio);
   const sent = Math.min(Math.max(0, references), spec.maxReferences);
-  const { credits, upTo } = spec.credits(size, sent, ratio);
+  const { credits } = spec.credits(size, sent, ratio);
   const usd = credits * 0.01;
   return {
     credits,
     usd,
-    upTo: Boolean(upTo),
     size,
     ratio,
-    label: `${upTo ? 'up to ' : ''}${credits} Runway credit${credits === 1 ? '' : 's'} (≈ $${usd.toFixed(2)})`,
+    label: `${credits} Runway credit${credits === 1 ? '' : 's'} (≈ $${usd.toFixed(2)})`,
   };
 };
 

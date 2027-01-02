@@ -10,6 +10,8 @@ export const UPSCALERS = {
   topaz: 'topazlabs/image-upscale',
   crystalVideo: 'philz1337x/crystal-video-upscaler',
   topazVideo: 'topazlabs/video-upscale',
+  /** Runway's SDR to HDR, which keeps the size of its source. */
+  ruby: 'ruby',
 } as const;
 
 /** `resolution`: "1080p", "4k" or "1920x1080" (Topaz Video). `fps`: only when the clip's own is known. */

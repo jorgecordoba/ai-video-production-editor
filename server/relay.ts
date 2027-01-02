@@ -154,7 +154,8 @@ type Options = {
 
 export const createRelay = ({ keys, inMode, readFile, assertLocal, mediaRoot, sendOnce, isClosing = () => false, paidJobs }: Options) => {
   /** Where a provider said that a file should be sent: storage of others, by a signed address. */
-  const uploads = new Set<string>();
+  /** The addresses that a provider gave for a file, and how it is sent there. */
+  const uploads = new Map<string, 'PUT' | 'POST'>();
   /** The request that is being sent. Its key may be changed before the answer comes, which must not show the old one. `hasLeft`: no mode answered in the place of the provider. */
   const sending = new AsyncLocalStorage<{ key?: string; hasLeft: boolean }>();
   const outside = inMode(createOutside((url, headers) => {
@@ -172,11 +173,11 @@ export const createRelay = ({ keys, inMode, readFile, assertLocal, mediaRoot, se
   }, sendOnce));
 
   /** Reads the addresses for files in an answer, as they come in the ones of the providers. */
-  const noteUploads = (value: unknown, depth = 0): void => {
-    if (typeof value === 'string') { if (value.length < 8000 && isPublicHttpsUrl(value)) { uploads.add(new URL(value).href); if (uploads.size > MOST_UPLOADS) uploads.delete(uploads.values().next().value!); } }
-    else if (value && typeof value === 'object' && depth < 4) for (const entry of Object.values(value).slice(0, 20)) noteUploads(entry, depth + 1);
+  const noteUploads = (value: unknown, method: 'PUT' | 'POST', depth = 0): void => {
+    if (typeof value === 'string') { if (value.length < 8000 && isPublicHttpsUrl(value)) { uploads.set(new URL(value).href, method); if (uploads.size > MOST_UPLOADS) uploads.delete(uploads.keys().next().value!); } }
+    else if (value && typeof value === 'object' && depth < 4) for (const entry of Object.values(value).slice(0, 20)) noteUploads(entry, method, depth + 1);
   };
-  const givesUploads = (owner: KeyOwner | undefined, { pathname }: URL) => (owner === 'higgsfield' && pathname === '/files/generate-upload-url') || (owner === 'wavespeed' && pathname === '/api/v3/media/uploads');
+  const givesUploads = (owner: KeyOwner | undefined, { pathname }: URL) => (owner === 'higgsfield' && pathname === '/files/generate-upload-url') || (owner === 'wavespeed' && pathname === '/api/v3/media/uploads') || (owner === 'runway' && pathname === '/v1/uploads');
 
   /** The media of the mock mode has the address of no computer: the page plays it from here. */
   const mockMedia = (path: string, headers: Headers) => outside(new Request(`https://${MOCK_HOST}/${path}`, { headers: headers.get('range') ? { range: headers.get('range')! } : {} }));
@@ -219,7 +220,7 @@ export const createRelay = ({ keys, inMode, readFile, assertLocal, mediaRoot, se
     const owner = ownerOf(url);
     // Written in another way, a path could be one thing here and another there.
     const isPlain = !/%2f|%5c|%25|%2e/i.test(url.pathname);
-    if (!isReading && !isMock && !(asked.method === 'PUT' && !owner && uploads.has(url.href)) && !(owner && isPlain && PROVIDER_RULES[owner].changes.some(([method, path]) => method.test(asked.method) && path.test(url.pathname)))) throw new Refused(403, `The app does not send this to ${url.hostname}.`);
+    if (!isReading && !isMock && !(!owner && uploads.get(url.href) === asked.method) && !(owner && isPlain && PROVIDER_RULES[owner].changes.some(([method, path]) => method.test(asked.method) && path.test(url.pathname)))) throw new Refused(403, `The app does not send this to ${url.hostname}.`);
 
     // It would be paid, and the provider cannot open it.
     if (!isReading && namesOwnFile(body, mediaRoot())) throw new Refused(422, 'This work names a file by its address in this app, which a provider cannot open.');
@@ -242,7 +243,7 @@ export const createRelay = ({ keys, inMode, readFile, assertLocal, mediaRoot, se
     if (stream && !now.hasLeft && /json/.test(answer.headers.get('content-type') ?? '')) { back.delete('content-length'); stream = new Response((await textOf(stream)).replaceAll(MOCK_MEDIA, `${mediaRoot()}/${MOCK_FOLDER}/files/`)).body; }
     if (answer.ok && !isReading && givesUploads(owner, url)) {
       const text = await textOf(stream);
-      try { noteUploads(JSON.parse(text)); } catch { /* the page says that it cannot read it */ }
+      try { const given = JSON.parse(text); if (owner === 'runway') { if (typeof given?.uploadUrl === 'string') noteUploads(given.uploadUrl, 'POST'); } else noteUploads(given, 'PUT'); } catch { /* the page says that it cannot read it */ }
       stream = new Response(text).body;
     }
     return { response: new Response(stream, { status: answer.status, statusText: hide(answer.statusText), headers: back }), url: hide(answer.url || url.href) };

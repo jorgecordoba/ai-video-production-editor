@@ -113,7 +113,7 @@ What an old project holds of those parts is not shown, but every save keeps it.
 - **Runway in Filming**, with a toolbar panel for the project defaults: aspect, resolution,
   keyframes or references, audio and draft.
 - **Seedance drafts:** film a 480p draft, then "Upscale to 1080p" turns it into a new 1080p take
-  (Runway allows this for 14 days). A draft that was already upscaled, even in an earlier session,
+  (Runway allows this for 7 days). A draft that was already upscaled, even in an earlier session,
   is not offered again.
 - Seedance Omni, MiniMax H3 and PixVerse now receive the shot's labelled concept references.
 - **Video model picker grouped by provider.** Models are grouped by the provider that actually

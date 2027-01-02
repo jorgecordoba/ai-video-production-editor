@@ -7,7 +7,7 @@ import { estimateRunwayVideoCost } from './runwayVideoPricing.ts';
 import { afterEach, beforeEach, mock, test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { buildRunwayVideoRequestFromInput, collectRunwayTask, generateImageWithRunway, generateSpeechWithRunway, RunwayHttpError, runwaySubmitMayHaveStarted, RunwayTaskStillRunningError, enhanceRunwaySeedanceDraft, generateVideoWithRunway, type RunwayVideoInput } from './runwayService.ts';
+import { buildRunwayVideoRequestFromInput, collectRunwayTask, generateImageWithRunway, generateSpeechWithRunway, RunwayHttpError, runwaySubmitMayHaveStarted, RunwayTaskStillRunningError, enhanceRunwaySeedanceDraft, generateVideoWithRunway, submitRunwayRubyJob, toRunwayVideoUri, type RunwayVideoInput } from './runwayService.ts';
 import { runwayDraftTaskId } from './runwayVideoOptions.ts';
 import { subscribeUsage } from '../utils/usageTracker.ts';
 import { withVideoVersion } from '../utils/shotTakes.ts';
@@ -451,5 +451,65 @@ test('collecting the same image task again in one run does not record its cost t
     assert.deepEqual(records, [5]);
   } finally {
     stop();
+  }
+});
+
+test('a video too large for the request of Ruby is put in the store of Runway first, without the key (#284)', async () => {
+  const sent: Array<{ url: string; headers: Record<string, string>; body: unknown }> = [];
+  const answers: Record<string, unknown> = {
+    '/v1/uploads': { uploadUrl: 'https://store.example.com/', fields: { key: 'k1', policy: 'p' }, runwayUri: 'runway://abc' },
+    '/v1/video_to_hdr': { id: 'task-hdr' },
+  };
+  globalThis.fetch = (async (input: string | URL, init: RequestInit = {}) => {
+    const url = new URL(String(input));
+    sent.push({ url: url.href, headers: (init.headers ?? {}) as Record<string, string>, body: init.body });
+    if (url.hostname === 'store.example.com') return new Response(null, { status: 204 });
+    return json(200, answers[url.pathname]);
+  }) as typeof fetch;
+  const large = `data:video/mp4;codecs=avc1;base64,${'A'.repeat(5_242_880)}`;
+  assert.equal(await submitRunwayRubyJob({ videoUri: large, sourceName: 'My secret film.mp4' }), 'task-hdr');
+  assert.deepEqual(sent.map(({ url }) => url), ['https://api.dev.runwayml.com/v1/uploads', 'https://store.example.com/', 'https://api.dev.runwayml.com/v1/video_to_hdr']);
+  assert.deepEqual(JSON.parse(String(sent[0].body)), { filename: 'video.mp4', type: 'ephemeral' });
+  const form = sent[1].body as FormData;
+  assert.deepEqual([...form.keys()], ['key', 'policy', 'file'], 'the file goes last');
+  assert.deepEqual([(form.get('file') as File).type, (form.get('file') as File).size], ['video/mp4', 3_932_160]);
+  assert.deepEqual(sent[1].headers, {});
+  assert.equal(JSON.parse(String(sent[2].body)).videoUri, 'runway://abc');
+
+  sent.length = 0;
+  await submitRunwayRubyJob({ videoUri: 'data:video/mp4;base64,AAAA' });
+  assert.equal(sent.length, 1, 'a small one goes inside the request');
+
+  sent.length = 0;
+  answers['/v1/uploads'] = { uploadUrl: 'https://api.dev.runwayml.com/v1/text_to_video', fields: {}, runwayUri: 'runway://abc' };
+  await assert.rejects(submitRunwayRubyJob({ videoUri: large }), /Nothing was sent/);
+  assert.equal(sent.length, 1);
+});
+
+test('nothing of a video leaves this computer when the result could not be kept, nor a private address of it (#284 review)', async () => {
+  let calls = 0;
+  globalThis.fetch = (async () => { calls += 1; return json(200, {}); }) as typeof fetch;
+  const large = `data:video/mp4;base64,${'A'.repeat(5_242_880)}`;
+  providerJobs.setNowhereToKeep(() => 'This project has no folder.');
+  try {
+    await assert.rejects(submitRunwayRubyJob({ videoUri: large }), /no folder\. Nothing was sent/);
+  } finally {
+    providerJobs.setNowhereToKeep(() => null);
+  }
+  for (const videoUri of ['https://127.0.0.1:8443/clip.mp4', 'https://10.0.0.4/clip.mp4', 'https://files.example.com/reel.mp4?X-Amz-Signature=secret', 'runway://a b']) {
+    await assert.rejects(submitRunwayRubyJob({ videoUri }), /Nothing was sent/, videoUri);
+  }
+  assert.equal(calls, 0);
+  assert.equal(toRunwayVideoUri({ base64: 'AAAA', mimeType: 'video/webm;codecs=vp9' }), 'data:video/webm;base64,AAAA');
+  assert.equal(toRunwayVideoUri({ base64: 'AAAA', mimeType: '' }), 'data:video/mp4;base64,AAAA');
+});
+
+test('a form of the store that is not one is refused (#284 review)', async () => {
+  const large = `data:video/mp4;base64,${'A'.repeat(5_242_880)}`;
+  for (const fields of [{ file: 'x' }, { key: 5 }, Object.fromEntries(Array.from({ length: 51 }, (_, index) => [`f${index}`, 'x']))]) {
+    const sent: string[] = [];
+    globalThis.fetch = (async (input: string | URL) => { sent.push(String(input)); return json(200, { uploadUrl: 'https://store.example.com/', fields, runwayUri: 'runway://abc' }); }) as typeof fetch;
+    await assert.rejects(submitRunwayRubyJob({ videoUri: large }), /does not know/);
+    assert.equal(sent.length, 1);
   }
 });

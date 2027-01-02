@@ -35,7 +35,7 @@ import { isOfferableLibraryAudioUrl, isSendableReferenceImageUrl, isSendableVide
 import { type AudioReference, audioReferencePayloads, filmingModelTakesAudio, formatClipLength, isPublicHttpsUrl, planShotAudioReferences } from '../utils/audioReferences';
 import { pickVideoModel } from '../utils/modelAutoSelect';
 import { pickVideoAspect, pickVideoDuration, promptLengthProblem, videoModelSpec } from '../services/videoModels';
-import { runwayInputImageCount } from '../services/runwayVideoRequest';
+import { runwayBilledInputs, runwayInputImageCount } from '../services/runwayVideoRequest';
 import { CONTEXT_MEMORY, contextMemoryNote, filmingTakeRecord, withoutExcluded, withTakeRecords } from '../utils/filmingReview';
 import { generateVideo } from '../services/videoGenerationDispatch';
 import { paidTaskEnder } from '../services/paidSubmit';
@@ -402,12 +402,12 @@ export const handleGenerateShotVideo = async (shotNumber: number, opts: { confir
             const activeForReview = resolveActiveVideoModel(decorateShotPromptForModel(videoModel, firstPassPrompt, { images: labelledImages }));
             const reviewImages = sentImagesFor(activeForReview);
             const hasReferences = reviewImages.some((image) => image.kind === 'reference');
-            const runwayImageCount = (images: FilmingReviewImage[]) => (isRunwayVideoModel(activeForReview)
-                ? runwayInputImageCount(RUNWAY_API_MODEL[activeForReview as RunwayVideoModelId], filming.runwayImageMode as RunwayImageMode, {
+            const runwayImageCount = (images: FilmingReviewImage[], excludedUrls: string[] = []) => (isRunwayVideoModel(activeForReview)
+                ? runwayBilledInputs(RUNWAY_API_MODEL[activeForReview as RunwayVideoModelId], runwayInputImageCount(RUNWAY_API_MODEL[activeForReview as RunwayVideoModelId], filming.runwayImageMode as RunwayImageMode, {
                     hasStart: images.some((image) => image.kind === 'start'),
                     hasEnd: images.some((image) => image.kind === 'end'),
                     referenceCount: images.filter((image) => image.kind === 'reference').length,
-                })
+                }), planAudio(activeForReview, excludedUrls, images.length, sentAudioFor(activeForReview).sent.map((clip) => clip.url)).sent.length)
                 : images.length);
             // Gemini Omni Flash (#71): ticked references over its 6 images are named, not dropped in silence.
             const omniLeftOut = activeForReview === GEMINI_OMNI_FLASH_MODEL
@@ -449,7 +449,7 @@ export const handleGenerateShotVideo = async (shotNumber: number, opts: { confir
                 extraPasses: shouldAutoRefineFilmingContinuity ? FILMING_CONTINUITY_AUTO_REFINE_MAX_ATTEMPTS - 1 : 0,
                 costPerTake: asStarted(() => filmingCostLabel(activeForReview, filming, secondsFor(activeForReview), runwayImageCount(reviewImages), Boolean(burstPrompt), take.files)),
                 costTitle: asStarted(() => filmingPriceTitle(activeForReview, filming, Boolean(burstPrompt))),
-                costFor: (excludedUrls) => asStarted(() => filmingCostLabel(activeForReview, filming, secondsFor(activeForReview), runwayImageCount(reviewImages.filter((image) => image.kind !== 'reference' || !excludedUrls.includes(image.url))), Boolean(burstPrompt), take.files)),
+                costFor: (excludedUrls) => asStarted(() => filmingCostLabel(activeForReview, filming, secondsFor(activeForReview), runwayImageCount(reviewImages.filter((image) => image.kind !== 'reference' || !excludedUrls.includes(image.url)), excludedUrls), Boolean(burstPrompt), take.files)),
                 notes: [
                     ...contextMemoryNote(filmingContextImageSuggestions, reviewImages),
                     ...(filmingContinuityAnchors.length ? [`Continuity anchors added to the text: ${filmingContinuityAnchors.join(', ')}.`] : []),

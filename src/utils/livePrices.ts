@@ -143,7 +143,7 @@ const runwayVideo = (): Rule[] => Object.entries(RUNWAY_CREDITS_PER_SECOND).flat
   const audio = (RUNWAY_AUDIO_CREDITS_PER_SECOND as Record<string, Record<string, number> | undefined>)[model]?.[resolution];
   const row = (text: string, detail?: string) => (detail ? runwayRow(text, model, detail)
     // A row without a size only counts for a model with one price.
-    : runwayRow(text, model, resolution) ?? (Object.keys(prices).length === 1 ? runwayRow(text, model) : undefined));
+    : runwayRow(text, model, resolution) ?? runwayRow(text, model, `${resolution} sdr`) ?? (Object.keys(prices).length === 1 ? runwayRow(text, model) : undefined));
   const read = (detail?: string) => (text: string) => [credits(row(text, detail), '# credits per second')];
   const key = `runway:${model}:${resolution}`;
   return audio === undefined
@@ -302,6 +302,7 @@ export const PRICE_RULES: Rule[] = [
   replicateTable('replicate:topaz-video-upscale', 'topazlabs/video-upscale', TOPAZ_VIDEO_ROWS.map((row) => `→ ${row}fps $ per 5 seconds`)),
 
   ...runwayVideo(),
+  { key: 'runway-hdr:ruby', page: 'runway', read: (text) => ['(?<!\\d)# credits per second;', '; # credits per second when the source is larger than 4 megapixels'].map((pattern) => { const value = credits(runwayRow(text, 'ruby'), pattern); return value === null ? null : value / 100; }) },
   runwayImage('seedream5.5', '# credits per 1K', '# credits per 2K image', 'plus # credits per reference'),
   runwayImage('nano_banana_2.1', '# credits per 1K image', '# credits per 2K image', '# credits per 4K image'),
   runwayImage('gemini_image3_pro', '# credits per 1K or 2K image', '# credits per 1K or 2K image', '# credits per 4K image'),

@@ -1227,7 +1227,7 @@ export type ShotPrompt = {
   imageRecords?: Record<string, import('./utils/filmingReview').FilmingTakeRecord>;
   /** Film from the end frame alone: no start frame is sent (models that allow it; else ignored). */
   filmingEndFrameOnly?: boolean;
-  /** Runway Seedance 2.5 draft takes (480p), by take URL, so they can be upscaled to 1080p within 14 days. */
+  /** Runway Seedance 2.5 draft takes (480p), by take URL, so they can be upscaled to 1080p within 7 days. */
   /** videoPath: the project file the draft's take was saved as (takes are renamed on save). */
   runwayDrafts?: RunwayDraftTake[];
   /** Runway tasks started for this shot and not collected yet (see RunwayPendingTask). */

@@ -47,7 +47,7 @@ export const ShotTakePlayer = observer(function ShotTakePlayer({ shot }: {
                                     data-testid="filming-upscale-draft"
                                     onClick={() => { void handleUpscaleShotDraft(shot.shot); }}
                                     disabled={take.state !== 'ready'}
-                                    title="Runway re-renders this draft at 1080p (billed separately, within 14 days of the draft)"
+                                    title="Runway re-renders this draft at 1080p (billed separately, within 7 days of the draft)"
                                     className="bg-emerald-700/90 hover:bg-emerald-600 disabled:bg-gray-800/80 disabled:text-gray-400 text-white text-[10px] font-semibold px-2 py-1 rounded backdrop-blur"
                                 >
                                     {take.state === 'upscaling' ? 'Upscaling…' : take.state === 'upscaled' ? 'Upscaled to 1080p' : take.state === 'expired' ? 'Draft expired' : 'Upscale to 1080p'}

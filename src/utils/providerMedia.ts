@@ -15,11 +15,11 @@ export const providerResult = (url: string, provider: string): string => {
 };
 
 /**
- * Where a provider tells the app to put a file, and with which headers (#270): a PUT to a store of the internet, never to a provider,
+ * Where a provider tells the app to put a file, and with which headers (#270): a PUT (Runway: a POST of a form) to a store of the internet, never to a provider,
  * which would get a key of the user, and only with the headers that a store asks for.
  */
-export const uploadPlace = ({ url, method = 'PUT', headers = {} }: { url: string; method?: string; headers?: Record<string, string> }, provider: string) => {
-  if (!isProviderMedia(url) || PROVIDER_API_HOST.test(new URL(fileAddress(url)).hostname.replace(/\.+$/, '')) || String(method).toUpperCase() !== 'PUT') throw new Error(`${provider} asked for an upload that the app does not make. Nothing was sent.`);
+export const uploadPlace = ({ url, method = 'PUT', headers = {} }: { url: string; method?: string; headers?: Record<string, string> }, provider: string, expected: 'PUT' | 'POST' = 'PUT') => {
+  if (!isProviderMedia(url) || PROVIDER_API_HOST.test(new URL(fileAddress(url)).hostname.replace(/\.+$/, '')) || String(method).toUpperCase() !== expected) throw new Error(`${provider} asked for an upload that the app does not make. Nothing was sent.`);
   return { url, headers: Object.fromEntries(Object.entries(headers ?? {}).filter(([name]) => /^(content-(type|disposition|encoding|md5)|cache-control|x-amz-[\w-]+|x-oss-[\w-]+|x-goog-(?!api-key|user-project)[\w-]+|x-ms-[\w-]+)$/i.test(name))) };
 };
 

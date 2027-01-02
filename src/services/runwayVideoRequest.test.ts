@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { toRunwayAudioUri, buildRunwayVideoRequest, runwayDropsLoneEndFrame, runwayInputImageCount, runwayUsageModelKey, toRunwayImageUri } from './runwayVideoRequest.ts';
+import { toRunwayAudioUri, buildRunwayVideoRequest, runwayDropsLoneEndFrame, runwayInputImageCount, runwayUsageModelKey, toRunwayImageUri, runwayPromptProblem, type RunwayImageInput } from './runwayVideoRequest.ts';
 import { estimateRunwayCost } from './runwayVideoModels.ts';
 
 const PNG = { base64: 'iVBORw0KGgo=', mimeType: 'image/png' };
@@ -50,7 +50,7 @@ test('hailuo3: separate resolution, adaptive ratio only with images, no frames w
   assert.deepEqual(t2v.body, { model: 'hailuo3', promptText: 'storm', duration: 6, resolution: '768p', ratio: '9:16' });
   const refs = buildRunwayVideoRequest({ model: 'hailuo3', prompt: 'storm', duration: 6, aspect: '16:9', resolution: '2k', referenceImages: [URL_A, URL_B] });
   assert.equal(refs.endpoint, '/text_to_video');
-  assert.equal(refs.body.ratio, 'adaptive');
+  assert.equal(refs.body.ratio, '16:9', 'references have no framing to follow: the ratio of the project goes');
   assert.deepEqual(refs.body.references, [{ uri: URL_A }, { uri: URL_B }]);
   const i2v = buildRunwayVideoRequest({ model: 'hailuo3', prompt: 'storm', duration: 15, aspect: '16:9', startImage: URL_A });
   assert.equal(i2v.endpoint, '/image_to_video');
@@ -236,8 +236,8 @@ test('reference audio: limits per model, refused with keyframes, sent as typed a
 
 test('reference audio types with codec parameters are sent without them (#58)', async () => {
   const { toRunwayAudioUri } = await import('./runwayVideoRequest.ts');
-  assert.equal(toRunwayAudioUri({ base64: 'T2dn', mimeType: 'audio/ogg; codecs=opus' }), 'data:audio/ogg;base64,T2dn');
-  assert.equal(toRunwayAudioUri('data:audio/webm;codecs=opus;base64,GkXf'), 'data:audio/webm;base64,GkXf');
+  assert.equal(toRunwayAudioUri({ base64: 'T2dn', mimeType: 'audio/mp4; codecs=mp4a.40.2' }), 'data:audio/mp4;base64,T2dn');
+  assert.equal(toRunwayAudioUri('data:audio/wav;codecs=1;base64,GkXf'), 'data:audio/wav;base64,GkXf');
 });
 
 test('a private or signed image address is not handed to Runway (#20)', () => {
@@ -247,4 +247,55 @@ test('a private or signed image address is not handed to Runway (#20)', () => {
   }
   assert.throws(() => toRunwayAudioUri('https://192.168.1.4/a.mp3'), /private address/);
   assert.equal(toRunwayAudioUri('https://example.com/a.mp3?v=1'), 'https://example.com/a.mp3?v=1');
+});
+
+// Rules that are only in Runway's guides, not in its schema (#284).
+/** The first bytes of a PNG of this size. */
+const png = (width: number, height: number) => {
+  const head = Buffer.alloc(33);
+  Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex').copy(head);
+  head.writeUInt32BE(width, 16);
+  head.writeUInt32BE(height, 20);
+  return { base64: head.toString('base64'), mimeType: 'image/png' };
+};
+
+test('Gen-4.5 and Gemini Omni take frames up to twice as wide as high', () => {
+  for (const model of ['gen4.5', 'gemini_omni_flash_1.2'] as const) {
+    const film = (startImage: RunwayImageInput, endImage?: RunwayImageInput) => buildRunwayVideoRequest({ model, prompt: 'x', duration: 5, aspect: '16:9', startImage, endImage });
+    assert.throws(() => film(png(2390, 1000)), /start frame is 2390×1000.*Nothing was sent/);
+    assert.throws(() => film(png(400, 1000)), /start frame is 400×1000/);
+    film(png(2000, 1000));
+    film(png(1080, 1920));
+    film(URL_A); // its size is not known here
+  }
+  assert.throws(() => buildRunwayVideoRequest({ model: 'gemini_omni_flash_1.2', prompt: 'x', duration: 5, aspect: '16:9', startImage: png(1920, 1080), endImage: png(2390, 1000) }), /end frame is 2390×1000/);
+  buildRunwayVideoRequest({ model: 'kling_4', prompt: 'x', duration: 5, aspect: '16:9', startImage: png(2390, 1000) });
+});
+
+test('the 7 images of Kling O3 count its frames', () => {
+  const film = (references: number) => buildRunwayVideoRequest({ model: 'klingO3_pro', prompt: 'xx', duration: 5, aspect: '16:9', startImage: URL_A, endImage: URL_B, referenceImages: Array.from({ length: references }, (_, index) => `https://cdn.example.com/${index}.png`) });
+  assert.equal((film(5).body.references as unknown[]).length, 5);
+  assert.throws(() => film(6), /at most 7 reference images, frames included/);
+});
+
+test('letters outside English count for more in Kling 4.0, 4.0 Flash and 4.5', () => {
+  assert.equal(runwayPromptProblem('kling_4', 'a'.repeat(26000)), null);
+  assert.equal(runwayPromptProblem('kling_4', '猫'.repeat(11000)), null);
+  assert.match(runwayPromptProblem('kling_4_flash', '猫'.repeat(11001))!, /11000 in other alphabets/);
+  assert.match(runwayPromptProblem('kling_4_5', 'a'.repeat(26001) + '猫'.repeat(11000))!, /goes over the two together/);
+  assert.match(runwayPromptProblem('seedance2', 'a'.repeat(10001))!, /10000 characters/);
+  assert.equal(runwayPromptProblem('seedance2', '猫'.repeat(10000)), null);
+});
+
+test('Kling 4.0 needs a prompt when reference images go with the start frame', () => {
+  assert.throws(() => buildRunwayVideoRequest({ model: 'kling_4', prompt: '', duration: 5, aspect: '16:9', startImage: URL_A, referenceImages: [URL_B] }), /needs a prompt to use reference images/);
+  buildRunwayVideoRequest({ model: 'kling_4', prompt: '', duration: 5, aspect: '16:9', startImage: URL_A });
+});
+
+test('reference audio of a kind Runway does not take is refused, and the others go with its name for them', () => {
+  const sent = (mimeType: string) => toRunwayAudioUri({ base64: 'AAAA', mimeType }).split(';')[0];
+  assert.deepEqual(['audio/mpeg', 'audio/mp3', 'audio/x-m4a', 'audio/m4a', 'audio/wave', 'audio/FLAC', 'audio/aac'].map(sent),
+    ['data:audio/mpeg', 'data:audio/mpeg', 'data:audio/mp4', 'data:audio/mp4', 'data:audio/wav', 'data:audio/flac', 'data:audio/aac']);
+  for (const type of ['audio/webm;codecs=opus', 'audio/ogg', 'audio/constructor']) assert.throws(() => sent(type), /must be MP3, WAV, FLAC, M4A or AAC.*Nothing was sent/, type);
+  assert.throws(() => toRunwayAudioUri('https://cdn.example.com/a.ogg?x=1'), /must be MP3/);
 });

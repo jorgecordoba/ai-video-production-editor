@@ -6,8 +6,8 @@ import { RUNWAY_AUDIO_PRICED_MODELS, RUNWAY_VIDEO_SPECS, runwayUsageModelKey, ty
 /**
  * Runway video prices, in credits per second of output. One credit is $0.01.
  * Checked against https://docs.dev.runwayml.com/guides/pricing/ on 2026-12-08 (list prices;
- * the Kling 4.0 launch discount ended 2026-11-30). Not listed there, so not offered: Kling 4.0 at 4K
- * and its HDR surcharge. Kling 4.5 (24.6/s at 1080p, 74-credit minimum) was checked on 2026-12-18, Seedance 2.6 (32/72/117 a second at 720p/1080p/4K, 128-credit minimum; reference audio and images free) on 2026-12-19. The Seedance draft rate (20/s, same as 480p) is an assumption: verify it.
+ * the Kling 4.0 launch discount ended 2026-11-30). Kling 4.0 at 4K (54.9) is only in Runway's
+ * changelog, so it is not read again on a start; its HDR surcharge is not offered. Kling 4.5 (24.6/s at 1080p, 74-credit minimum) was checked on 2026-12-18, Seedance 2.6 (32/72/117 a second at 720p/1080p/4K, 128-credit minimum; reference audio and images free) on 2026-12-19. A Seedance draft bills at the 480p rate (pricing page, 2027-01-01).
  * The models added on 2026-12-13 were checked against the same page that day. Not listed there, so
  * not offered: MiniMax H3 High-speed and Lite. Kling 3.0 4K and Kling O3 list one rate, audio or not. Input-video surcharges are not modelled: the editor
  * sends no reference video to these models.
@@ -39,7 +39,7 @@ export const RUNWAY_CREDITS_PER_SECOND: Record<RunwayVideoModel, Partial<Record<
   'gen4.5': { '720p': 12 },
   seedance2_5: { '480p': 20, '720p': 30, '1080p': 68, '4k': 110 },
   seedance2_6: { '720p': 32, '1080p': 72, '4k': 117 },
-  kling_4: { '720p': 15.7, '1080p': 23.5 },
+  kling_4: { '720p': 15.7, '1080p': 23.5, '4k': 54.9 },
   kling_4_5: { '1080p': 24.6 },
   hailuo3: { '768p': 10, '2k': 15 },
   wan3: { '480p': 5, '720p': 10, '1080p': 20 },
@@ -60,7 +60,7 @@ export const RUNWAY_CREDITS_PER_SECOND: Record<RunwayVideoModel, Partial<Record<
   seedance2_5_flash: { '480p': 13, '720p': 20 },
   h3_max: { '480p': 5, '768p': 8 },
   happywan: { '480p': 5, '720p': 10, '1080p': 20 },
-  happywan_prime: { '480p': 6.8, '720p': 14, '1080p': 28 },
+  happywan_prime: { '480p': 6.8, '720p': 14, '1080p': 28, '4k': 51 },
   grok_imagine_1_5: { '480p': 10, '720p': 16, '1080p': 29 },
   grok_imagine_1_5_lite: { '480p': 2, '720p': 3, '1080p': 14 },
 };
@@ -77,7 +77,7 @@ const MIN_CREDITS: Partial<Record<RunwayVideoModel, number>> = {
   seedance2: 56, seedance2_fast: 44, seedance2_mini: 28, seedance2_5_flash: 52, seedance2_6: 128,
 };
 /**
- * Credits per input image (reference image or keyframe, start frame included): MiniMax H3 2,
+ * Credits per input (`runwayBilledInputs`), an image in most models (reference image or keyframe, start frame included): MiniMax H3 2,
  * Gemini Omni Flash 1.2 and Grok Imagine 1.5 1, Grok Imagine 1.5 Lite 1 (it takes a start frame only).
  */
 const CREDITS_PER_IMAGE: Partial<Record<RunwayVideoModel, number>> = {
@@ -155,10 +155,10 @@ export const runwayVideoCostDetail = (
   unitSummary: string,
   opts: { draft?: boolean } = {},
 ): string => {
-  const output = opts.draft && model === 'seedance2_5' ? 'Draft renders at 480p (draft price is an estimate)' : `Output ${resolution.replace(/k$/, 'K')}`;
+  const output = opts.draft && model === 'seedance2_5' ? 'Draft renders at 480p' : `Output ${resolution.replace(/k$/, 'K')}`;
   const extras = [
     MIN_CREDITS[model] ? `minimum ${MIN_CREDITS[model]} credits` : '',
-    CREDITS_PER_IMAGE[model] ? `plus ${CREDITS_PER_IMAGE[model]} credit${CREDITS_PER_IMAGE[model] === 1 ? '' : 's'} per start frame or reference image` : '',
+    CREDITS_PER_IMAGE[model] ? `plus ${CREDITS_PER_IMAGE[model]} credit${CREDITS_PER_IMAGE[model] === 1 ? '' : 's'} per start frame${model === 'grok_imagine_1_5' ? ', reference image or reference audio' : ' or reference image'}` : '',
     RUNWAY_AUDIO_PRICED_MODELS.has(model) ? 'audio costs more' : '',
   ].filter(Boolean).join(', ');
   return `${output}; ${unitSummary}${extras ? ` (${extras})` : ''}. Runway bills your own key directly.`;

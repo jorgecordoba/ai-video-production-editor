@@ -48,6 +48,7 @@ export const planAudioReferences = (
   model: RunwayVideoModel | null,
   mode: RunwayImageMode,
   imageReferences: number,
+  isOnRunway = true,
 ): AudioReferencePlan => {
   const plan: AudioReferencePlan = { sent: [], notSent: {} };
   const ticked = (clips || []).filter((clip) => clip.enabled !== false);
@@ -60,6 +61,10 @@ export const planAudioReferences = (
   if (!runwayUsesReferenceAudio(model, mode)) return whole('Not sent: reference audio goes only in References mode.');
   if (spec.referenceAudio.needsImageReference && imageReferences === 0) return whole(`Not sent: ${spec.label} needs a reference image with it.`);
   for (const clip of ticked) {
+    if (isOnRunway && [clip.label, clip.url].some((name) => /\.(ogg|oga|opus|webm)$/i.test(name.split(/[?#]/)[0]))) {
+      plan.notSent[clip.id] = 'Not sent: Runway takes MP3, WAV, FLAC, M4A or AAC. Convert this file first.';
+      continue;
+    }
     const alone = runwayAudioProblem(model, [clip], { keyframes: false, imageReferences });
     if (alone) {
       plan.notSent[clip.id] = `Not sent: ${alone}`;
@@ -88,7 +93,7 @@ export const planShotAudioReferences = (
   const omni = FAL_OMNI_AUDIO_MODELS[filmingModel];
   if (omni) {
     // Same limits, but the reasons name the model the user picked (fal), not Runway.
-    const plan = planAudioReferences(clips, omni, 'references', Math.max(1, imageReferences));
+    const plan = planAudioReferences(clips, omni, 'references', Math.max(1, imageReferences), false);
     for (const id of Object.keys(plan.notSent)) plan.notSent[id] = plan.notSent[id].replace(/Runway Seedance/g, 'Seedance');
     return plan;
   }

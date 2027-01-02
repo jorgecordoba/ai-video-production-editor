@@ -19,7 +19,8 @@ import {
   upscaleVideoWithTopaz,
 } from '../../services/replicateService';
 import { toLtxVideoUri, upscaleVideoToAcesHdrWithLtx } from '../../services/ltxService';
-import { convertVideoToHdrWithRunwayRuby, type RunwayRubyOutputFormat } from '../../services/runwayService';
+import { isPublicHttpsUrl } from '../../utils/publicUrl';
+import { convertVideoToHdrWithRunwayRuby, isBareVideoAddress, toRunwayVideoUri, type RunwayRubyOutputFormat } from '../../services/runwayService';
 import { fileToBase64, getBase64FromUrl } from '../../utils/helpers';
 import { upscaledOutput, type UpscaleOptions } from '../../utils/upscaleRequest.ts';
 import {
@@ -424,15 +425,16 @@ export const runUpscaleJob = async (req: RunRequest): Promise<RunResult> => {
           await sleep(900);
           resultItem = { id: `mock-hdr-${Date.now()}`, name: 'mock_hdr', type: 'video', url: currentUrl, source: 'generated' };
         } else if (settings.hdr.engine === 'runway-ruby') {
-          const videoUri = /^https:\/\//i.test(currentUrl) || currentUrl.startsWith('data:') ? currentUrl : toLtxVideoUri(await ensurePayload());
+          const videoUri = isBareVideoAddress(currentUrl) || currentUrl.startsWith('data:') ? currentUrl : toRunwayVideoUri(await ensurePayload());
           resultItem = await convertVideoToHdrWithRunwayRuby({
             videoUri,
+            output: step.output,
             sourceName: safeName(input.name),
             outputFormat: settings.hdr.rubyFormat as RunwayRubyOutputFormat,
             proresProfile: settings.hdr.rubyProres,
           });
         } else {
-          const videoUri = /^https:\/\//i.test(currentUrl) || currentUrl.startsWith('data:') ? currentUrl : toLtxVideoUri(await ensurePayload());
+          const videoUri = isPublicHttpsUrl(currentUrl) || currentUrl.startsWith('data:') ? currentUrl : toLtxVideoUri(await ensurePayload());
           resultItem = await upscaleVideoToAcesHdrWithLtx({ videoUri, sourceName: safeName(input.name) });
           ext = 'zip';
         }

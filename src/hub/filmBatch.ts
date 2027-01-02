@@ -16,7 +16,8 @@ import {
 } from '../services/geminiOmniVideo';
 import { isRunwayVideoModel, RUNWAY_API_MODEL } from '../services/runwayVideoModels';
 import { videoModelSpec } from '../services/videoModels';
-import { runwayInputImageCount } from '../services/runwayVideoRequest';
+import { planShotAudioReferences } from '../utils/audioReferences';
+import { runwayBilledInputs, runwayInputImageCount } from '../services/runwayVideoRequest';
 import { isGeminiEmbedding2Configured } from '../services/geminiEmbeddingService';
 import { filmingBatchSummary, shotsStillReady } from '../utils/filmingReview';
 import { runFilmBatch } from '../utils/filmBatch';
@@ -80,11 +81,11 @@ export const filmingLine = (shot: ShotPrompt, videoModel?: string, mayAddClip = 
     const seconds = shotFilmingDurationSeconds(shot, filming, burst ? 5 : Number(filming.durationSeconds) || 5);
     // Billed images (Runway models that charge per image): the frames and the shot's ticked references.
     const imageCount = isRunwayVideoModel(model)
-        ? runwayInputImageCount(RUNWAY_API_MODEL[model as RunwayVideoModelId], filming.runwayImageMode as RunwayImageMode, {
+        ? runwayBilledInputs(RUNWAY_API_MODEL[model as RunwayVideoModelId], runwayInputImageCount(RUNWAY_API_MODEL[model as RunwayVideoModelId], filming.runwayImageMode as RunwayImageMode, {
             hasStart: Boolean(resolveShotStartFrameUrl(shot, filming)),
             hasEnd: shotSendsEndFrame(shot, filming),
             referenceCount: selectShotFilmingImages(shot, filming).filter((image) => !image.isStartFrame).length,
-        })
+        }), burst ? 0 : planShotAudioReferences(shot.filmingAudioReferences, model, filming.runwayImageMode as RunwayImageMode, selectShotFilmingImages(shot, filming).length).sent.length)
         : videoModelSpec(model)?.imagesIncluded ? selectShotFilmingImages(shot, filming).length : 0;
     const files = filesOf(shot, burst, mayAddClip);
     const take = filmingTakeLength(model, seconds, files);

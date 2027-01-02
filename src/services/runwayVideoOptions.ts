@@ -27,7 +27,7 @@ const RUNWAY_MODEL_TABLE = [
   { id: 'runway-seedance2', api: 'seedance2', hint: 'text or start frame, 4–15 s, audio, up to 4K', durations: SEEDANCE2_DURATIONS, fallback: 5 },
   { id: 'runway-seedance2-fast', api: 'seedance2_fast', hint: 'text or start frame, 4–15 s, audio, 480p/720p', durations: SEEDANCE2_DURATIONS, fallback: 5 },
   { id: 'runway-seedance2-mini', api: 'seedance2_mini', hint: 'text or start frame, 4–15 s, audio, 480p/720p; cheapest Seedance', durations: SEEDANCE2_DURATIONS, fallback: 5 },
-  { id: 'runway-kling4', api: 'kling_4', hint: 'text or start frame, 3–30 s, audio', durations: [3, 4, 5, 6, 8, 10, 12, 15, 20, 25, 30], fallback: 5 },
+  { id: 'runway-kling4', api: 'kling_4', hint: 'text or start frame, 3–30 s, audio, up to 4K', durations: [3, 4, 5, 6, 8, 10, 12, 15, 20, 25, 30], fallback: 5 },
   { id: 'runway-kling45', api: 'kling_4_5', hint: 'text or start frame (+ end frame), 3–45 s, 1080p, audio', durations: [3, 4, 5, 6, 8, 10, 12, 15, 20, 25, 30, 35, 40, 45], fallback: 5 },
   { id: 'runway-kling4-flash', api: 'kling_4_flash', hint: 'text or start frame, 3–20 s, audio, 720p', durations: [3, 4, 5, 6, 8, 10, 12, 15, 20], fallback: 5 },
   { id: 'runway-kling3-standard', api: 'kling3.0_standard', hint: 'text or start frame, 3–15 s, 720p, optional audio', durations: KLING3_DURATIONS, fallback: 5 },
@@ -42,7 +42,7 @@ const RUNWAY_MODEL_TABLE = [
   { id: 'runway-wan3', api: 'wan3', hint: 'text or start frame, 2–30 s, audio', durations: WAN_DURATIONS, fallback: 5 },
   { id: 'runway-wan3-prime', api: 'wan3_prime', hint: 'text or start frame, 2–30 s, audio; costs more than WAN 3.0', durations: WAN_DURATIONS, fallback: 5 },
   { id: 'runway-happywan', api: 'happywan', hint: 'text or start frame, 2–45 s, optional audio, up to 50 references', durations: HAPPYWAN_DURATIONS, fallback: 5 },
-  { id: 'runway-happywan-prime', api: 'happywan_prime', hint: 'text or start frame, 2–45 s, optional audio; costs more than HappyWan', durations: HAPPYWAN_DURATIONS, fallback: 5 },
+  { id: 'runway-happywan-prime', api: 'happywan_prime', hint: 'text or start frame, 2–45 s, optional audio, up to 4K; costs more than HappyWan', durations: HAPPYWAN_DURATIONS, fallback: 5 },
   { id: 'runway-gemini-omni-flash-12', api: 'gemini_omni_flash_1.2', hint: 'text or start frame, 3–15 s, 360p to 4K', durations: [3, 4, 5, 6, 8, 10, 12, 15], fallback: 5 },
   { id: 'runway-grok15', api: 'grok_imagine_1_5', hint: 'text or start frame, 1–15 s, audio', durations: GROK_DURATIONS, fallback: 5 },
   { id: 'runway-grok15-lite', api: 'grok_imagine_1_5_lite', hint: 'text or start frame, 1–15 s, no audio; cheapest', durations: GROK_DURATIONS, fallback: 5 },
@@ -216,5 +216,5 @@ export const isRunwaySeedanceDraft = (item: MediaItem) => item.id.startsWith(RUN
 /** The Runway task id of a Seedance draft, or null for any other video. */
 export const runwayDraftTaskId = (item: MediaItem): string | null => (isRunwaySeedanceDraft(item) ? item.id.slice(RUNWAY_DRAFT_ID_PREFIX.length) : null);
 
-/** Runway keeps a draft upscalable for 14 days. */
-export const RUNWAY_DRAFT_TTL_MS = 14 * 24 * 60 * 60 * 1000;
+/** How long a draft can be upscaled: 7 days in Runway's guide, 14 in its API reference. The shorter one is the safe one. */
+export const RUNWAY_DRAFT_TTL_MS = 7 * 24 * 60 * 60 * 1000;

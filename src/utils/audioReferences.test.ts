@@ -130,3 +130,10 @@ test('a clip from a collaborator cannot name a file of the project (#95)', () =>
   const [clip] = sanitizeAudioReferences([{ id: 'a', url: 'data:audio/wav;base64,AAAA', label: 'x', source: 'upload', path: 'project.json', fromAnotherVersion: 1 }]) as Array<Record<string, unknown>>;
   assert.deepEqual(['path' in clip, clip.fromAnotherVersion], [false, 1]);
 });
+
+test('an Ogg or WebM clip is not sent to Runway, and the list says why (#284)', () => {
+  const clips = [clip('blob:a', 4, { id: 'a', label: 'line.ogg' }), clip('b', 4, { id: 'b', label: 'line.mp3' })];
+  const plan = planAudioReferences(clips, 'seedance2_5', 'references', 1);
+  assert.deepEqual(plan.sent.map(({ id }) => id), ['b']);
+  assert.match(plan.notSent.a, /MP3, WAV, FLAC, M4A or AAC/);
+});

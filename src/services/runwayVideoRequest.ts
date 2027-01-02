@@ -7,6 +7,7 @@
  * 2026-12-18). Re-check the spec when
  * Runway changes a model.
  */
+import { imageSizeOf } from '../utils/imageHeader.ts';
 import { isPublicHttpsUrl } from '../utils/publicUrl.ts';
 
 export type RunwayVideoModel =
@@ -43,6 +44,8 @@ export type RunwayAudioSpec = {
 export type RunwayVideoSpec = {
   label: string;
   promptMax: number;
+  /** The same limit when nothing in it is English; a mixed prompt shares the two (Kling 4.0, 4.0 Flash and 4.5). */
+  promptMaxOther?: number;
   /** Shortest prompt Runway accepts when one is sent (Kling 3.0, O3 and 2.5 Turbo: 2). */
   promptMin?: number;
   /** Image-to-video accepts an empty prompt. Text-to-video always needs one. */
@@ -62,9 +65,13 @@ export type RunwayVideoSpec = {
   endOnly?: boolean;
   /** A last frame needs a prompt even though a start frame alone does not (Kling 4.5). */
   endFrameNeedsPrompt?: boolean;
+  /** A start frame with reference images needs a prompt, and one alone does not (Kling 4.0 and 4.0 Flash). */
+  referencesNeedPrompt?: boolean;
+  /** Width ÷ height that a start or end frame may have. Only for models that refuse less than the shapes the app makes (2.39:1). */
+  frameShape?: { min: number; max: number };
   /** Reference images (cast, location, props). 0 = not supported. */
   maxReferences: number;
-  /** Kling 4.0 counts frames and references together against maxReferences. */
+  /** Kling 4.0 and O3 count frames and references together against maxReferences. */
   referencesIncludeFrames?: boolean;
   /** A start frame and reference images in the same request. */
   framesWithReferences: boolean;
@@ -85,7 +92,7 @@ export const RUNWAY_VIDEO_SPECS: Record<RunwayVideoModel, RunwayVideoSpec> = {
   'gen4.5': {
     label: 'Runway Gen-4.5', promptMax: 1000, promptOptionalWithImage: false,
     duration: { min: 2, max: 10 }, resolutions: ['720p'], defaultResolution: '720p',
-    endFrame: false, maxReferences: 0, framesWithReferences: false, audio: 'none',
+    endFrame: false, maxReferences: 0, framesWithReferences: false, audio: 'none', frameShape: { min: 0.5, max: 2 },
   },
   seedance2_5: {
     label: 'Runway Seedance 2.5', promptMax: 15000, promptOptionalWithImage: true,
@@ -94,7 +101,7 @@ export const RUNWAY_VIDEO_SPECS: Record<RunwayVideoModel, RunwayVideoSpec> = {
     referenceAudio: { maxItems: 10, maxTotalSeconds: 30, totalExclusive: true },
   },
   kling_4: {
-    label: 'Runway Kling 4.0', promptMax: 26000, promptOptionalWithImage: true,
+    label: 'Runway Kling 4.0', promptMax: 26000, promptMaxOther: 11000, referencesNeedPrompt: true, promptOptionalWithImage: true,
     duration: { min: 3, max: 30 }, resolutions: ['720p', '1080p', '4k'], defaultResolution: '720p',
     endFrame: true, maxReferences: 10, referencesIncludeFrames: true, framesWithReferences: true, audio: 'always',
     hdrResolutions: ['1080p', '4k'],
@@ -102,7 +109,7 @@ export const RUNWAY_VIDEO_SPECS: Record<RunwayVideoModel, RunwayVideoSpec> = {
   // Spec of 2026-12-18: start and/or end frame (no reference images), 3–45 s, 1080p, native audio
   // always on. Its 480p draft and enhancement are not offered yet (the draft flow is Seedance's).
   kling_4_5: {
-    label: 'Runway Kling 4.5', promptMax: 52000, promptOptionalWithImage: true,
+    label: 'Runway Kling 4.5', promptMax: 52000, promptMaxOther: 22000, promptOptionalWithImage: true,
     duration: { min: 3, max: 45 }, resolutions: ['1080p'], defaultResolution: '1080p',
     endFrame: true, endFrameNeedsPrompt: true, maxReferences: 0, framesWithReferences: false, audio: 'always',
   },
@@ -128,10 +135,10 @@ export const RUNWAY_VIDEO_SPECS: Record<RunwayVideoModel, RunwayVideoSpec> = {
     label: 'Runway Gemini Omni Flash 1.2', promptMax: 4000, promptOptionalWithImage: false,
     duration: { min: 3, max: 15 }, resolutions: ['360p', '720p', '1080p', '4k'], defaultResolution: '720p',
     // References exist only on text_to_video, so they are the "references" mode.
-    endFrame: true, maxReferences: 5, framesWithReferences: false, audio: 'none',
+    endFrame: true, maxReferences: 5, framesWithReferences: false, audio: 'none', frameShape: { min: 0.5, max: 2 },
   },
   kling_4_flash: {
-    label: 'Runway Kling 4.0 Flash', promptMax: 26000, promptOptionalWithImage: true,
+    label: 'Runway Kling 4.0 Flash', promptMax: 26000, promptMaxOther: 11000, referencesNeedPrompt: true, promptOptionalWithImage: true,
     duration: { min: 3, max: 20 }, resolutions: ['720p'], defaultResolution: '720p',
     // Same cap as Kling 4.0, counted with the start frame to be safe (the spec gives only maxItems 10).
     endFrame: false, maxReferences: 10, referencesIncludeFrames: true, framesWithReferences: true, audio: 'always',
@@ -154,17 +161,17 @@ export const RUNWAY_VIDEO_SPECS: Record<RunwayVideoModel, RunwayVideoSpec> = {
   klingO3_standard: {
     label: 'Runway Kling O3 Standard', promptMax: 2500, promptMin: 2, promptOptionalWithImage: true,
     duration: { min: 3, max: 15 }, resolutions: ['720p'], defaultResolution: '720p',
-    endFrame: true, maxReferences: 7, framesWithReferences: true, referencesNeedStart: true, audio: 'toggle',
+    endFrame: true, maxReferences: 7, referencesIncludeFrames: true, framesWithReferences: true, referencesNeedStart: true, audio: 'toggle',
   },
   klingO3_pro: {
     label: 'Runway Kling O3 Pro', promptMax: 2500, promptMin: 2, promptOptionalWithImage: true,
     duration: { min: 3, max: 15 }, resolutions: ['1080p'], defaultResolution: '1080p',
-    endFrame: true, maxReferences: 7, framesWithReferences: true, referencesNeedStart: true, audio: 'toggle',
+    endFrame: true, maxReferences: 7, referencesIncludeFrames: true, framesWithReferences: true, referencesNeedStart: true, audio: 'toggle',
   },
   klingO3_4k: {
     label: 'Runway Kling O3 4K', promptMax: 2500, promptMin: 2, promptOptionalWithImage: true,
     duration: { min: 3, max: 15 }, resolutions: ['4k'], defaultResolution: '4k',
-    endFrame: true, maxReferences: 7, framesWithReferences: true, referencesNeedStart: true, audio: 'toggle',
+    endFrame: true, maxReferences: 7, referencesIncludeFrames: true, framesWithReferences: true, referencesNeedStart: true, audio: 'toggle',
   },
   'kling2.5_turbo_pro': {
     label: 'Runway Kling 2.5 Turbo Pro', promptMax: 2500, promptMin: 2, promptOptionalWithImage: false,
@@ -215,7 +222,7 @@ export const RUNWAY_VIDEO_SPECS: Record<RunwayVideoModel, RunwayVideoSpec> = {
   },
   happywan_prime: {
     label: 'Runway HappyWan Prime', promptMax: 25000, promptOptionalWithImage: false,
-    duration: { min: 2, max: 45 }, resolutions: ['480p', '720p', '1080p'], defaultResolution: '720p',
+    duration: { min: 2, max: 45 }, resolutions: ['480p', '720p', '1080p', '4k'], defaultResolution: '720p',
     endFrame: true, maxReferences: 50, framesWithReferences: false, audio: 'toggle',
     referenceAudio: { maxItems: 10, maxTotalSeconds: 45, clipSeconds: { min: 2, max: 45 } },
   },
@@ -293,6 +300,13 @@ export const toRunwayImageUri = (image: RunwayImageInput, what = 'image'): strin
   return uri;
 };
 
+/** The audio Runway takes (its "inputs" guide), by the type a file is read with. Ogg and WebM are not in it. */
+const AUDIO_TYPES: Readonly<Record<string, string>> = {
+  'audio/mpeg': 'audio/mpeg', 'audio/mp3': 'audio/mpeg', 'audio/wav': 'audio/wav', 'audio/wave': 'audio/wav', 'audio/x-wav': 'audio/wav', 'audio/vnd.wave': 'audio/wav',
+  'audio/flac': 'audio/flac', 'audio/x-flac': 'audio/flac', 'audio/mp4': 'audio/mp4', 'audio/m4a': 'audio/mp4', 'audio/x-m4a': 'audio/mp4', 'audio/aac': 'audio/aac', 'audio/x-aac': 'audio/aac',
+};
+const wrongAudio = (what: string) => `Runway ${what} must be MP3, WAV, FLAC, M4A or AAC. Convert it first. Nothing was sent.`;
+
 /** An audio clip to send: an https URL, a data:audio URI, or raw base64 with its MIME type, and its length. */
 export type RunwayAudioInput = {
   audio: string | { base64: string; mimeType: string };
@@ -316,9 +330,14 @@ export const toRunwayAudioUri = (input: RunwayAudioInput['audio'], what = 'audio
     if (uri.length > 2048) throw new Error(`Runway ${what} URL is longer than 2048 characters.`);
     // A voice sample's own address can carry a query, so only private ones are refused (#20).
     if (!isPublicHttpsUrl(uri)) throw new Error(`Runway ${what} has a private address. Add the clip itself instead. Nothing was sent.`);
+    if (/\.(ogg|oga|opus|webm)$/i.test(new URL(uri).pathname)) throw new Error(wrongAudio(what));
     return uri;
   }
   if (!/^data:audio\/[\w.+-]+;base64,/i.test(uri)) throw new Error(`Runway ${what} must be an HTTPS URL or an audio data URI.`);
+  const [, read] = /^data:([^;]+)/.exec(uri)!;
+  const type = Object.hasOwn(AUDIO_TYPES, read.toLowerCase()) ? AUDIO_TYPES[read.toLowerCase()] : null;
+  if (!type) throw new Error(wrongAudio(what));
+  uri = `data:${type}${uri.slice(5 + read.length)}`;
   if (uri.length > RUNWAY_DATA_URI_MAX) throw new Error(`Runway ${what} must be under about 3.9 MB (5 MB as base64).`);
   return uri;
 };
@@ -354,6 +373,18 @@ export const runwayAudioProblem = (
     return `${spec.label} takes ${rules.totalExclusive ? 'under' : 'up to'} ${rules.maxTotalSeconds} s of audio in total; these clips last ${seconds(total)}.`;
   }
   return null;
+};
+
+/** Why a prompt is too long, or null. Letters outside English count for more where the model says so. */
+export const runwayPromptProblem = (model: RunwayVideoModel, prompt: string): string | null => {
+  const { label, promptMax, promptMaxOther } = RUNWAY_VIDEO_SPECS[model];
+  const text = prompt.trim();
+  if (text.length > promptMax) return `${label} prompts are limited to ${promptMax} characters.`;
+  if (!promptMaxOther) return null;
+  const other = text.match(/[^\x00-\x7f]/g)?.length ?? 0;
+  return (text.length - other) / promptMax + other / promptMaxOther > 1
+    ? `${label} prompts are limited to ${promptMax} characters in English and ${promptMaxOther} in other alphabets, and this one goes over the two together.`
+    : null;
 };
 
 export type RunwayVideoRequestInput = {
@@ -404,8 +435,10 @@ export const buildRunwayVideoRequest = (input: RunwayVideoRequestInput): RunwayV
   const hasStart = Boolean(input.startImage);
   // An end frame alone is a keyframe request too (image_to_video) on models that allow it.
   const endOnly = Boolean(input.endImage) && !hasStart;
-  if (prompt.length > spec.promptMax) throw new Error(`${label} prompts are limited to ${spec.promptMax} characters.`);
+  const tooLong = runwayPromptProblem(input.model, prompt);
+  if (tooLong) throw new Error(tooLong);
   if (!prompt && !((hasStart || (endOnly && spec.endOnly)) && spec.promptOptionalWithImage)) throw new Error(`${label} needs a prompt.`);
+  if (!prompt && input.referenceImages?.length && spec.referencesNeedPrompt) throw new Error(`${label} needs a prompt to use reference images.`);
   if (!prompt && input.endImage && spec.endFrameNeedsPrompt) throw new Error(`${label} needs a prompt to use an end frame.`);
   if (prompt && spec.promptMin && prompt.length < spec.promptMin) throw new Error(`${label} prompts need at least ${spec.promptMin} characters.`);
 
@@ -454,6 +487,12 @@ export const buildRunwayVideoRequest = (input: RunwayVideoRequestInput): RunwayV
 
   const start = hasStart ? toRunwayImageUri(input.startImage!, 'start frame') : undefined;
   const end = input.endImage ? toRunwayImageUri(input.endImage, 'end frame') : undefined;
+  for (const [name, uri] of [['start', start], ['end', end]]) {
+    const size = spec.frameShape && uri ? imageSizeOf(uri) : null;
+    if (size && (size.width / size.height < spec.frameShape!.min || size.width / size.height > spec.frameShape!.max)) {
+      throw new Error(`${label} takes frames up to twice as wide as high, or twice as high as wide; the ${name} frame is ${size.width}×${size.height}. Crop it or pick another model. Nothing was sent.`);
+    }
+  }
   // A single start frame goes as a plain string; with an end frame, as positioned keyframes; an
   // end frame alone as one "last" keyframe.
   const promptImage = start
@@ -485,8 +524,8 @@ export const buildRunwayVideoRequest = (input: RunwayVideoRequestInput): RunwayV
       break;
     case 'hailuo3':
       body.resolution = resolution;
-      // 'adaptive' is only valid when image or video inputs are given.
-      body.ratio = promptImage || references.length > 0 ? 'adaptive' : input.aspect;
+      // 'adaptive' follows the frames. Reference images have no framing to follow: the ratio of the project is sent.
+      body.ratio = promptImage ? 'adaptive' : input.aspect;
       break;
     case 'wan3':
     case 'wan3_prime':
@@ -636,3 +675,6 @@ export const runwayInputImageCount = (
 export const runwayDropsLoneEndFrame = (model: RunwayVideoModel, mode: RunwayImageMode, picked: { hasStart?: boolean; hasEnd?: boolean }) =>
   Boolean(picked.hasEnd) && !picked.hasStart
   && !pickRunwayImages(model, mode, { endImage: { base64: 'end', mimeType: 'image/png' } }).endImage;
+
+/** Inputs billed one by one: the images, and for Grok Imagine 1.5 each reference audio too. */
+export const runwayBilledInputs = (model: RunwayVideoModel, images: number, audioClips: number) => images + (model === 'grok_imagine_1_5' ? audioClips : 0);

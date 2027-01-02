@@ -27,9 +27,10 @@ test('estimateRunwayImageCost follows Runway\'s price list (#34)', () => {
   assert.equal(estimateRunwayImageCost('gemini-31-flash-runway', '1K', '16:9', 0).credits, 7);
   assert.equal(estimateRunwayImageCost('gen4-image-turbo-runway', '2K', '16:9', 1).credits, 2);
   const gptSquare = estimateRunwayImageCost('gpt-image-26-flare-runway', '2K', '1:1', 2);
-  assert.deepEqual([gptSquare.credits, gptSquare.upTo], [18, false]);
+  assert.equal(gptSquare.credits, 18);
   const gptWide = estimateRunwayImageCost('gpt-image-26-sunburst-runway', '1K', '16:9', 0);
-  assert.deepEqual([gptWide.credits, gptWide.upTo, gptWide.label], [8, true, 'up to 8 Runway credits (≈ $0.08)']);
+  assert.deepEqual([gptWide.credits, gptWide.label], [5, '5 Runway credits (≈ $0.05)']);
+  assert.deepEqual(['21:9', '3:2', '3:4', '5:4', '9:16'].map((aspect) => estimateRunwayImageCost('gpt-image-26-sunburst-runway', '4K', aspect, 0).credits), [7, 13, 14, 15, 11]);
   // References over the model's limit are not sent, so not priced.
   assert.equal(estimateRunwayImageCost('seedream-v55-runway', '1K', '1:1', 20).credits, 10);
 });

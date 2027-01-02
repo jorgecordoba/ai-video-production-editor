@@ -520,8 +520,8 @@ export const ShotAdvancedWindow: React.FC<Props> = (props) => {
         )}
         {props.draft && (
           <button type="button" data-testid="advanced-upscale-draft" className="text-xs px-3 py-1.5 rounded bg-emerald-700 text-white hover:bg-emerald-600 disabled:bg-gray-700 disabled:text-gray-400 mr-auto" disabled={props.draft.state !== 'ready'} onClick={props.draft.onUpscale}
-            title="Runway re-renders this 480p draft at 1080p (billed separately, within 14 days of the draft)">
-            {props.draft.state === 'upscaling' ? 'Upscaling…' : props.draft.state === 'upscaled' ? 'Draft upscaled to 1080p' : props.draft.state === 'expired' ? 'Draft expired (14 days)' : 'Upscale draft to 1080p'}
+            title="Runway re-renders this 480p draft at 1080p (billed separately, within 7 days of the draft)">
+            {props.draft.state === 'upscaling' ? 'Upscaling…' : props.draft.state === 'upscaled' ? 'Draft upscaled to 1080p' : props.draft.state === 'expired' ? 'Draft expired (7 days)' : 'Upscale draft to 1080p'}
           </button>
         )}
         {shot.videoUrl && props.onDiscardTake && !shot.isFilming && (

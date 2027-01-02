@@ -169,5 +169,5 @@ export const UPSCALE_FALLBACK_RATES = [
   { id: 'replicate-video-upscale-topaz', provider: 'replicate', model: 'topazlabs/video-upscale', kind: 'edit', unitCost: 0.08, unitLabel: 'second', label: 'Topaz Video Upscale' },
   { id: 'replicate-rife-interpolation', provider: 'replicate', model: 'pollinations/rife-video-interpolation', kind: 'video', unitCost: 0.037, unitLabel: 'clip', label: 'RIFE Frame Interpolation' },
   { id: 'ltx-video-to-video-hdr', provider: 'ltx', model: 'video-to-video-hdr', kind: 'edit', unitCost: 0.2, unitLabel: 'clip', label: 'LTX Color Science Upscale (ACES HDR)' },
-  { id: 'runway-ruby', provider: 'runway', model: 'ruby', kind: 'edit', unitCost: 0.5, unitLabel: 'clip', label: 'Runway Ruby SDR to HDR' },
+  { id: 'runway-ruby', provider: 'runway', model: 'ruby', kind: 'edit', unitCost: 0.5, unitLabel: 'second', label: 'Runway Ruby SDR to HDR' },
 ] as const;

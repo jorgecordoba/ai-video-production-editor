@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { estimateRunwayVideoCost, runwayCreditCostRates, runwayPricedResolutions, runwayVideoCostDetail, runwayVideoCostRates } from './runwayVideoPricing.ts';
-import { RUNWAY_VIDEO_SPECS, runwayUsageModelKey, type RunwayVideoModel } from './runwayVideoRequest.ts';
+import { runwayBilledInputs, RUNWAY_VIDEO_SPECS, runwayUsageModelKey, type RunwayVideoModel } from './runwayVideoRequest.ts';
 
 test('credits per second at list price, rounded up per generation', () => {
   assert.equal(estimateRunwayVideoCost('gen4.5', '720p', 5)!.credits, 60);
@@ -28,8 +28,11 @@ test('MiniMax H3 adds 2 credits per image', () => {
 });
 
 test('no price listed means no estimate and no UI option', () => {
-  assert.equal(estimateRunwayVideoCost('kling_4', '4k', 5), null);
-  assert.deepEqual(runwayPricedResolutions('kling_4'), ['720p', '1080p']);
+  assert.equal(estimateRunwayVideoCost('kling_4_flash', '1080p', 5), null);
+  assert.deepEqual(runwayPricedResolutions('kling_4_flash'), ['720p']);
+  // Published later: 4K of Kling 4.0 and of HappyWan Prime (#284).
+  assert.equal(estimateRunwayVideoCost('kling_4', '4k', 10)!.credits, 549);
+  assert.equal(estimateRunwayVideoCost('happywan_prime', '4k', 5)!.credits, 255);
 });
 
 test('every priced resolution is one the request builder accepts', () => {
@@ -60,7 +63,7 @@ test('charged credits are priced at $0.01 each, for every kind of Runway task', 
     ['credits', 'edit', 'credit', 0.01],
     ['credits', 'image', 'credit', 0.01],
   ]);
-  assert.match(runwayVideoCostDetail('seedance2_5', '720p', '5 seconds', { draft: true }), /draft price is an estimate/);
+  assert.match(runwayVideoCostDetail('seedance2_5', '720p', '5 seconds', { draft: true }), /^Draft renders at 480p; 5 seconds/);
 });
 
 test('models added on 2026-12-13: list rates, minimums, per-image credits and Kling 3.0 audio rates', () => {
@@ -88,4 +91,10 @@ test('models added on 2026-12-13: list rates, minimums, per-image credits and Kl
   assert.equal(rates.get('kling3.0_pro:1080p:audio')!.unitCost, 0.17);
   assert.equal(rates.get('kling3.0_pro:1080p')!.unitCost, 0.12);
   assert.equal(rates.get('gemini_omni_flash_1.2:360p')!.label, 'Runway Gemini Omni Flash 1.2 360p');
+});
+
+test('Grok Imagine 1.5 bills each reference audio like an image (#284)', () => {
+  assert.equal(runwayBilledInputs('grok_imagine_1_5', 2, 3), 5);
+  assert.equal(runwayBilledInputs('hailuo3', 2, 3), 2);
+  assert.match(runwayVideoCostDetail('grok_imagine_1_5', '720p', '5 seconds'), /reference audio/);
 });

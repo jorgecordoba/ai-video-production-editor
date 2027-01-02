@@ -6,7 +6,7 @@ import { providerLabel, TaskStillRunningError } from '../services/providerTasks'
 import { RUNWAY_DRAFT_ID_PREFIX } from '../services/runwayVideoOptions';
 import { draftEnhanceStatus, enhancedDraftTaskIds, runwayTasksInFlight, trackRunwayTask, withoutPendingTask, withPendingTask } from '../utils/runwayPendingTasks';
 import { usePricesVersion } from './usePricesVersion';
-import { RUNWAY_VIDEO_SPECS, runwayDropsLoneEndFrame, runwayImageModes, runwayInputImageCount, runwayUsesEndFrame, runwayUsesReferences, type RunwayImageMode } from '../services/runwayVideoRequest';
+import { RUNWAY_VIDEO_SPECS, runwayDropsLoneEndFrame, runwayImageModes, runwayBilledInputs, runwayInputImageCount, runwayUsesEndFrame, runwayUsesReferences, type RunwayImageMode } from '../services/runwayVideoRequest';
 import {
   RUNWAY_API_MODEL,
   effectiveRunwayResolution,
@@ -66,7 +66,7 @@ export const useRunwayVideo = ({
   images: RunwayImageModeState;
   durationSeconds: number;
   /** What the user has picked as start / end frame and references, for per-image prices. */
-  pickedImages?: { hasStart?: boolean; hasEnd?: boolean; referenceCount?: number };
+  pickedImages?: { hasStart?: boolean; hasEnd?: boolean; referenceCount?: number; audioCount?: number };
   projectPath?: string | null;
   setStatus: (message: string) => void;
   setIsGenerating: (value: boolean) => void;
@@ -101,9 +101,9 @@ export const useRunwayVideo = ({
   /** Null for non-Runway models: Runway prices depend on resolution and draft mode. */
   const costEstimate = useMemo(
     () => (runwayModel
-      ? estimateRunwayCost(runwayModel, settings, durationSeconds, runwayInputImageCount(RUNWAY_API_MODEL[runwayModel], images.mode, pickedImages || {}))
+      ? estimateRunwayCost(runwayModel, settings, durationSeconds, runwayBilledInputs(RUNWAY_API_MODEL[runwayModel], runwayInputImageCount(RUNWAY_API_MODEL[runwayModel], images.mode, pickedImages || {}), pickedImages?.audioCount ?? 0))
       : null),
-    [durationSeconds, runwayModel, settings, images.mode, pickedImages?.hasStart, pickedImages?.hasEnd, pickedImages?.referenceCount, currentPrices],
+    [durationSeconds, runwayModel, settings, images.mode, pickedImages?.hasStart, pickedImages?.hasEnd, pickedImages?.referenceCount, pickedImages?.audioCount, currentPrices],
   );
   const costDetail = (unitSummary: string) => (runwayModel ? runwayCostDetail(runwayModel, settings, unitSummary) : null);
 

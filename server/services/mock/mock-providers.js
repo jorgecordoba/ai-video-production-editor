@@ -170,7 +170,8 @@ const answerFor = async ({ url: address, method = 'GET', body: text = '' }, { no
     if (/\/organization$/.test(path)) return json({ creditBalance: 0, tier: { maxMonthlyCreditSpend: 0, models: {} } });
     if (/\/voices$/.test(path) && !isNew) return json({ data: [], hasMore: false, nextCursor: null });
     const endpoint = /^\/v1\/([a-z_]+)$/.exec(path)?.[1];
-    if (!isNew || !endpoint || endpoint === 'uploads') return null;
+    if (isNew && endpoint === 'uploads') return json({ uploadUrl: `https://${MOCK_HOST}/upload`, fields: {}, runwayUri: 'runway://mock-upload' });
+    if (!isNew || !endpoint) return null;
     const kind = /speech|sound|voice/.test(endpoint) ? 'audio' : /to_image$/.test(endpoint) ? 'image' : 'video';
     if (outcome === 'quota') return json({ error: REASONS.quota }, 402);
     return json({ id: start(kind, body.model ?? endpoint).id });

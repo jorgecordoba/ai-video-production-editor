@@ -91,7 +91,7 @@ export const DEFAULT_MODEL_RATES: CostRate[] = [
     { id: 'higgsfield-soul-2', provider: 'higgsfield', model: 'higgsfield-ai/soul/v2/standard', kind: 'image', unitCost: withMargin(0.0057), unitLabel: 'image', label: 'Higgsfield Soul 2 (1080p)' },
     { id: 'higgsfield-muse-image-2', provider: 'higgsfield', model: 'meta/muse-image-2.0/text-to-image', kind: 'image', unitCost: withMargin(0.02), unitLabel: 'image', label: 'Muse Image 2.0 on Higgsfield' },
     { id: 'higgsfield-muse-image-2-edit', provider: 'higgsfield', model: 'meta/muse-image-2.0/edit', kind: 'image', unitCost: withMargin(0.02), unitLabel: 'image', label: 'Muse Image 2.0 Edit on Higgsfield' },
-    { id: 'runway-ruby', provider: 'runway', model: 'ruby', kind: 'edit', unitCost: withMargin(0.5), unitLabel: 'clip', label: 'Runway Ruby SDR to HDR' },
+    { id: 'runway-ruby', provider: 'runway', model: 'ruby', kind: 'edit', unitCost: withMargin(0.5), unitLabel: 'second', label: 'Runway Ruby SDR to HDR' },
 
     // Replicate image generation
     { id: 'replicate-z-image', provider: 'replicate', model: 'prunaai/z-image-turbo', kind: 'image', unitCost: withMargin(0.004), unitLabel: 'image', label: 'Z-Image Turbo' },

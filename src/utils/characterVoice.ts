@@ -44,8 +44,8 @@ export const RUNWAY_PRESET_VOICES = [
 /** Runway's ElevenLabs speech models that take a preset or custom voice, with their limits and prices. */
 export const RUNWAY_TTS_MODELS: Array<{ id: RunwayTtsModel; label: string; maxChars?: number; settings: boolean; creditsPer1000Chars: number }> = [
   // 2.2 credits per 1,000 characters until 2026-10-12 PT, then 5 (pricing page, 2026-12-08).
-  { id: 'eleven_v4', label: 'Eleven v4 (most expressive)', settings: true, creditsPer1000Chars: 5 },
-  { id: 'eleven_v4_turbo', label: 'Eleven v4 Turbo (faster)', settings: true, creditsPer1000Chars: 3 },
+  { id: 'eleven_v4', label: 'Eleven v4 (most expressive)', maxChars: 2500, settings: true, creditsPer1000Chars: 5 },
+  { id: 'eleven_v4_turbo', label: 'Eleven v4 Turbo (faster)', maxChars: 2500, settings: true, creditsPer1000Chars: 3 },
   { id: 'eleven_v3', label: 'Eleven v3', maxChars: 5000, settings: true, creditsPer1000Chars: 20 },
   { id: 'eleven_multilingual_v2', label: 'Eleven Multilingual v2', maxChars: 1000, settings: false, creditsPer1000Chars: 20 },
 ];

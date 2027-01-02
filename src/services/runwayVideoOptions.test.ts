@@ -23,7 +23,8 @@ test('reference cap per Runway model, mode and frames (Video workspace)', () => 
   assert.equal(runwayReferenceCap('runway-gemini-omni-flash-12', 'references', none), 5);
   assert.equal(runwayReferenceCap('runway-gemini-omni-flash-12', 'references', start), 4, 'the start frame is the first reference');
   assert.equal(runwayReferenceCap('runway-klingo3-pro', 'keyframes', none), 0, 'Kling O3 references need a start frame');
-  assert.equal(runwayReferenceCap('runway-klingo3-pro', 'keyframes', { hasStart: true, hasEnd: true }), 7);
+  assert.equal(runwayReferenceCap('runway-klingo3-pro', 'keyframes', { hasStart: true, hasEnd: true }), 5, 'its 7 count the two frames');
+  assert.equal(runwayReferenceCap('runway-klingo3-4k', 'keyframes', start), 6);
   assert.equal(runwayReferenceCap('runway-kling4', 'keyframes', { hasStart: true, hasEnd: true }), 8);
 });
 
@@ -42,7 +43,7 @@ test('Filming: Kling O3 cannot film from references alone', () => {
 test('aspect ratio sent is one the model offers; hints and default prices follow the spec', () => {
   assert.equal(shownRunwayAspectRatio('runway-h3-max', '9:16'), '16:9');
   assert.equal(shownRunwayAspectRatio('runway-kling4', '9:16'), '9:16');
-  assert.match(runwayBothImagesHint('runway-klingo3-pro')!, /up to 7 reference images.*need a start frame/);
+  assert.match(runwayBothImagesHint('runway-klingo3-pro')!, /7 images at most, frames included.*need a start frame/);
   assert.match(runwayBothImagesHint('runway-kling4')!, /10 images at most, frames included/);
   assert.equal(runwayBothImagesHint('runway-seedance2'), null);
   assert.equal(RUNWAY_PRICING['runway-kling3-standard'].model, 'kling3.0_standard:720p:audio');

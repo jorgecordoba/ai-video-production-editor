@@ -398,8 +398,10 @@ export const planPipeline = (settings: UpscaleSettings, input: PipelineInput): P
         paid: true,
         provider: engine.provider,
         providerModel: engine.providerModel,
-        units: 1,
-        unitLabel: 'clip',
+        // Ruby bills each second, by the size of what it is given.
+        ...(engine.id === 'runway-ruby'
+          ? { units: Math.max(1, seconds), unitLabel: 'second' as const, output: { ...(steps.find((step) => step.id === 'enhance')?.output ?? { width: input.source.width, height: input.source.height }), fps: outputFps, seconds } }
+          : { units: 1, unitLabel: 'clip' as const }),
         costKind: 'edit',
         estimatedMs: engine.estimatedMs,
       });

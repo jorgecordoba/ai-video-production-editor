@@ -1,4 +1,6 @@
 /** Questions about the video models of `videoModelSpecs.ts`. Pure: no storage, no browser imports. */
+import { runwayPromptProblem } from './runwayVideoRequest.ts';
+import { isRunwayVideoModel, RUNWAY_API_MODEL } from './runwayVideoOptions.ts';
 import { VIDEO_MODEL_SPECS, type TakePrices, type VideoModelSpec, type VideoRequestSchema } from './videoModelSpecs.ts';
 
 export type { VideoModelSpec, VideoRequestSchema } from './videoModelSpecs.ts';
@@ -112,6 +114,7 @@ export const pickVideoAspect = (spec: VideoModelSpec, requested: string | undefi
 
 /** Why this model does not take a text of this length, or null. Nothing is shortened by the app: the end of the text may be what matters. */
 export const promptLengthProblem = (model: string, prompt: string): string | null => {
+  if (isRunwayVideoModel(model)) { const problem = runwayPromptProblem(RUNWAY_API_MODEL[model], prompt); return problem && `${problem} Shorten it to continue.`; }
   const spec = videoModelSpec(model);
   const limit = spec?.promptBytes ?? spec?.promptLimit;
   if (!spec || !limit) return null;
