@@ -6,6 +6,10 @@
  * images are left out.
  */
 import { flatName, quotedName } from './quotedName.ts';
+import type { FilmingModelSettings } from './filmingShotSettings.ts';
+
+/** What a review was asked for, to say what it costs with another model (#285). */
+export type ReviewedTake = { model: string; filming: FilmingModelSettings; seconds: number; images: ReadonlyArray<{ kind: string; url: string }>; files: { hasAudio?: boolean; audioSeconds?: number; videoSeconds?: number }; hasClip: boolean; isBurst: boolean; audioUrls: readonly string[]; aspectRatio: string };
 
 export type FilmingReviewImage = {
   url: string;
@@ -63,6 +67,8 @@ export type FilmingReviewRequest = {
   costTitle?: string;
   /** The price with some references unticked (Runway models that bill per image). */
   costFor?: (excludedUrls: string[]) => string | null;
+  /** What decides its price with another model, to offer one that costs less (#285). */
+  take?: ReviewedTake & { shotNumber: number };
   notes: string[];
   /** A warning shown first, for the text as it stands (Gemini Omni Flash takes no audio, #70). Filming stays possible. */
   warningFor?: (text: string) => string | null;

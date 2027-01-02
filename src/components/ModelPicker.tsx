@@ -1,6 +1,8 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { BLOCKED_MARKS, type GroupedModels, type ModelHost } from '../utils/modelHosts';
 import { useModelTogglesVersion } from './useModelTogglesVersion';
+import { CheaperWithKey, PriceSort, pricesById, sortedByPrice } from './pickerPrices';
+import { priceText, priceTitle, type PriceOptions } from '../utils/cheaperModels.ts';
 
 export type ModelPickerOption = { id: string; label: string; provider: string; icon?: string; goodFor?: string; badge?: string };
 
@@ -10,6 +12,8 @@ type Props<T extends ModelPickerOption> = {
     onChange: (id: T['id']) => void;
     /** Groups the options by the provider that runs them; called on every render, so keys added in Settings are seen. */
     group: (options: readonly T[], selectedId: string) => GroupedModels<T>;
+    /** What this take costs on each model that can make it. */
+    prices?: PriceOptions | null;
     /** Prefix of the data-testid attributes (`<prefix>`, `<prefix>-filters`, `<prefix>-hidden`). */
     testId?: string;
     /** Minimum width of the trigger, e.g. 'min-w-[220px]'. */
@@ -37,13 +41,15 @@ const ModelIcon: React.FC<{ option: ModelPickerOption; size: 'sm' | 'lg' }> = ({
  * provider filter, and only providers that can run (API key present, route allowed). A selected
  * model that cannot run stays visible with the reason, so a saved choice is never silently swapped.
  */
-export function ModelPicker<T extends ModelPickerOption>({ options, value, onChange, group, testId = 'model-picker', minWidthClass = 'min-w-[260px]' }: Props<T>) {
+export function ModelPicker<T extends ModelPickerOption>({ options, value, onChange, group, prices, testId = 'model-picker', minWidthClass = 'min-w-[260px]' }: Props<T>) {
     /** Under its left edge, or its right one where it would leave the page. */
     const [toLeft, setToLeft] = useState(false);
     const [open, setOpen] = useState(false);
     useModelTogglesVersion(); // re-render when Settings → Models changes
     const [filter, setFilter] = useState<ModelHost | 'all'>('all');
+    const [byPrice, setByPrice] = useState(false);
     const rootRef = useRef<HTMLDivElement>(null);
+    const menuRef = useRef<HTMLDivElement>(null);
     const triggerRef = useRef<HTMLDivElement>(null);
     // Not memoised: keys live in localStorage, so every render (cheap, ~45 models) sees Settings changes.
     const grouped = group(options, value);
@@ -77,12 +83,25 @@ export function ModelPicker<T extends ModelPickerOption>({ options, value, onCha
         setOpen(!open);
     };
 
+    // Another panel of the page may be painted over its right side. Its size is in `style`: the classes get their rules after this.
+    useLayoutEffect(() => {
+        const box = menuRef.current?.getBoundingClientRect();
+        if (!open || toLeft || !box || (rootRef.current?.getBoundingClientRect().right ?? 0) < box.width) return;
+        const isCovered = [10, 110, 210, 310].some((down) => {
+            const there = document.elementFromPoint(box.right - 4, box.top + down);
+            return there && !menuRef.current!.contains(there);
+        });
+        if (isCovered) setToLeft(true);
+    }, [open, toLeft]);
+
     const pick = (id: T['id']) => {
         onChange(id);
         setOpen(false);
         triggerRef.current?.focus();
     };
 
+    const priceOf = pricesById(prices);
+    const isByPrice = Boolean(prices) && byPrice;
     const row = (option: T, note?: string) => (
         <div
             key={option.id}
@@ -100,6 +119,8 @@ export function ModelPicker<T extends ModelPickerOption>({ options, value, onCha
                     <span className={`text-[11px] font-bold ${value === option.id ? 'text-indigo-300' : 'text-gray-200'}`}>{option.label}</span>
                     {option.badge && <span className={`text-[8px] font-bold px-1.5 py-0.5 rounded-full whitespace-nowrap ${badgeClass(option.badge)}`}>{option.badge}</span>}
                 </div>
+                {prices && priceOf.has(option.id) && <span className="text-[10px] font-semibold text-gray-400 tabular-nums" data-testid="picker-price" title={priceTitle(priceOf.get(option.id)!)}>{priceText(priceOf.get(option.id)!)}</span>}
+                {isByPrice && option.id !== 'auto' && !priceOf.has(option.id) && <span className="text-[10px] text-gray-500">Can't make this take as it is</span>}
                 {note && <span className="text-[10px] text-amber-300 mt-0.5">{note}</span>}
                 {option.goodFor && <span className="text-[10px] text-indigo-200/60 mt-0.5 leading-snug break-words pr-1">{option.goodFor}</span>}
             </div>
@@ -126,7 +147,8 @@ export function ModelPicker<T extends ModelPickerOption>({ options, value, onCha
                 <span className="text-gray-500 text-[10px] text-opacity-70 ml-2">▼</span>
             </div>
             {open && (
-                <div className={`absolute top-full ${toLeft ? 'right-0' : 'left-0'} mt-1 w-[360px] max-w-[calc(100vw-2rem)] bg-gray-900 border border-indigo-500/30 rounded shadow-2xl shadow-indigo-900/10 flex flex-col max-h-[420px]`}>
+                <div ref={menuRef} style={{ position: 'absolute', top: '100%', width: 360, maxHeight: prices ? 'min(70vh, 560px)' : 420, ...(toLeft ? { right: 0 } : { left: 0 }) }}
+                    className="mt-1 max-w-[calc(100vw-2rem)] bg-gray-900 border border-indigo-500/30 rounded shadow-2xl shadow-indigo-900/10 flex flex-col">
                     {grouped.groups.length > 1 && (
                         <div className="flex flex-wrap gap-1 p-2 border-b border-gray-800" data-testid={`${testId}-filters`}>
                             {[{ host: 'all' as const, label: 'All' }, ...grouped.groups.map((group) => ({ host: group.host, label: `${group.label} (${group.options.length})` }))].map((chip) => (
@@ -143,20 +165,22 @@ export function ModelPicker<T extends ModelPickerOption>({ options, value, onCha
                             ))}
                         </div>
                     )}
-                    <div className="overflow-y-auto" role="listbox">
+                    {prices && <PriceSort isByPrice={byPrice} onChange={setByPrice} />}
+                    <div className="min-h-[9rem] overflow-y-auto" role="listbox">
                         {grouped.selectedUnavailable && (
                             <div data-host="selected">
                                 <div className="sticky top-0 z-10 px-2 py-1 text-[9px] font-bold uppercase tracking-wider text-amber-300 bg-gray-800 border-b border-gray-800">Selected, cannot run</div>
                                 {row(grouped.selectedUnavailable.option, grouped.selectedUnavailable.reason)}
                             </div>
                         )}
-                        {visibleGroups.map((group) => (
+                        {isByPrice ? sortedByPrice(visibleGroups.flatMap((group) => group.options), priceOf).map((option) => row(option)) : visibleGroups.map((group) => (
                             <div key={group.host} data-host={group.host}>
                                 <div className="sticky top-0 z-10 px-2 py-1 text-[9px] font-bold uppercase tracking-wider text-gray-400 bg-gray-800 border-b border-gray-800">{group.label}</div>
                                 {group.options.map((option) => row(option))}
                             </div>
                         ))}
                     </div>
+                    {prices && <CheaperWithKey prices={prices} onLeave={() => setOpen(false)} />}
                     {(hiddenCount > 0 || grouped.routeBlocked > 0 || grouped.turnedOff > 0) && (
                         <div className="px-2 py-1.5 text-[10px] text-gray-500 border-t border-gray-800 space-y-0.5" data-testid={`${testId}-hidden`}>
                             {hiddenCount > 0 && <div>{hiddenCount} model{hiddenCount === 1 ? '' : 's'} hidden: no API key for {grouped.hidden.map((entry) => entry.label).join(', ')}. Add keys in Settings → API keys.</div>}

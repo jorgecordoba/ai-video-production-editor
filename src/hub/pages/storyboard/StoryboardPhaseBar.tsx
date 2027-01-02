@@ -1,13 +1,16 @@
 import { StoryboardShotSettings } from './StoryboardShotSettings.tsx';
 import { BURST_FRAME_SETTINGS } from '../../../services/burstFrame';
 import { ClapperboardIcon, FilmIcon, MagicWandIcon, PdfIcon } from '../../../components/icons';
-import { estimateRunwayImageCost, isRunwayImageModel, RUNWAY_IMAGE_SPECS, runwayImageSizeFor, runwayImageSizes } from '../../../services/runwayImageRequest';
+import { estimateRunwayImageCost, isRunwayImageModel, RUNWAY_IMAGE_SPECS, runwayImageSizes } from '../../../services/runwayImageRequest';
 import { imagePriceTitle } from '../../../utils/imagePrices';
 import { ModelPicker } from '../../../components/ModelPicker';
+import { app } from '../../../app/appState.ts';
+import { PriceCompare } from '../../../components/PriceCompare';
+import { chooseImageModel, getImagePricesOfBar, takeImageModel } from '../../imagePricesOfModels.ts';
 import { groupImageModelsByHost } from '../../../utils/imageModelHosts';
 import { imageSizeControl, imageSizeFor, imageSizeName, imageSizesOf } from '../../../utils/storyboardImageReview';
 import { liveImageModelEnv } from '../../../services/modelAvailability';
-import { hub, setActivePhase, setBurstSceneNumber, setBurstShotNumber, setImageSize, setReferenceAspectRatio, setReferenceImageModel, setSceneOverviewMode, setStoryboardTab } from '../../state.ts';
+import { hub, setActivePhase, setBurstSceneNumber, setBurstShotNumber, setImageSize, setReferenceAspectRatio, setSceneOverviewMode, setStoryboardTab } from '../../state.ts';
 import { projectStore } from '../../../project/session.ts';
 import { getEffectiveSceneNumber, getFocusedStoryboardShot, getStoryboardVisibleShots } from '../../scenes.ts';
 import { toggleSceneWallFeature } from '../../../app/sceneWall.ts';
@@ -30,6 +33,8 @@ import { UsesSetting } from '../../components/UsesSetting.tsx';
 /** The title, the views and the settings of the storyboard. */
 export const StoryboardPhaseBar = observer(function StoryboardPhaseBar() {
     const { storyboardTab, sceneOverviewMode, directingScene, referenceAspectRatio, referenceImageModel, imageSize } = hub.get();
+    const { uiMode } = app.get();
+    const prices = getImagePricesOfBar();
     const { shotPrompts } = projectStore.get();
     const burstScenes = getBurstScenes();
     const canUseSceneBoard = getCanUseSceneBoard();
@@ -192,16 +197,13 @@ export const StoryboardPhaseBar = observer(function StoryboardPhaseBar() {
                     <ModelPicker
                         options={REFERENCE_MODEL_OPTIONS}
                         value={referenceImageModel}
-                        onChange={(id) => {
-                            if (!isRunwayImageModel(id)) setImageSize(imageSizeFor(id, imageSize));
-                            // A size the Runway model has no price for becomes the largest it has (#34).
-                            if (isRunwayImageModel(id)) setImageSize(runwayImageSizeFor(id, imageSize));
-                            setReferenceImageModel(id);
-                        }}
+                        onChange={chooseImageModel}
+                        prices={prices}
                         group={(list, selected) => groupImageModelsByHost(list, selected, liveImageModelEnv())}
                         testId="storyboard-model-picker"
                         minWidthClass="min-w-[220px]"
                     />
+                    <PriceCompare options={prices} page="storyboard" isImage isPro={uiMode === 'pro'} about="with no images to follow" isButtonOnly onUse={takeImageModel} />
                 </div>
             </div>
             {storyboardTab === 'shots' && renderSceneStrip('storyboard')}

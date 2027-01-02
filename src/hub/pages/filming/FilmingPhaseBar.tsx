@@ -17,6 +17,9 @@ import { getShotsOutOfSync, openSync } from '../../scriptSync.ts';
 import { FILMING_VIDEO_MODEL_OPTIONS } from '../../models.ts';
 import { projectStore } from '../../../project/session.ts';
 import { getDirectorPersonaMeta, getShowPersonas } from '../../personas.ts';
+import { PriceCompare } from '../../../components/PriceCompare';
+import { getBarPrices, takeModelForAll } from '../../filmingPrices.ts';
+import { app } from '../../../app/appState.ts';
 import { observer } from '../../../state/observer.ts';
 
 /** The title, the model and the settings of the takes. */
@@ -25,8 +28,10 @@ export const FilmingPhaseBar = observer(function FilmingPhaseBar() {
     const { shotPrompts } = projectStore.get();
     const { followsVideo, requiresShotAudio, supportsAudioDrivenFilmingModel } = getFilmingModelFlags();
     const lastsAs = takeFollows(videoModelSpec(videoModel), false);
+    const { uiMode } = app.get();
     const directorPersonaMeta = getDirectorPersonaMeta();
     const filmingVisibleShots = getFilmingVisibleShots();
+    const prices = getBarPrices();
     const effectiveSceneNumber = getEffectiveSceneNumber();
     const shotsOutOfSync = getShotsOutOfSync();
     return (
@@ -86,7 +91,7 @@ export const FilmingPhaseBar = observer(function FilmingPhaseBar() {
                             <p>For one shot, Review shows the model and its price first, unless you turned Review off. When you film several at once the model is picked at each shot, so there is no price before.</p>
                         </HelpTip>
                     </span>
-                    <VideoModelPicker options={FILMING_VIDEO_MODEL_OPTIONS} value={videoModel} onChange={setVideoModel} getEnv={liveVideoHostEnv} />
+                    <VideoModelPicker options={FILMING_VIDEO_MODEL_OPTIONS} value={videoModel} onChange={setVideoModel} getEnv={liveVideoHostEnv} prices={prices} />
                     {followsVideo === 'required' && (
                         <span className="text-[10px] text-amber-300 font-semibold px-2">Motion ref required</span>
                     )}
@@ -116,6 +121,7 @@ export const FilmingPhaseBar = observer(function FilmingPhaseBar() {
                         <span className="text-[10px] text-gray-500 px-1">fixed</span>
                     )}
                 </div>
+                <PriceCompare options={prices} page="filming" isPro={uiMode === 'pro'} about={prices.current ? 'for a shot with no references' : undefined} isButtonOnly onUse={takeModelForAll} />
             </div>
             {renderSceneStrip('filming')}
             {(() => {

@@ -8,7 +8,7 @@ const LABEL = 'text-[10px] uppercase tracking-wider text-gray-500';
 const useEscape = (onEscape: () => void) => {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      if (event.key !== 'Escape' || event.defaultPrevented || document.querySelector('[data-takes-escape]')) return;
       event.preventDefault();
       onEscape();
     };
@@ -60,7 +60,9 @@ const Shell: React.FC<{ title: string; testId: string; children: React.ReactNode
 export const FilmingReviewPanel: React.FC<{
   request: FilmingReviewRequest;
   onDecide: (decision: FilmingReviewDecision) => void;
-}> = ({ request, onDecide }) => {
+  /** Under the cost, with the references left out: what the same costs elsewhere. */
+  comparison?: (excludedUrls: string[]) => React.ReactNode;
+}> = ({ request, onDecide, comparison }) => {
   const [excluded, setExcluded] = useState<string[]>(() => [...(request.initiallyExcluded || [])]);
   // The text as the app would send it with the current ticks; the user's own text once they type.
   const baseline = useMemo(() => (request.promptFor ? request.promptFor(excluded) : request.prompt), [request, excluded]);
@@ -114,6 +116,7 @@ export const FilmingReviewPanel: React.FC<{
         <div><div className={LABEL}>{isImage ? 'Cost per image' : 'Cost per take'}</div><div data-testid="filming-review.cost" title={cost ? request.costTitle : undefined}>{cost || 'No price in the app; the provider bills it'}</div></div>
         <div><div className={LABEL}>{isImage ? 'Paid images' : 'Paid takes'}</div><div data-testid="filming-review.passes">{request.extraPasses > 0 ? `1, up to ${1 + request.extraPasses} if it drifts` : '1'}</div></div>
       </div>
+      {comparison && <div className="flex flex-col gap-1">{comparison(excluded)}</div>}
 
       <div className="space-y-1">
         <div className="flex items-center justify-between">

@@ -13,6 +13,10 @@ import { useRunwayImageMode, useRunwayVideo } from '../hooks/useRunwayVideo';
 import { RunwayDraftEnhanceButton, RunwayModelOptions } from '../components/RunwayVideoControls';
 import { ModelPicker } from '../components/ModelPicker';
 import { liveModelEnv } from '../services/modelAvailability';
+import { videoPriceOptions } from '../services/videoPriceOptions.ts';
+import { priceSummary, type PriceOption } from '../utils/cheaperModels.ts';
+import { PriceCompare } from '../components/PriceCompare';
+import type { UIMode } from '../config/uiModes.ts';
 import { autoVideoModelPool, groupVideoModels, pickWithRankingIds, resolveVideoModelHost, VIDEO_WORKSPACE_RANKING_IDS } from '../utils/videoModelHosts';
 import type { ModelEnv } from '../utils/modelHosts';
 import { RunwayPendingTasksNotice } from '../components/filming/RunwayPendingTasksNotice';
@@ -21,7 +25,7 @@ import { audioReferenceLimitText, audioReferencePayloads, planAudioReferences, t
 import { AudioReferenceList } from '../components/AudioReferenceList';
 import { isOfferableLibraryAudioUrl } from '../utils/libraryImages';
 import { RUNWAY_API_MODEL } from '../services/runwayVideoOptions';
-import { RUNWAY_VIDEO_SPECS as RUNWAY_API_SPECS, runwayInputImageCount } from '../services/runwayVideoRequest';
+import { RUNWAY_VIDEO_SPECS as RUNWAY_API_SPECS, runwayImageModes, runwayInputImageCount } from '../services/runwayVideoRequest';
 import { useLibraryAssets } from '../hooks/useLibraryAssets';
 import { getReadinessLine, type GenerationReadinessItem } from '../utils/generationReadiness';
 import { estimateGenerationCost, formatUnitSummary, formatUsd, rateTitle, projectRateNote } from '../utils/generationPricing';
@@ -72,6 +76,7 @@ interface VideoGenerationWorkspaceProps {
   costRates?: CostRate[];
   /** The provider's prices alone, for the questions to the user. */
   listRates?: CostRate[];
+  uiMode?: UIMode;
   seedImage?: MediaItem | null;
   onConsumeSeed?: () => void;
   productionFormatId?: ProductionFormatId | null;
@@ -287,6 +292,7 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
   currentProjectPath,
   costRates = [],
   listRates = costRates,
+  uiMode = 'pro',
   seedImage,
   onConsumeSeed,
   productionFormatId,
@@ -462,7 +468,7 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
   // Without sound, or with a clip, some cost another price; the clip's own seconds are billed too.
   const withClip = hasMotionReference && billsClip(pricedSpec);
   const isSilent = ['kling-o3', 'kling-v3', 'pixverse'].includes(pricedGroup ?? '') && !makesSound;
-  const pricing = videoPagePricing(modelId, omniResolution, { seconds: takeSeconds ?? undefined, silent: isSilent, withClip });
+  const pricing = videoPagePricing(modelId, omniResolution, { seconds: takeSeconds ?? undefined, silent: isSilent, withClip, withAudio: hasAudioTrack && Boolean(pricedSpec?.audio) });
   const billedSeconds = (pricedSpec?.wholeSeconds ? Math.ceil((takeSeconds ?? 1) - 1e-6) : takeSeconds ?? 1) + (withClip ? followedSeconds ?? 0 : 0);
   const pricingKey = pricing && `${pricing.provider} ${pricing.model}`;
   const [generationCostEstimate, listCostEstimate] = useMemo(() => {
@@ -494,6 +500,32 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
       projectRateNote(generationCostEstimate, listCostEstimate),
     ].filter(Boolean).join(' ');
   }, [modelId, generationCostEstimate, listCostEstimate, listPrice?.usd, follows, takeSeconds, pricedSpec, pricedResolution, modelSpec, runway, withClip, followedSeconds]);
+  /** The same take with every model that can make it, by the list prices (#285). */
+  const takesStart = modelOption?.supportsImage !== false;
+  // In References mode the start frame is the first of them, as in the request (pickRunwayImages).
+  const isStartReference = Boolean(runwayApiModel && hasStartFrame && runwayImageModes(runwayApiModel) === 'choose' && runwayImages.usesReferences);
+  const otherReferences = runwayPickedImages.referenceCount;
+  const followsClip = Boolean(modelSpec?.video) && (modelSpec?.video !== 'when chosen' || klingUseReferenceVideoForO3);
+  const takePrices = videoPriceOptions(modelId, videoEngineOptionsFor(modelId), {
+    hasStart: hasStartFrame && takesStart && !isStartReference, hasEnd: hasEndFrame && supportsEndFrame && !isStartReference,
+    references: supportsStoryboardRefs ? otherReferences + Number(isStartReference) : 0, allowsCollage: true,
+    hasAudio: hasAudioTrack && Boolean(modelSpec?.audio), audioClips: runwayAudioPlan.sent.length, hasClip: hasMotionReference && followsClip,
+    unused: {
+      start: hasStartFrame && !takesStart, end: hasEndFrame && !supportsEndFrame, references: otherReferences > 0 && !supportsStoryboardRefs,
+      audio: hasAudioTrack && !modelSpec?.audio, audioClips: runwayAudioClips.length > runwayAudioPlan.sent.length, clip: hasMotionReference && !followsClip,
+    },
+    isBurst: burstMode, aspectRatio, seconds: chosenDurationSeconds, audioSeconds: follows === 'audio' ? followedSeconds : null, clipSeconds: follows === 'audio' ? null : followedSeconds,
+  }, {
+    resolutionOf: (group) => (group === 'seedance' || group === 'seedance-omni' ? seedanceResolution : group?.startsWith('ltx-2.3') ? ltxResolution : group === 'p-video' ? pVideoResolution : undefined),
+    soundOf: (group) => (group ? ({ 'kling-o3': klingGenerateAudio, 'kling-v3': klingGenerateAudio, 'ltx-2.3-fast': ltxGenerateAudio, 'ltx-2.3-pro': ltxGenerateAudio, seedance: seedanceGenerateAudio, 'seedance-omni': seedanceOmniGenerateAudio, pixverse: pixverseGenerateAudio, veo: true } as Record<string, boolean>)[group] : undefined),
+    omniResolution, followsChosenClip: klingUseReferenceVideoForO3, runway: { resolution: runway.resolution, draft: runway.draft, audio: runway.audio },
+  }, liveModelEnv(), listRates);
+  const takeOtherModel = ({ id, runway: on }: PriceOption) => {
+    const [before, resolution, mode] = [modelId, runway.resolution, runwayImages.mode];
+    setModelId(id as VideoModelId);
+    if (on) { runway.setResolution(on.resolution as typeof resolution); runwayImages.setMode(on.imageMode); }
+    return () => { setModelId(before); runway.setResolution(resolution); runwayImages.setMode(mode); };
+  };
   const selectedModelBadges = useMemo(() => {
     const durationLabel = durationConfig.supported
       ? `${durationConfig.options[0]}-${durationConfig.options[durationConfig.options.length - 1]}s`
@@ -1091,6 +1123,7 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
       normalizedDurationSeconds,
       costEstimate: generationCostEstimate,
       listPrice,
+      priceComparison: priceSummary(takePrices),
       // What goes with the request and is no setting: read before paying.
       sends: [
         `Length: ${takeSeconds === null ? 'as long as its' : `${Number(takeSeconds.toFixed(1))} s${follows ? ', as long as its' : ''}`}${follows ? ` ${follows === 'audio' ? 'audio' : 'reference video'}` : ''}`,
@@ -1259,6 +1292,7 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
                     value={modelId}
                     onChange={(id) => setModelId(id as VideoModelId)}
                     group={(list, selected) => groupVideoModels(list, selected, liveModelEnv(), (id) => AUTO_CANDIDATES.includes(id as VideoModelId))}
+                    prices={takePrices}
                     testId="video-model-picker"
                     minWidthClass="min-w-0"
                   />
@@ -2037,6 +2071,8 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
                   <span className="ml-auto text-[11px] text-gray-500">{takeSeconds === null ? '' : `${Number(takeSeconds.toFixed(1))}s · `}{aspectRatio}</span>
                 </div>
                 {generationCostNote && <p className="text-[11px] app-muted">{generationCostNote}</p>}
+                <PriceCompare options={takePrices} page="video" isPro={uiMode === 'pro'} onUse={takeOtherModel}
+                  about={[hasStartFrame ? 'start frame' : '', hasEndFrame ? 'end frame' : '', runwayPickedImages.referenceCount ? `${runwayPickedImages.referenceCount} reference${runwayPickedImages.referenceCount === 1 ? '' : 's'}` : ''].filter(Boolean).join(' · ')} />
                 {runway.pendingTasks.length > 0 && (
                   <RunwayPendingTasksNotice
                     tasks={runway.pendingTasks}

@@ -99,7 +99,7 @@ const listRate = (model: string, take?: Take) => {
 };
 
 /** The files of a shot that can decide how long its take is. Seconds: undefined when nobody measured them. */
-export type TakeFiles = { hasAudio?: boolean; audioSeconds?: number; videoSeconds?: number; /** A model with its own price for it follows a clip. */ hasClip?: boolean };
+export type TakeFiles = { hasAudio?: boolean; audioSeconds?: number; videoSeconds?: number; /** A model with its own price for it follows a clip. */ hasClip?: boolean; /** Something to hear goes too, whatever decides the length. */ sendsAudio?: boolean };
 
 /** The resolution of the models that let it be chosen here. */
 const chosenResolution = (model: string, filming: FilmingModelSettings): string | undefined => {
@@ -122,7 +122,7 @@ const isSilent = (model: string, filming: FilmingModelSettings, burst: boolean):
 
 const filmingListPrice = (model: string, filming: FilmingModelSettings, seconds: number, files?: TakeFiles, images = 0, burst = false): TakePrice | null => {
     const withClip = billsClip(videoModelSpec(model)) && Boolean(files?.hasClip);
-    const rate = listRate(model, { seconds, silent: isSilent(model, filming, burst), withClip });
+    const rate = listRate(model, { seconds, silent: isSilent(model, filming, burst), withClip, withAudio: files?.sendsAudio || (files?.hasAudio && Boolean(videoModelSpec(model)?.audio)) });
     return rate && takePrice({ spec: videoModelSpec(model), usdPerSecond: rate.unitCost, resolution: chosenResolution(model, filming), images, clipSeconds: withClip ? files?.videoSeconds ?? null : undefined, ...filmingTakeLength(model, seconds, files) });
 };
 

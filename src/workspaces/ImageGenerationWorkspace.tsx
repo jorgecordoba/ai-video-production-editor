@@ -18,6 +18,9 @@ import type { RelightSettings } from '../utils/relight';
 import { LibraryAsset, useLibraryAssets } from '../hooks/useLibraryAssets';
 import { useLivePage } from '../mcp/livePage';
 import { ImageModelPicker } from './imageGen/ImageModelPicker';
+import { PriceCompare } from '../components/PriceCompare';
+import { imagePriceOptions, imageSizeOfModel } from '../utils/imagePriceOptions.ts';
+import { priceSummary, type PriceOption } from '../utils/cheaperModels.ts';
 import { PresetMiniTiles } from './imageGen/PresetMiniTiles';
 import { ReferenceTray, type ReferencePickSource } from './imageGen/ReferenceTray';
 import { findImageEditVariant, formatAspectRatio, resolveSupportedAspectRatio, runningJobCount } from './imageGen/imageGenModelUtils';
@@ -31,7 +34,7 @@ import { imageWorkspacePrice } from '../utils/imageWorkspacePrice';
 import { usePricesVersion } from '../hooks/usePricesVersion';
 import { generateImage } from '../services/imageGenerationDispatch.ts';
 import { ASPECT_RATIOS, MODEL_ASPECT_RATIOS, MODEL_REFERENCE_LIMITS, dispatchedImageModel, imagePageJob, type AspectRatioOption, type ImageModelId } from './imageGen/imageJob.ts';
-import { estimateRunwayImageCost, isRunwayImageModel, RUNWAY_IMAGE_MODEL_IDS, RUNWAY_IMAGE_SPECS, runwayImageOutputLabel, runwayImageSizeFor, runwayImageSizes } from '../services/runwayImageRequest';
+import { estimateRunwayImageCost, runwayImagePriceDate, isRunwayImageModel, RUNWAY_IMAGE_MODEL_IDS, RUNWAY_IMAGE_SPECS, runwayImageOutputLabel, runwayImageSizeFor, runwayImageSizes } from '../services/runwayImageRequest';
 import { providerJobs } from '../services/providerTasks';
 import { RUNWAY_CREDITS_USAGE_MODEL } from '../services/runwayVideoPricing';
 import { formatSmartModelEta, routeSmartModel, type SmartModelCandidate, type SmartModelRoute } from '../utils/smartModelRouter';
@@ -1018,6 +1021,8 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
     return characterReferences.flatMap((char) => (char.imageUrl && tags.has(`@${char.name.replace(/\s+/g, '').toLowerCase()}`) ? [{ url: char.imageUrl }] : []));
   }, [finalPrompt, characterReferences]);
   const sentReferenceCount = supportsReferences ? Math.min(new Set([...activeReferences, ...taggedCharacters].map(({ url }) => url)).size, referenceLimit) : 0;
+  // All there are to send: a model that takes them sends them, whatever the one of now does.
+  const offeredReferenceCount = new Set([...activeReferenceSource, ...taggedCharacters].map(({ url }) => url)).size;
   const currentPrices = usePricesVersion();
   const imageHost = resolveImageModelHost(modelId, liveImageModelEnv({ geminiReplicateFallback: true })).host;
   // The provider's price for this size and these references (#73); null: the cost rate below is used.
@@ -1072,6 +1077,35 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
     const listPrice = imageWorkspacePrice(id, { imageSize: '1K', aspectRatio: '16:9', images: 0, host });
     const estimate = imageCostEstimate(costRates, pricing, listPrice?.usd, 1);
     return estimate && { estimate, title: listPrice && estimate.rate.priceDate !== 'user' ? imagePriceTitle(listPrice) : rateTitle(estimate.rate) };
+  };
+  /** The same image with every model that can make it, by the list prices (#285). */
+  const priceOptions = imagePriceOptions(modelId, modelOptions, {
+    env: liveImageModelEnv({ geminiReplicateFallback: true }),
+    sends: (id) => {
+      const limit = MODEL_REFERENCE_LIMITS[id as ImageModelId] || 0;
+      const needsOne = /-edit(-fal)?$/.test(id) || id === 'firered' || id === 'z-turbo-img2img' || (isRunwayImageModel(id) && Boolean(RUNWAY_IMAGE_SPECS[id].minReferences));
+      return !MODEL_ASPECT_RATIOS[id as ImageModelId]?.includes(effectiveAspectRatio) || (needsOne && offeredReferenceCount === 0) ? null : Math.min(limit, offeredReferenceCount);
+    },
+    modelOf: (id) => dispatchedImageModel(id as ImageModelId),
+    sizeOf: (id) => imageSizeOfModel(dispatchedImageModel(id as ImageModelId), imageSize, effectiveAspectRatio),
+    priceOf: (id, host, images) => {
+      if (isRunwayImageModel(id)) {
+        const { usd, credits } = estimateRunwayImageCost(id, imageSize, effectiveAspectRatio, images);
+        return { usd, credits, priceDate: runwayImagePriceDate(id) };
+      }
+      const pricing = imagePricingOn(id as ImageModelId, host);
+      const isWithLora = supportsLora && Boolean(loraUrl.trim());
+      if (!pricing || isLocalModel(id as ImageModelId) || (isWithLora && (id === 'z-image' || id === 'z-turbo'))) return null;
+      const size = isRunwayImageModel(id) ? imageSize : imageSizeFor(dispatchedImageModel(id as ImageModelId), imageSize);
+      const list = imageWorkspacePrice(id, { imageSize: size, aspectRatio: effectiveAspectRatio, images, host });
+      const estimate = imageCostEstimate(listRates, pricing, list?.usd, fallbackSizeUnits(id, size));
+      return estimate && { usd: estimate.providerUsd, priceDate: list?.updatedAt ?? estimate.rate.priceDate };
+    },
+  });
+  const takeOtherModel = ({ id }: PriceOption) => {
+    const before = { modelId, imageSize, appliedSmartRoute };
+    handleModelChange(id as ImageModelId);
+    return () => { setModelId(before.modelId); setImageSize(before.imageSize); setAppliedSmartRoute(before.appliedSmartRoute); };
   };
   const modelPriceTitle = (id: string) => (id === 'auto' ? AUTO_PRICE_NOTE : modelPrice(id)?.title);
   const modelPriceHint = (id: string) => {
@@ -2772,6 +2806,7 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
         ...(negativePrompt.trim() ? [`Negative prompt: ${negativePrompt.trim()}`] : []),
       ],
       sendsKey: [activeReferences, moodboard, taggedCharacters].map((items) => items.map(({ url }) => addressNumber(url))),
+      priceComparison: priceSummary(priceOptions),
       // With the style and the camera of the page.
       ...(finalPrompt.trim() ? { promptSent: [`Prompt: ${finalPrompt}`] } : {}),
       references: contextReferences.map(({ id, url, name }, index) => ({ id, name, url: url.startsWith('blob:') || url.startsWith('data:') ? 'local file' : url, used: supportsReferences && index < referenceLimit })),
@@ -3004,6 +3039,7 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
                           referenceCount={contextReferences.length}
                           priceHint={modelPriceHint}
                           priceTitle={modelPriceTitle}
+                          prices={priceOptions}
                           hostGroup={(list, selected) => groupImageModelsByHost(list, selected, liveImageModelEnv({ geminiReplicateFallback: true }))}
                         />
                         {selectedModelOption?.goodFor && (
@@ -3170,6 +3206,8 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
                         </span>
                       </div>
                       {projectRateNote(generationCostEstimate, listCostEstimate) && <p className="mt-1 text-[11px] app-muted" data-automation-id="image-gen.rate-note">{projectRateNote(generationCostEstimate, listCostEstimate)}</p>}
+                      <div className="mt-2"><PriceCompare options={priceOptions} page="image" isImage isPro={!simple} onUse={takeOtherModel}
+                        about={sentReferenceCount ? `${sentReferenceCount} reference${sentReferenceCount === 1 ? '' : 's'}` : ''} /></div>
                       {status && (
                         <div className="mt-2 text-xs text-gray-300" data-automation-id="image-gen.status">{status}</div>
                       )}

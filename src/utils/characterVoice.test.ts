@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   RUNWAY_PRESET_VOICES,
-  buildRunwaySpeechBody,
+  buildRunwaySpeechBody, RUNWAY_TTS_MODELS,
   characterVoicePatch,
   describeVoice,
   estimateRunwaySpeechCredits,
@@ -64,4 +64,8 @@ test('voice lists from both providers', () => {
   ]);
   assert.equal(runway.length, 3 + RUNWAY_PRESET_VOICES.length);
   assert.deepEqual(runway[3], { provider: 'runway', id: 'Maya', kind: 'preset', name: 'Maya', status: 'ready' });
+});
+
+test('the longest text of each voice model of Runway is the one of its guide (#284)', () => {
+  assert.deepEqual(Object.fromEntries(RUNWAY_TTS_MODELS.map(({ id, maxChars }) => [id, maxChars])), { eleven_v4: 2500, eleven_v4_turbo: 2500, eleven_v3: 5000, eleven_multilingual_v2: 1000 });
 });

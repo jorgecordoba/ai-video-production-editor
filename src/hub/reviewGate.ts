@@ -57,6 +57,9 @@ const createReviewGate = () => {
 
 export const reviewGate = createReviewGate();
 
+/** Shots whose review closes only to open again with another model (#285): that no is not a cancelled filming. */
+export const shotsAskedAgain = new Set<number>();
+
 // Shot → what the user approved for its render (references left out, the model), carried into
 // the one reverse-angle re-render that render may queue (#33). `project`: getProjectSession() when it was approved.
 export const pendingReverseRendersRef: { current: Map<number, { excludedUrls: string[]; model: ReferenceImageModel; project: number }> } = { current: new Map() };

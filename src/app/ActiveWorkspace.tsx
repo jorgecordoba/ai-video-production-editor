@@ -225,7 +225,7 @@ export const ImagePage = observer(function ImagePage() {
 
 export const VideoPage = observer(function VideoPage() {
     const { storyBible, mediaItems, references, shotPrompts, videoRunwayPendingTasks } = projectStore.get();
-    const { apiKeyReady, recentProjects, projectPath, videoGenSeed, apiKeysRevision } = app.get();
+    const { apiKeyReady, recentProjects, projectPath, videoGenSeed, apiKeysRevision, uiMode } = app.get();
     void apiKeysRevision; // its prices are those of the provider the keys and Settings choose
     const sessionWriters = getSessionWriters();
     const effectiveCostRates = getEffectiveCostRates();
@@ -242,6 +242,7 @@ export const VideoPage = observer(function VideoPage() {
             currentProjectPath={projectPath}
             costRates={effectiveCostRates}
             listRates={getListRates()}
+            uiMode={uiMode}
             seedImage={videoGenSeed}
             onConsumeSeed={() => setVideoGenSeed(null)}
             runwayPendingTasks={videoRunwayPendingTasks}

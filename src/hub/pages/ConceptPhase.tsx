@@ -8,7 +8,10 @@ import { ConceptTabs } from './concept/ConceptTabs.tsx';
 import type { ReferenceImageModel } from '../models.ts';
 import { MagicWandIcon } from '../../components/icons';
 import { ModelPicker } from '../../components/ModelPicker';
-import { estimateRunwayImageCost, isRunwayImageModel, RUNWAY_IMAGE_SPECS, runwayImageSizeFor, runwayImageSizes } from '../../services/runwayImageRequest';
+import { app } from '../../app/appState.ts';
+import { PriceCompare } from '../../components/PriceCompare';
+import { chooseImageModel, getImagePricesOfBar, takeImageModel } from '../imagePricesOfModels.ts';
+import { estimateRunwayImageCost, isRunwayImageModel, RUNWAY_IMAGE_SPECS, runwayImageSizes } from '../../services/runwayImageRequest';
 import { groupImageModelsByHost } from '../../utils/imageModelHosts';
 import { imageSizeControl, imageSizeFor, imageSizeName, imageSizesOf } from '../../utils/storyboardImageReview';
 import { liveImageModelEnv } from '../../services/modelAvailability';
@@ -21,7 +24,6 @@ import {
     hub,
     setImageSize,
     setReferenceAspectRatio,
-    setReferenceImageModel,
     setReferenceLoraScale,
     setReferenceLoraUrl,
     setSkipImageReview,
@@ -48,6 +50,8 @@ export const ConceptPhase = observer(function ConceptPhase() {
     const { references } = projectStore.get();
     const imagesMissing = references.filter((ref) => !ref.imageUrl).length;
     const price = projectImagePrice(referenceImageModel, referenceAspectRatio, 0);
+    const prices = getImagePricesOfBar();
+    const { uiMode } = app.get();
     // Runway charges some models for the images that are sent too (#34).
     const paysReferences = isRunwayImageModel(referenceImageModel) && RUNWAY_IMAGE_SPECS[referenceImageModel].credits(imageSize, 1, '1:1').credits > RUNWAY_IMAGE_SPECS[referenceImageModel].credits(imageSize, 0, '1:1').credits;
     return (
@@ -65,12 +69,8 @@ export const ConceptPhase = observer(function ConceptPhase() {
                     <ModelPicker
                         options={REFERENCE_MODEL_OPTIONS}
                         value={referenceImageModel}
-                        onChange={(id) => {
-                            if (!isRunwayImageModel(id)) setImageSize(imageSizeFor(id, imageSize));
-                            // A size the Runway model has no price for becomes the largest it has (#34).
-                            if (isRunwayImageModel(id)) setImageSize(runwayImageSizeFor(id, imageSize));
-                            setReferenceImageModel(id);
-                        }}
+                        onChange={chooseImageModel}
+                        prices={prices}
                         group={(list, selected) => groupImageModelsByHost(list, selected, liveImageModelEnv())}
                         testId="concept-model-picker"
                         minWidthClass="min-w-0"
@@ -91,7 +91,9 @@ export const ConceptPhase = observer(function ConceptPhase() {
                             ) : imageSizesOf(referenceImageModel).map((size) => <option key={size} value={size}>{imageSizeName(referenceImageModel, size)}</option>)}
                         </select>
                     )}
-                    {price?.label && <span className="concept-bar__price" title={imagePriceTitle(price)} data-testid="concept-image-price">{price.label}{price.usd ? ' / image' : ''}{paysReferences ? ' + references' : ''}</span>}
+                    <PriceCompare options={prices} page="concept" isImage isPro={uiMode === 'pro'} about="with no images to follow" isButtonOnly onUse={takeImageModel}>
+                        {price?.label && <span className="concept-bar__price" title={[imagePriceTitle(price), prices.current && 'Click to compare prices.'].filter(Boolean).join('\n')} data-testid="concept-image-price">{price.label}{price.usd ? ' / image' : ''}{paysReferences ? ' + references' : ''}</span>}
+                    </PriceCompare>
                 </div>
                 {isPartShown(skipImageReview) && <label className="concept-bar__part concept-bar__check" title="Before Generate and Generate again on a card: the model, the text, the images and the price are shown, and it asks. Batch always shows them.">
                     <input type="checkbox" checked={!skipImageReview} onChange={(event) => setSkipImageReview(!event.target.checked)} data-testid="concept.review-before-generate" />

@@ -47,7 +47,7 @@ import { unsavedDeliveries } from '../utils/runwayTaskJournal';
 import { takesOf, withVideoVersions } from '../utils/shotTakes';
 import { rememberStart } from '../state/store.ts';
 import { formatShotLabel, getPreviousShotMap } from './scenes.ts';
-import { reviewGate } from './reviewGate.ts';
+import { reviewGate, shotsAskedAgain } from './reviewGate.ts';
 import { measureTake, ownClip } from './takeFiles.ts';
 import { filmingCostLabel, filmingPriceTitle, resolveShotFilmingSettings, shotFilmingDurationSeconds } from './filmingSettings.ts';
 import {
@@ -93,7 +93,7 @@ import { assertVideoModelRuns } from './filmShotChecks.ts';
  * review: a user click on Film/Re-Film: the review panel opens before the paid render unless
  * "don't ask again" is set for the project. Batches and agents do not open it.
  */
-export const handleGenerateShotVideo = async (shotNumber: number, opts: { confirmUncollected?: boolean; review?: boolean; omniWarningSeen?: boolean } = {}): Promise<boolean> => {
+export const handleGenerateShotVideo = async (shotNumber: number, opts: { confirmUncollected?: boolean; review?: boolean | 'always'; omniWarningSeen?: boolean } = {}): Promise<boolean> => {
     const { shotPrompts, storyBible, references } = projectStore.get();
     const { useGeminiContextMemory, useFilmingContinuityAutoRefine, skipFilmingReview } = hub.get();
     const { projectPath } = app.get();
@@ -194,7 +194,7 @@ export const handleGenerateShotVideo = async (shotNumber: number, opts: { confir
         const veoElementsHint = videoModel.startsWith('veo-') ? asStarted(() => buildVeoElementsHintForShot(shot, filming)) : '';
         // Gemini Omni Flash (#71): context memory adds no image without a review that shows it (Film all, agents),
         // and never turns a frames-only take into the undocumented mix of frames and references.
-        const omniOwnImagesOnly = videoModel === GEMINI_OMNI_FLASH_MODEL && (!opts.review || skipFilmingReview
+        const omniOwnImagesOnly = videoModel === GEMINI_OMNI_FLASH_MODEL && (!opts.review || (skipFilmingReview && opts.review !== 'always')
             || (Boolean(referenceImageUrl) && !asStarted(() => selectShotFilmingImages(shot, filming)).some((image) => !image.isStartFrame)));
         let filmingContextImageSuggestions: NonNullable<ShotPrompt['contextReferences']> = [];
         let filmingContextVideoSuggestions: Array<{ videoUrl: string; name: string; similarityScore?: number }> = [];
@@ -395,7 +395,7 @@ export const handleGenerateShotVideo = async (shotNumber: number, opts: { confir
         const omniWarningFor = (text: string) => (videoModel === GEMINI_OMNI_FLASH_MODEL ? geminiOmniAudioWarning({ attached: omniAudio, prompt: text }) : null);
         const omniWarning = omniWarningFor(finalTextFor(videoModel, firstPassPrompt));
         const sentWith = (model: FilmingVideoModel) => [...sentImagesFor(model), ...(shot.motionReferenceUrl && sentMotionReferencesFor(model).length ? [{ url: shot.motionReferenceUrl }] : [])], ageProblem = asStarted(() => ageProblemInShot(shot, () => [videoModel, approvedModel ?? videoModel].flatMap(sentWith), klingMultiPrompt.map(({ prompt }) => prompt).join(' . ')));
-        const reviewRequested = Boolean(opts.review) && (!skipFilmingReview || Boolean(omniWarning));
+        const reviewRequested = Boolean(opts.review) && (!skipFilmingReview || opts.review === 'always' || Boolean(omniWarning));
         const unseenWarning = geminiOmniUnseenWarning(omniWarning, reviewRequested || Boolean(opts.omniWarningSeen)) || ageProblem(finalTextFor(videoModel, firstPassPrompt));
         if (unseenWarning) throw new Error(unseenWarning);
         if (reviewRequested) {
@@ -447,9 +447,9 @@ export const handleGenerateShotVideo = async (shotNumber: number, opts: { confir
                 motionReferences: sentMotionReferencesFor(activeForReview),
                 boundElements: [],
                 extraPasses: shouldAutoRefineFilmingContinuity ? FILMING_CONTINUITY_AUTO_REFINE_MAX_ATTEMPTS - 1 : 0,
-                costPerTake: asStarted(() => filmingCostLabel(activeForReview, filming, secondsFor(activeForReview), runwayImageCount(reviewImages), Boolean(burstPrompt), take.files)),
-                costTitle: asStarted(() => filmingPriceTitle(activeForReview, filming, Boolean(burstPrompt))),
-                costFor: (excludedUrls) => asStarted(() => filmingCostLabel(activeForReview, filming, secondsFor(activeForReview), runwayImageCount(reviewImages.filter((image) => image.kind !== 'reference' || !excludedUrls.includes(image.url)), excludedUrls), Boolean(burstPrompt), take.files)),
+                costPerTake: asStarted(() => filmingCostLabel(activeForReview, filming, secondsFor(activeForReview), runwayImageCount(reviewImages), Boolean(burstPrompt), { ...take.files, sendsAudio: sentAudioFor(activeForReview).sent.length > 0 })),
+                costTitle: asStarted(() => filmingPriceTitle(activeForReview, filming, Boolean(burstPrompt))), take: { shotNumber, model: activeForReview, filming, seconds: burstPrompt ? 5 : Number(videoDurationSeconds) || 5, images: reviewImages, files: take.files, hasClip: sentMotionReferencesFor(activeForReview).length > 0, isBurst: Boolean(burstPrompt), audioUrls: sentAudioFor(activeForReview).sent.map(({ url }) => url), aspectRatio: asStarted(() => resolveFilmingDeliveryAspectRatio(filming)) || asStarted(() => resolveShotEffectiveAspectRatio(shot)) },
+                costFor: (excludedUrls) => asStarted(() => filmingCostLabel(activeForReview, filming, secondsFor(activeForReview), runwayImageCount(reviewImages.filter((image) => image.kind !== 'reference' || !excludedUrls.includes(image.url)), excludedUrls), Boolean(burstPrompt), { ...take.files, sendsAudio: sentAudioFor(activeForReview).sent.some(({ url }) => !excludedUrls.includes(url)) })),
                 notes: [
                     ...contextMemoryNote(filmingContextImageSuggestions, reviewImages),
                     ...(filmingContinuityAnchors.length ? [`Continuity anchors added to the text: ${filmingContinuityAnchors.join(', ')}.`] : []),
@@ -464,7 +464,7 @@ export const handleGenerateShotVideo = async (shotNumber: number, opts: { confir
             const approval = sameProject() ? await reviewGate.ask(request) : null;
             if (!approval) {
                 updatePendingTasks(prev => prev.map(s => s.shot === shotNumber ? { ...s, isFilming: false } : s));
-                if (sameProject()) pushUiStatus(`Shot ${asStarted(() => formatShotLabel(shot))}: filming cancelled, no video was rendered.`);
+                if (!shotsAskedAgain.delete(shotNumber) && sameProject()) pushUiStatus(`Shot ${asStarted(() => formatShotLabel(shot))}: filming cancelled, no video was rendered.`);
                 return false;
             }
             approvedModel = activeForReview;

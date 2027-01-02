@@ -5,7 +5,7 @@
  * on Replicate when Google models run through Replicate. This follows the one dispatch
  * (services/imageGenerationDispatch.ts), what each page asks of it, and the services it calls.
  */
-import { applyModelToggles, groupModels, needsKey, removedHost, runnableModels, type GroupedModels, type HostResolution, type ModelEnv, type PickerOption } from './modelHosts.ts';
+import { applyModelToggles, groupModels, needsKey, removedHost, runnableModels, type GroupedModels, type HostResolution, type KeyedHost, type ModelEnv, type ModelHost, type PickerOption } from './modelHosts.ts';
 
 export type ImageHostEnv = ModelEnv & {
     /**
@@ -67,6 +67,12 @@ export const routeImageModelHost = (modelId: string, env: ImageHostEnv): HostRes
     // Unknown id: Project Hub's last branch is Gemini (Nano Banana).
     if (env.googleProvider === 'replicate') return needsKey('replicate', env);
     return needsKey('gemini', env);
+};
+
+/** The other provider of a model that a setting moves between two. */
+export const switchableImageHost = (modelId: string, host: ModelHost): KeyedHost | null => {
+    if (BYTEDANCE_SWITCHABLE.has(modelId)) return host === 'byteplus' ? 'fal' : 'byteplus';
+    return GOOGLE_ON_REPLICATE.has(modelId) ? (host === 'replicate' ? 'gemini' : 'replicate') : null;
 };
 
 /** The route above, then the user's provider and model switches (Settings → Models). */

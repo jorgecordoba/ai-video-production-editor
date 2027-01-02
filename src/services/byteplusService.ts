@@ -1,3 +1,4 @@
+import { getBytePlusApiKey } from './bytePlusChoice.ts';
 import { providerResult } from '../utils/providerMedia.ts';
 import { httpError } from './providerTasks.ts';
 import { submitPaid } from './paidSubmit.ts';
@@ -20,46 +21,14 @@ import { startTask } from './taskCenter';
  * console. The API sends no CORS header for Authorization: the local server asks it for the page.
  */
 
-export const BYTEPLUS_API_KEY_STORAGE_KEY = 'byteplus_api_key';
+export * from './bytePlusChoice.ts';
 export const BYTEPLUS_BASE_URL = 'https://ark.ap-southeast.bytepluses.com/api/v3';
-export const BYTEDANCE_PROVIDER_PREFERENCE_KEY = 'bytedance_provider_preference_v1';
-
-export type ByteDanceProviderPreference = 'auto' | 'fal' | 'byteplus';
 
 export const BYTEPLUS_MODELS = {
   SEEDREAM_55: 'dola-seedream-5-5-261028',
   SEEDREAM_50_PRO: 'dola-seedream-5-0-pro-260628',
   SEEDANCE_25: 'dreamina-seedance-2-5-260628',
 } as const;
-
-export const getBytePlusApiKey = (): string | null => {
-  try { return localStorage.getItem(BYTEPLUS_API_KEY_STORAGE_KEY); } catch { return null; }
-};
-export const hasBytePlusApiKey = () => Boolean((getBytePlusApiKey() || '').trim());
-
-export const getByteDanceProviderPreference = (): ByteDanceProviderPreference => {
-  try {
-    const raw = localStorage.getItem(BYTEDANCE_PROVIDER_PREFERENCE_KEY);
-    return raw === 'fal' || raw === 'byteplus' ? raw : 'auto';
-  } catch { return 'auto'; }
-};
-export const setByteDanceProviderPreference = (value: ByteDanceProviderPreference) => {
-  try { localStorage.setItem(BYTEDANCE_PROVIDER_PREFERENCE_KEY, value); } catch { /* ignore */ }
-};
-
-const hasFalKey = () => { try { return Boolean(localStorage.getItem('fal_api_key')); } catch { return false; } };
-
-/**
- * Seedream and Seedance exist on fal and on BytePlus. "auto" keeps fal when a fal key
- * is set and falls back to BytePlus otherwise.
- */
-export const shouldUseBytePlus = (): boolean => {
-  if (!hasBytePlusApiKey()) return false;
-  const preference = getByteDanceProviderPreference();
-  if (preference === 'byteplus') return true;
-  if (preference === 'fal') return false;
-  return !hasFalKey();
-};
 
 const authHeaders = () => {
   const key = (getBytePlusApiKey() || '').trim();

@@ -707,7 +707,9 @@ const checks = async (theme) => {
     const price = page.locator('[data-automation-id="video-gen.cost"]');
     assert.match(await price.textContent(), /\$\d/);
     assert.match(await price.getAttribute('title'), /Price (updated|checked)/);
-    assert.equal(await page.locator('main').getByText(/\$\d+\.\d\d/).count(), 1, 'the price is on the page more than once');
+    // The line under it has the price of another provider (#285).
+    const isPrice = page.locator('main').getByText(/\$\d+\.\d\d/);
+    assert.equal(await isPrice.count() - await page.locator('main [data-testid="price-hint"]').getByText(/\$\d+\.\d\d/).count(), 1, 'the price is on the page more than once');
     await page.locator('[data-automation-id="burst-frame.toggle"] input').check();
     await see('video');
 

@@ -1,4 +1,5 @@
 
+import type { SettingsPlace } from './settingsPlace.ts';
 import { STARTUP_PAGES } from '../config/workspaceNav';
 import React, { useState, useEffect, useRef } from 'react';
 import { useDialogKeys } from './useDialogKeys';
@@ -46,6 +47,8 @@ type StartupPreferences = {
 interface ApiKeyModalProps {
     onKeySelected: () => void;
     onClose?: () => void;
+    /** Opens at this key. */
+    place?: SettingsPlace | null;
     /** Given when the Local AI page is not in the sidebar (#216). */
     onOpenLocalAi?: () => void;
     shortcuts?: ShortcutMap;
@@ -65,6 +68,7 @@ const modelTogglesHint = () => {
 };
 
 const ApiKeyModal: React.FC<ApiKeyModalProps> = ({
+    place,
     onKeySelected,
     onClose,
     onOpenLocalAi,
@@ -337,7 +341,15 @@ const ApiKeyModal: React.FC<ApiKeyModalProps> = ({
     const canLeave = () => !hasUnsaved() || window.confirm('Close Settings without saving your changes?');
     const close = onClose && (() => { if (canLeave()) onClose(); });
     const box = useDialogKeys<HTMLDivElement>(close);
-    const [showAllProviders, setShowAllProviders] = useState(false);
+    const [showAllProviders, setShowAllProviders] = useState(Boolean(place));
+    useEffect(() => {
+        const row = place && box.current?.querySelector<HTMLElement>(`[data-provider="${CSS.escape(place.provider)}"]`);
+        const choice = place?.isRoute && row?.querySelector<HTMLElement>('.settings-provider__extra :is(select, button[aria-pressed="true"])');
+        const field = choice || row?.querySelector<HTMLElement>('input');
+        if (!row || !field) return;
+        row.scrollIntoView({ block: 'center' });
+        if (!document.querySelector('[data-testid="backend-question"]')) field.focus({ preventScroll: true });
+    }, [place]);
     const [localAgents, setLocalAgents] = useState<LocalAgentInfo[]>([]);
     const refreshLocalAgents = () => { if (isLocalAgentsAvailable()) listLocalAgents().then(setLocalAgents); };
     useEffect(() => { refreshLocalAgents(); }, []);
@@ -378,7 +390,7 @@ const ApiKeyModal: React.FC<ApiKeyModalProps> = ({
     const renderProvider = (row: ProviderRow) => {
         const has = row.value.trim().length > 0;
         return (
-            <div key={row.id} className={`settings-provider ${has ? 'settings-provider--on' : ''}`}>
+            <div key={row.id} data-provider={row.id} className={`settings-provider ${has ? 'settings-provider--on' : ''}`}>
                 <div className="settings-provider__head">
                     <div className="settings-provider__name">
                         <span className={`settings-provider__dot ${has ? 'settings-provider__dot--on' : ''}`} aria-hidden="true" />

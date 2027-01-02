@@ -1,7 +1,7 @@
-import type { CostRate, CostSettings, UsageLedger } from '../types';
-import { runwayCreditCostRates, runwayVideoCostRates } from '../services/runwayVideoPricing';
-import { GEMINI_OMNI_RESOLUTIONS, geminiOmniDefaultUsdPerSecond, geminiOmniRateModel } from '../services/geminiOmniVideo';
-import { VIDEO_MODELS, videoModelRates } from '../services/videoModels';
+import type { CostRate, CostSettings, UsageLedger } from '../types.ts';
+import { runwayCreditCostRates, runwayVideoCostRates } from '../services/runwayVideoPricing.ts';
+import { GEMINI_OMNI_RESOLUTIONS, geminiOmniDefaultUsdPerSecond, geminiOmniRateModel } from '../services/geminiOmniVideo.ts';
+import { VIDEO_MODELS, videoModelRates } from '../services/videoModels.ts';
 
 /**
  * Default cost rates are the providers' own prices, with nothing added (review 6, L10).

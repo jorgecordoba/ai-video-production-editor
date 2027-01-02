@@ -398,6 +398,10 @@ What an old project holds of those parts is not shown, but every save keeps it.
 - **No billing margin.** Upstream adds 2% to every cost for its hosted service with managed keys.
   With your own keys nobody charges it, so estimates now show the provider's price. Saved rates
   that still equal upstream's defaults are corrected. Rates you edited are kept.
+- **The same for less.** Under a price, a line says when the same model costs less at another provider, and *Compare prices*
+  lists every model that can make the same take or image: with the keys you have, and apart with the ones you do not.
+  Nothing changes until you click. The lists of models have prices and can be sorted by them. Settings › Models turns the
+  lines off.
 - Runway and MachGen usage on your own key is no longer charged to the hosted balance.
 
 ### Pickers
@@ -450,7 +454,7 @@ What an old project holds of those parts is not shown, but every save keeps it.
 - A media file made to deceive could make FFmpeg open other files ([#145](https://github.com/jorgecordoba/ai-video-production-editor/issues/145)): do not import playlists from people you do not know.
 - Undo does not cover changes of the script ([#53](https://github.com/jorgecordoba/ai-video-production-editor/issues/53)).
 - The LoRA trainer makes LoRAs for FLUX, which no model of the app takes now.
-- The Seedance 480p draft rate (20 credits/s) is an assumption. Kling 4.0 4K and HDR are not offered: Runway lists no price for them.
+- The Seedance 480p draft rate (20 credits/s) is an assumption. Kling 4.0 HDR is not offered: Runway lists no price for it.
 - Runway voice samples over 5 MB are not supported.
 - Settings → Models: tools that always use one fixed model (inpaint, relight, Storyboard Burst) follow only the provider switch.
 

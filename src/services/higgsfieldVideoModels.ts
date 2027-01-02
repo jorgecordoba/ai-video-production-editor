@@ -1,5 +1,6 @@
 /** Higgsfield hosts many of the fal models, with its own names for some inputs (`request.higgsfield`), and its own prices. */
-import { buildSchemaVideoInput, higgsfieldRate, videoModelRate, videoModelSpec, type SchemaVideoOptions, type Take, type VideoModelSpec } from './videoModels.ts';
+import { shouldUseBytePlus } from './bytePlusChoice.ts';
+import { VIDEO_MODELS, buildSchemaVideoInput, higgsfieldRate, videoModelRate, videoModelRates, videoModelSpec, type SchemaVideoOptions, type Take, type VideoModelSpec } from './videoModels.ts';
 
 export const HIGGSFIELD_API_KEY_STORAGE_KEY = 'higgsfield_api_key';
 const VIDEO_PROVIDER_PREFERENCE_KEY = 'video_provider_preference_v1';
@@ -33,9 +34,17 @@ export const resolveCatalogProvider = (modelId: string): 'fal' | 'higgsfield' =>
   return stored('fal_api_key') ? 'fal' : 'higgsfield';
 };
 
-/** The price row of a take where it will really go. Undefined: that provider's price is not known. */
-export const videoTakeRate = (spec: VideoModelSpec, take: Take = {}) =>
-  (spec.request?.higgsfield && resolveCatalogProvider(spec.id) === 'higgsfield' ? higgsfieldRate(spec, take) : videoModelRate(spec, take));
+/** The price row of a take on one of the providers of a model. Undefined: its price there is not known, and the one of another is not its price. */
+export const videoRateOn = (spec: VideoModelSpec, host: string, take: Take = {}) => {
+  if (host === 'higgsfield') return higgsfieldRate(spec, take);
+  if (host === 'byteplus') return VIDEO_MODELS.flatMap(videoModelRates).find(({ id }) => id === 'byteplus-seedance-25');
+  return videoModelRate(spec, take);
+};
+/** Seedance 2.5 with a clip or sound to follow: fal films it, also when BytePlus is chosen. */
+export const staysOnFal = ({ withClip, withAudio }: Take): boolean => Boolean(withClip || withAudio);
+/** The same where it will really go. */
+export const videoTakeRate = (spec: VideoModelSpec, take: Take = {}) => videoRateOn(spec,
+  spec.request?.higgsfield && resolveCatalogProvider(spec.id) === 'higgsfield' ? 'higgsfield' : spec.host === 'fal or byteplus' && shouldUseBytePlus() && !staysOnFal(take) ? 'byteplus' : 'own', take);
 
 export const buildHiggsfieldVideoInput = (modelId: string, prompt: string, options: SchemaVideoOptions) => {
   const spec = videoModelSpec(modelId);

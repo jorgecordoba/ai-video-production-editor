@@ -18,6 +18,7 @@ import type {
 } from '../types';
 import type { KeptProjectFields } from '../utils/unknownFields';
 import type { SkippedTake, TakeFailureDecision } from '../utils/shotTakes';
+import type { SettingsPlace } from '../components/settingsPlace.ts';
 import type { UIMode } from '../config/uiModes';
 import type { AutosaveSettings, ProjectHubPhase, ProjectSyncStatus, StartupPreferences } from './appConfig.ts';
 import { NO_KEPT_FIELDS } from '../utils/unknownFields';
@@ -42,6 +43,8 @@ import { createStore } from '../state/store.ts';
 export const app = createStore({
     showAbout: false,
     showSettings: false,
+    /** Where Settings opens, when something asked for one place of it. */
+    settingsPlace: null as SettingsPlace | null,
     showPricing: false,
     recentProjects: [] as RecentProject[],
     // Application State
@@ -154,7 +157,11 @@ export const app = createStore({
 });
 
 export const setShowAbout = app.setter('showAbout');
-export const setShowSettings = app.setter('showSettings');
+const setSettingsPlace = app.setter('settingsPlace');
+const setSettingsShown = app.setter('showSettings');
+export const setShowSettings = (shows: boolean) => { if (!shows) setSettingsPlace(null); setSettingsShown(shows); };
+/** Settings, at the key of one provider or at the models. */
+export const openSettingsAt = (place: SettingsPlace | null) => { setSettingsPlace(place); setSettingsShown(true); };
 export const setShowPricing = app.setter('showPricing');
 export const setRecentProjects = app.setter('recentProjects');
 export const setActiveWorkspace = app.setter('activeWorkspace');

@@ -12,6 +12,9 @@ import { getWriter, needsPrompt, writePrompts } from '../../promptWriting.ts';
 import { formatCinemascopeLabel } from '../../prompts/style.ts';
 import { getReferenceModelLabel } from '../../referenceModels.ts';
 import { hub } from '../../state.ts';
+import { app } from '../../../app/appState.ts';
+import { PriceCompare } from '../../../components/PriceCompare';
+import { pricesOfReferences, takeImageModel } from '../../imagePricesOfModels.ts';
 import { anglesRow, GROUPS } from '../../conceptBatchRows.ts';
 
 /** Second step: what is paid. */
@@ -50,6 +53,7 @@ export const BatchConfirm = observer(function BatchConfirm({ onEdit, onWrite }: 
                         </div>
                     ))}
                 </div>
+                {chosen.length > 0 && !making && <PriceCompare options={pricesOfReferences(chosen)} page="batch" isImage isInside isPro={app.get().uiMode === 'pro'} count={chosen.length} onUse={takeImageModel} onLeave={closeConceptBatch} />}
                 {problem && <div className="pk-alert pk-alert--danger" role="alert">{problem}</div>}
                 {empty.length > 0 && (
                     <div className="pk-alert pk-alert--warn batch-confirm__empty">

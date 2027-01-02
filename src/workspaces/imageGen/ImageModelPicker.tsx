@@ -2,6 +2,8 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { groupImageModels, matchesImageModelQuery, type ImageModelOptionLike } from './imageGenModelUtils.ts';
 import { BLOCKED_MARKS, type GroupedModels, type ModelHost } from '../../utils/modelHosts';
 import { useModelTogglesVersion } from '../../components/useModelTogglesVersion';
+import { CheaperWithKey, PriceSort, pricesById, sortedByPrice } from '../../components/pickerPrices';
+import { priceText, priceTitle as optionTitle, type PriceOptions } from '../../utils/cheaperModels.ts';
 
 export type ImageModelPickerOption = ImageModelOptionLike & { icon?: string };
 
@@ -16,6 +18,8 @@ type Props<T extends ImageModelPickerOption> = {
   priceHint?: (id: string) => string | null;
   /** Hover text of the price: whose it is and the day it was read. */
   priceTitle?: (id: string) => string | undefined;
+  /** What this image costs with each model that can make it: shown instead of `priceHint`, and to sort by (#285). */
+  prices?: PriceOptions | null;
   /**
    * Groups by the provider that runs each model and hides providers that cannot run (no key), like
    * the shared ModelPicker. Without it, models are grouped by family and all are listed.
@@ -35,11 +39,12 @@ const ModelIcon: React.FC<{ option: ImageModelPickerOption; size: 'sm' | 'md' }>
 };
 
 /** Searchable, grouped model picker for the Images page. */
-export function ImageModelPicker<T extends ImageModelPickerOption>({ options, value, onChange, referenceLimits, referenceCount, priceHint, priceTitle, hostGroup }: Props<T>) {
+export function ImageModelPicker<T extends ImageModelPickerOption>({ options, value, onChange, referenceLimits, referenceCount, priceHint, priceTitle, prices, hostGroup }: Props<T>) {
   const [open, setOpen] = useState(false);
   useModelTogglesVersion(); // re-render when Settings → Models changes
   const [query, setQuery] = useState('');
   const [highlight, setHighlight] = useState(0);
+  const [byPrice, setByPrice] = useState(false);
   const [hostFilter, setHostFilter] = useState<ModelHost | 'all'>('all');
   const rootRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -49,12 +54,18 @@ export function ImageModelPicker<T extends ImageModelPickerOption>({ options, va
   const byHost = hostGroup ? hostGroup(options, value) : null;
   const activeHost = byHost && hostFilter !== 'all' && byHost.groups.some((group) => group.host === hostFilter) ? hostFilter : 'all';
   const familyGroups = useMemo(() => groupImageModels(options, query), [options, query]);
-  const groups = byHost
+  const priceOf = pricesById(prices);
+  const groupsByHost = byHost
     ? byHost.groups
       .filter((group) => activeHost === 'all' || group.host === activeHost)
       .map((group) => ({ id: group.host, label: group.label, models: group.options.filter((option) => matchesImageModelQuery(option, query)) }))
       .filter((group) => group.models.length > 0)
     : familyGroups;
+  const isAuto = ({ id }: T) => id === 'auto';
+  const sorted = sortedByPrice(groupsByHost.flatMap((group) => group.models), priceOf);
+  const groups = prices && byPrice
+    ? [{ id: 'auto', label: 'Auto', models: sorted.filter(isAuto) }, { id: 'price', label: 'Lowest price first', models: sorted.filter((option) => !isAuto(option)) }].filter(({ models }) => models.length)
+    : groupsByHost;
   const hiddenCount = byHost ? byHost.hidden.reduce((sum, entry) => sum + entry.count, 0) : 0;
   const flat = groups.flatMap((group) => group.models);
 
@@ -70,7 +81,7 @@ export function ImageModelPicker<T extends ImageModelPickerOption>({ options, va
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
-  useEffect(() => { setHighlight(0); }, [query, activeHost]);
+  useEffect(() => { setHighlight(0); }, [query, activeHost, byPrice]);
 
   const choose = (option: T) => {
     onChange(option.id);
@@ -120,7 +131,7 @@ export function ImageModelPicker<T extends ImageModelPickerOption>({ options, va
       </button>
       {open && (
         <div
-          className="absolute top-full left-0 right-0 mt-2 z-30 app-menu border border-indigo-500/20 rounded-2xl shadow-2xl overflow-hidden"
+          className="absolute top-full left-0 right-0 mt-2 z-30 app-menu border border-indigo-500/20 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[min(70vh,560px)]"
           // Escape also works from the filter chips, not only from the search box.
           onKeyDown={(event) => { if (event.key === 'Escape' && event.target !== searchRef.current) { event.preventDefault(); setOpen(false); } }}
         >
@@ -151,7 +162,8 @@ export function ImageModelPicker<T extends ImageModelPickerOption>({ options, va
               ))}
             </div>
           )}
-          <div className="max-h-[420px] overflow-y-auto" role="listbox">
+          {prices && <PriceSort isByPrice={byPrice} onChange={setByPrice} />}
+          <div className="min-h-[9rem] max-h-[420px] overflow-y-auto" role="listbox">
             {byHost?.selectedUnavailable && (
               <div data-host="selected">
                 <div className="px-3 pt-3 pb-1 text-[10px] uppercase tracking-[0.18em] text-amber-300">Selected, cannot run</div>
@@ -171,7 +183,8 @@ export function ImageModelPicker<T extends ImageModelPickerOption>({ options, va
                 {group.models.map((option) => {
                   const index = flat.indexOf(option);
                   const isSelected = option.id === value;
-                  const price = priceHint?.(option.id);
+                  const here = priceOf.get(option.id);
+                  const price = here && here.host !== 'local' && here.usd !== null ? priceText(here) : byPrice && isAuto(option) ? 'price varies' : priceHint?.(option.id);
                   return (
                     <div
                       key={option.id}
@@ -187,7 +200,7 @@ export function ImageModelPicker<T extends ImageModelPickerOption>({ options, va
                         <div className="flex items-center gap-2 flex-wrap">
                           <span className="text-sm font-medium">{option.label}</span>
                           {referenceBadge(option.id)}
-                          {price && <span className="text-[10px] text-gray-500" title={priceTitle?.(option.id)}>{price}</span>}
+                          {price && <span className="text-[10px] text-gray-500" title={here && here.usd ? optionTitle(here) : priceTitle?.(option.id)}>{price}</span>}
                           {isSelected && <span className="text-[10px] text-indigo-300">✓</span>}
                         </div>
                         {option.goodFor && <div className="text-[11px] text-gray-400 leading-snug line-clamp-2">{option.goodFor}</div>}
@@ -198,6 +211,7 @@ export function ImageModelPicker<T extends ImageModelPickerOption>({ options, va
               </div>
             ))}
           </div>
+          {prices && <CheaperWithKey prices={prices} onLeave={() => setOpen(false)} />}
           {byHost && (hiddenCount > 0 || byHost.routeReasons.length > 0 || byHost.turnedOff > 0) && (
             <div className="px-3 py-2 text-[10px] text-gray-500 border-t border-white/5 space-y-0.5" data-automation-id="image-gen.model-picker.hidden">
               {hiddenCount > 0 && <div>{hiddenCount} model{hiddenCount === 1 ? '' : 's'} hidden: no API key for {byHost.hidden.map((entry) => entry.label).join(', ')}. Add keys in Settings → API keys.</div>}

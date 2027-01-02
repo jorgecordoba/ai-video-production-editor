@@ -32,7 +32,7 @@ export const videoLength = (spec: VideoModelSpec) => ({ supported: !spec.fixedLe
 
 const RATE_PROVIDERS = { fal: 'fal', 'fal or byteplus': 'fal', higgsfield: null, replicate: 'replicate', veo: 'gemini', gemini: 'gemini', xai: 'xai', machgen: 'machgen', 'sandai or wavespeed': 'sandai', local: null } as const;
 /** What decides the price per second of a take. */
-export type Take = { seconds?: number; /** Without sound. */ silent?: boolean; /** With a clip to follow. */ withClip?: boolean };
+export type Take = { seconds?: number; /** Without sound. */ silent?: boolean; /** With a clip to follow. */ withClip?: boolean; /** With sound to follow. */ withAudio?: boolean };
 
 /** The rows of a price: its own, and one more for each kind of take with another price per second. */
 const rowsOf = <R extends { id: string; model: string; label: string; unitCost: number }>(row: R, price: TakePrices): R[] => {

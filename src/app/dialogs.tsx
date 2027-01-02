@@ -156,9 +156,10 @@ export const OutsideFilesQuestion = observer(function OutsideFilesQuestion() {
 });
 
 export const SettingsWindow = observer(function SettingsWindow() {
-    const { shortcuts, autosaveSettings, startupPreferences, uiMode } = app.get();
+    const { shortcuts, autosaveSettings, startupPreferences, uiMode, settingsPlace } = app.get();
     return (
         <ApiKeyModal
+            place={settingsPlace}
             onKeySelected={() => {
                 setApiKeysRevision((value) => value + 1); // models and prices follow the keys and hosts saved there
                 setApiKeyReady(true);

@@ -1,4 +1,5 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { setShowsPriceSuggestions, showsPriceSuggestions, subscribeSuggestions } from '../services/priceSuggestions.ts';
 import { liveImageModelEnv, liveModelEnv } from '../services/modelAvailability';
 import { loadModelToggles, MODEL_TOGGLES_EVENT, MODEL_TOGGLES_STORAGE_KEY, registeredModelLists, saveModelToggles } from '../services/modelToggles';
 import { routeImageModelHost } from '../utils/imageModelHosts';
@@ -20,6 +21,7 @@ const ModelTogglesSettingsSection: React.FC = () => {
     const [toggles, setToggles] = useState<ModelToggles>(() => loadModelToggles());
     const [unsaved, setUnsaved] = useState(false);
     const [query, setQuery] = useState('');
+    const suggests = useSyncExternalStore(subscribeSuggestions, showsPriceSuggestions);
 
     useEffect(() => {
         const reload = () => setToggles(loadModelToggles());
@@ -85,6 +87,12 @@ const ModelTogglesSettingsSection: React.FC = () => {
                         <button type="button" className="edit-text-btn edit-text-btn--outline" onClick={() => update(() => ({ offHosts: [], offModels: [] }))} data-testid="settings-models-reset">Turn everything on</button>
                     </div>
                 )}
+            </div>
+            <div className="pk-card">
+                <label className="pk-switch">
+                    <span><span className="pk-card__title" style={{ display: 'block' }}>Show price suggestions</span><span className="pk-hint">A line under a price when the same take or image would cost less with another provider or model. Off: Compare prices is still there to open.</span></span>
+                    <input type="checkbox" checked={suggests} onChange={(event) => setShowsPriceSuggestions(event.target.checked)} data-testid="settings-price-suggestions" />
+                </label>
             </div>
             {shown.map((group) => {
                 const hostOn = !toggles.offHosts.includes(group.host);

@@ -4671,6 +4671,7 @@ body[data-theme="light"] :is(.toolbar-button, .edit-icon-btn, .edit-text-btn, .e
 /* Where it is narrow, what the fields show says what they are. */
 .phase-bar.concept-bar { container-type: inline-size; }
 @container (max-width: 1020px) { .concept-bar__label { display: none; } }
+.concept-bar__part > .price-link { align-self: center; padding: 0; text-decoration-style: dotted; }
 
 /* The window itself has the focus when it opens: a ring around all of it says nothing. */
 .app-modal[tabindex="-1"]:focus-visible { outline: none; }
@@ -4803,3 +4804,51 @@ body[data-theme="light"] :is(.toolbar-button, .edit-icon-btn, .edit-text-btn, .e
 .prompt-refiner__error {
   color: var(--app-danger);
 }
+
+/* The line under a price when the same costs less, and the list behind it (#285). */
+.price-hint { display: flex; flex-wrap: wrap; align-items: center; gap: 0.45rem 0.6rem; padding: 0.5rem 0.65rem; border: 1px solid var(--app-border); border-radius: 0.55rem; background: var(--app-card); color: var(--app-text); font-size: 0.75rem; }
+.price-hint--same { border-color: color-mix(in srgb, var(--app-success) 30%, transparent); background: color-mix(in srgb, var(--app-success) 9%, transparent); }
+.price-hint__text { flex: 1 1 180px; min-width: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.price-hint__save { color: var(--app-success); font-weight: 700; }
+.price-hint__actions { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; }
+.price-hint__close { width: 1.75rem; height: 1.75rem; border-radius: 0.4rem; color: var(--app-muted); font-size: 1rem; line-height: 1; }
+.price-hint__close:hover { background: var(--shell-hover); color: var(--app-text); }
+.price-link { align-self: flex-start; padding: 0.3rem 0.15rem; color: var(--app-muted); font-size: 0.72rem; font-weight: 600; text-decoration: underline; text-underline-offset: 2px; white-space: nowrap; }
+.price-link:hover { color: var(--app-text); }
+.price-compare__layer { position: fixed; inset: 0; z-index: 215; pointer-events: none; }
+.price-compare { display: flex; flex-direction: column; overflow: hidden; color: var(--app-text); font-size: 0.75rem; font-variant-numeric: tabular-nums; }
+.price-compare__layer .price-compare { position: fixed; width: 460px; border: 1px solid var(--app-border-strong); border-radius: 0.85rem; background: var(--app-panel); box-shadow: 0 18px 50px rgb(0 0 0 / 0.35); pointer-events: auto; }
+.price-compare__layer .price-compare--sheet { inset: auto 0.75rem 0.75rem; width: auto; max-height: 82vh; }
+.price-compare--inside { border: 1px solid var(--app-border); border-radius: 0.55rem; }
+.price-compare__head { display: flex; align-items: flex-start; justify-content: space-between; gap: 0.6rem; padding: 0.75rem 0.9rem 0.6rem; border-bottom: 1px solid var(--app-border); }
+.price-compare__head h3 { margin: 0; font-size: 0.88rem; font-weight: 700; }
+.price-compare__about, .price-compare__note, .price-row__details { color: var(--app-muted); font-size: 0.72rem; overflow-wrap: anywhere; }
+.price-compare__rows { display: flex; flex: 1 1 auto; flex-direction: column; gap: 0.8rem; min-height: 0; overflow-y: auto; padding: 0.75rem 0.9rem; }
+.price-compare__current { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.4rem; }
+.price-compare__title { margin: 0 0 0.35rem; color: var(--app-muted); font-size: 0.67rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
+.price-compare__list { display: flex; flex-direction: column; gap: 0.35rem; }
+.price-row { display: flex; align-items: center; gap: 0.45rem 0.65rem; padding: 0.5rem 0.65rem; border: 1px solid var(--app-border); border-radius: 0.55rem; background: var(--app-card); }
+.price-row--same { border-color: color-mix(in srgb, var(--app-success) 30%, transparent); }
+.price-row--no-key { border-style: dashed; background: transparent; }
+.price-row__what { flex: 1 1 auto; min-width: 0; }
+.price-row__name { font-size: 0.8rem; font-weight: 650; }
+.price-row__host { display: inline-block; margin-left: 0.2rem; padding: 0.05rem 0.42rem; border: 1px solid var(--app-border); border-radius: 999px; color: var(--app-muted); font-size: 0.66rem; font-weight: 600; }
+.price-row__price { flex: none; text-align: right; font-size: 0.8rem; font-weight: 700; }
+.price-row__price .price-hint__save { font-size: 0.67rem; }
+.price-row__action { flex: none; align-self: center; font-size: 0.72rem; }
+.price-compare__foot { display: flex; flex: none; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.4rem; padding: 0.5rem 0.9rem; border-top: 1px solid var(--app-border); background: var(--app-card); color: var(--app-muted); font-size: 0.69rem; }
+@media (max-width: 640px) {
+  .price-hint__close { width: 2.25rem; height: 2.25rem; }
+  .price-link, .price-hint .app-button, .price-row .app-button { min-height: 2.25rem; }
+  .price-row { flex-wrap: wrap; }
+  .price-row__what { flex-basis: 100%; }
+  .price-row__price { flex: 1 1 auto; text-align: left; }
+}
+.picker-sort { display: flex; align-items: center; gap: 0.3rem; padding: 0.3rem 0.5rem; border-bottom: 1px solid var(--app-border); color: var(--app-muted); font-size: 0.66rem; }
+.picker-sort button { padding: 0.1rem 0.5rem; border: 1px solid var(--app-border); border-radius: 999px; font-weight: 600; }
+.picker-sort button[aria-pressed="true"] { border-color: var(--app-border-strong); background: var(--app-card); color: var(--app-text); }
+.picker-keys { flex: none; padding: 0.35rem 0.5rem; border-top: 1px solid var(--app-border); color: var(--app-muted); font-size: 0.68rem; }
+.picker-keys > button { text-align: left; }
+.picker-keys ul { max-height: 7.5rem; overflow-y: auto; }
+.picker-keys li { display: flex; align-items: center; gap: 0.5rem; }
+.picker-keys li > span:first-child { flex: 1 1 auto; min-width: 0; }

@@ -79,15 +79,16 @@ export const filmingLine = (shot: ShotPrompt, videoModel?: string, mayAddClip = 
     // Burst Frame takes are 5 s without audio, as in handleGenerateShotVideo.
     const burst = Boolean(shot.burstFrame?.prompt?.trim());
     const seconds = shotFilmingDurationSeconds(shot, filming, burst ? 5 : Number(filming.durationSeconds) || 5);
+    const audioCount = burst ? 0 : planShotAudioReferences(shot.filmingAudioReferences, model, filming.runwayImageMode as RunwayImageMode, selectShotFilmingImages(shot, filming).length).sent.length;
     // Billed images (Runway models that charge per image): the frames and the shot's ticked references.
     const imageCount = isRunwayVideoModel(model)
         ? runwayBilledInputs(RUNWAY_API_MODEL[model as RunwayVideoModelId], runwayInputImageCount(RUNWAY_API_MODEL[model as RunwayVideoModelId], filming.runwayImageMode as RunwayImageMode, {
             hasStart: Boolean(resolveShotStartFrameUrl(shot, filming)),
             hasEnd: shotSendsEndFrame(shot, filming),
             referenceCount: selectShotFilmingImages(shot, filming).filter((image) => !image.isStartFrame).length,
-        }), burst ? 0 : planShotAudioReferences(shot.filmingAudioReferences, model, filming.runwayImageMode as RunwayImageMode, selectShotFilmingImages(shot, filming).length).sent.length)
+        }), audioCount)
         : videoModelSpec(model)?.imagesIncluded ? selectShotFilmingImages(shot, filming).length : 0;
-    const files = filesOf(shot, burst, mayAddClip);
+    const files = { ...filesOf(shot, burst, mayAddClip), sendsAudio: audioCount > 0 };
     const take = filmingTakeLength(model, seconds, files);
     const credits = filmingTakeCredits(model, filming, seconds, imageCount, burst);
     const usd = filmingTakeUsd(model, filming, seconds, files, imageCount, burst);
