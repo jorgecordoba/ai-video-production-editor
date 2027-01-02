@@ -1,3 +1,5 @@
+import { askToUse } from '../services/projectService';
+import { readableToSend } from '../utils/outsideFiles.ts';
 import { fileDownload } from '../utils/imageLink';
 import { addressNumber, quotedName } from '../utils/quotedName.ts';
 import { allowLibraryItem } from '../mcp/libraryItem';
@@ -1615,35 +1617,35 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
   };
 
   const fileFromUrl = async (url: string, name: string) => {
-    const response = await fetch(url);
+    const response = await fetch(readableToSend(url));
     const blob = await response.blob();
     const ext = blob.type.split('/')[1] || 'png';
     return new File([blob], `${name}.${ext}`, { type: blob.type || 'image/png' });
   };
 
   const addLibraryReference = async (asset: LibraryAsset) => {
-    if (!asset.url) return;
+    if (!asset.url || !askToUse(asset.url)) return;
     const file = await fileFromUrl(asset.url, asset.name || 'reference');
     const url = URL.createObjectURL(file);
     appendContextReferences([{ id: `ctx-lib-${Date.now()}`, file, url, name: asset.name }]);
   };
 
   const addLibraryMoodboard = async (asset: LibraryAsset) => {
-    if (!asset.url) return;
+    if (!asset.url || !askToUse(asset.url)) return;
     const file = await fileFromUrl(asset.url, asset.name || 'moodboard');
     const url = URL.createObjectURL(file);
     setMoodboard((prev) => [...prev, { id: `mood-lib-${Date.now()}`, file, url }]);
   };
 
   const addLibraryRelight = (asset: LibraryAsset) => {
-    if (!asset.url) return;
+    if (!asset.url || !askToUse(asset.url)) return;
     setRelightSourceUrl(asset.url);
     setRelightStatus(`Selected ${asset.name || 'library image'} for relighting.`);
     setActiveTab('relight');
   };
 
   const addLibraryPhotoreal = (asset: LibraryAsset) => {
-    if (!asset.url) return;
+    if (!asset.url || !askToUse(asset.url)) return;
     setPhotorealSourceUrl(asset.url);
     setPhotorealResult('');
     setPhotorealStatus(null);
@@ -2367,7 +2369,7 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
           const reference = mergedLimited[0];
           const blob = reference.file
             ? reference.file
-            : await fetch(reference.url).then((response) => response.blob());
+            : await fetch(readableToSend(reference.url)).then((response) => response.blob());
           const uploaded = await uploadComfyImage(baseUrl, blob, `ref-${Date.now()}.png`);
           initImage = {
             name: uploaded?.name || uploaded?.filename || uploaded?.path || 'input.png',
@@ -2677,6 +2679,7 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
     });
     libraryAssets.forEach((asset) => {
       if (asset.kind !== 'image' || !asset.url || asset.origin === 'current') return;
+      if (!isOfferableLibraryUrl(asset.url, asset.origin, asset.projectPath)) return; // as in the Library list
       push({ id: `lib-${asset.id}`, url: asset.url, name: asset.name, group: 'Other projects' });
     });
     return out;

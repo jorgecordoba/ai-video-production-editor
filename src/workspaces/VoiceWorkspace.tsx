@@ -1,3 +1,5 @@
+import { askToUse } from '../services/projectService';
+import { readableToSend } from '../utils/outsideFiles.ts';
 import React, { useEffect, useRef, useState } from 'react';
 import type { MediaItem, ReferenceItem, StoryBible } from '../types';
 import {
@@ -251,8 +253,8 @@ const VoiceWorkspace: React.FC<Props> = ({ references, setReferences, storyBible
 
   const onPickLibrary = (id: string) => run('library', async () => {
     const item = mediaItems.find((entry) => entry.id === id);
-    if (!item) return;
-    const response = await fetch(item.url);
+    if (!item || !askToUse(item.url)) return;
+    const response = await fetch(readableToSend(item.url));
     if (!response.ok) throw new Error(`Could not read ${item.name}.`);
     await addSample(await response.blob(), item.name);
   });

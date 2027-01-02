@@ -1,3 +1,4 @@
+import { askToUse } from '../services/projectService.ts';
 import type { MediaItem, RecentProject } from '../types';
 import type { LibraryAsset, LibraryTarget } from './types.ts';
 import { fileToBase64 } from '../utils/helpers';
@@ -38,7 +39,7 @@ export const handleLibrarySelect = (asset: LibraryAsset) => {
     const setReferences = getSessionWriters().setReferences;
     const setShotPrompts = getSessionWriters().setShotPrompts;
     const target = libraryPicker.target;
-    if (!target) return;
+    if (!target || !askToUse(asset.url)) return;
     if (target.kind === 'reference') {
         setReferences(prev => prev.map(ref => ref.id === target.id
             ? { ...ref, ...applyReferenceVersion(ref, asset.url, [], null) }

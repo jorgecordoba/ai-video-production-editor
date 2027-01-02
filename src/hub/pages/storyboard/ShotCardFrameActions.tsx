@@ -1,3 +1,4 @@
+import { askToUse } from '../../../services/projectService';
 import { imageDownload } from '../../../utils/imageLink';
 import type { ShotPrompt } from '../../../types';
 import { BoxIcon, BrushIcon, ChevronLeftIcon, ChevronRightIcon, DownloadIcon, ListIcon, MagicWandIcon, SparklesIcon, TrashIcon, UploadIcon } from '../../../components/icons';
@@ -37,7 +38,7 @@ export const ShotCardFrameActions = observer(function ShotCardFrameActions({ sho
                     library: <BoxIcon className="w-3.5 h-3.5" />,
                 }}
                 menuItems={[
-                    { id: 'sketch', label: shot.sketchUrl ? 'Edit sketch' : 'Sketch layout', icon: <BrushIcon className="w-3.5 h-3.5" />, onSelect: () => setShotPrompts(prev => prev.map(s => s.shot === shot.shot ? { ...s, isSketching: true } : s)) },
+                    { id: 'sketch', label: shot.sketchUrl ? 'Edit sketch' : 'Sketch layout', icon: <BrushIcon className="w-3.5 h-3.5" />, onSelect: () => { const base = shot.sketchUrl || shot.imageUrl; if (!base || askToUse(base)) setShotPrompts(prev => prev.map(s => s.shot === shot.shot ? { ...s, isSketching: true } : s)); } },
                     { id: 'full', label: 'Full view', disabled: !(shot.imageUrl || shot.sketchUrl), onSelect: () => setFullResView({ url: shot.imageUrl || shot.sketchUrl!, title: `Shot ${formatShotLabel(shot)}` }) },
                     { id: 'download', label: 'Download', icon: <DownloadIcon className="w-3.5 h-3.5" />, href: downloadShotUrl || undefined, disabled: !imageDownload(downloadShotUrl) },
                     { id: 'inpaint', label: 'Inpaint shot', icon: <SparklesIcon className="w-3.5 h-3.5" />, disabled: !shot.imageUrl, hint: shot.imageUrl ? undefined : 'Needs a frame first', onSelect: () => setActiveInpaintShotId(shot.shot) },

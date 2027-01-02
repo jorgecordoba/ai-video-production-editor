@@ -1,3 +1,4 @@
+import { askToUse } from '../services/projectService';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   ChangeRequest,
@@ -218,7 +219,7 @@ const ReviewWorkspace: React.FC<ReviewWorkspaceProps> = ({
         {asset.annotation && (
           <button
             className="text-[10px] uppercase tracking-[0.18em] text-sky-300 hover:text-sky-200"
-            onClick={() =>
+            onClick={() => askToUse(getAnnotationForAsset(asset.annotation!.shotNumber, asset.annotation!.assetType)?.imageUrl || asset.url) &&
               setAnnotationTarget({
                 shotNumber: asset.annotation!.shotNumber,
                 assetType: asset.annotation!.assetType,

@@ -1,3 +1,4 @@
+import { readableToSend } from './outsideFiles.ts';
 import { backend } from '../backend/client.ts';
 import { noteFileRead } from '../backend/providerTransport.ts';
 import { waveformPeaks } from './waveformPeaks.ts';
@@ -87,7 +88,7 @@ export const encode = (bytes: Uint8Array): string => {
 }
 
 export const getBase64FromUrl = async (url: string): Promise<{ base64: string; mimeType: string; }> => {
-  const response = await fetch(url);
+  const response = await fetch(readableToSend(url));
   // An error page is not an image: it would be sent to the model.
   if (response.status >= 400) throw new Error(`The image could not be loaded (HTTP ${response.status}).`);
   const blob = await response.blob();
@@ -123,6 +124,7 @@ export const extractFrameFromVideo = (
   options?: { maxWidth?: number; quality?: number; mimeType?: 'image/jpeg' | 'image/png'; onSeeked?: (seconds: number) => void; maxPixels?: number }
 ): Promise<string> => {
   return new Promise((resolve, reject) => {
+    readableToSend(videoUrl);
     const video = document.createElement('video');
     const canvas = document.createElement('canvas');
     const ctx = canvas.getContext('2d');

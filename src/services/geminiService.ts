@@ -1,3 +1,4 @@
+import { readableToSend } from '../utils/outsideFiles.ts';
 import { mayHaveStarted, submitPaid, uncollectableEnded, untilPaidTaskEnds, type AtEnd } from './paidSubmit.ts';
 import { forItsProject } from './paidMedia.ts';
 import { errorStatus, isTransientProviderError, MAX_STATUS_CHECK_FAILURES } from './providerTasks.ts';
@@ -982,6 +983,7 @@ export const prepareVideoFileDataForGemini = async (
         return { fileUri, mimeType };
     }
 
+    readableToSend(video);
     try {
         const cacheKey = `url:${video}`;
         const cached = getVideoCacheEntry(cacheKey);
@@ -2838,6 +2840,7 @@ const VIDEO_REVIEW_MODEL = GEMINI_TEXT_MODEL_PRO;
 /** A shot video (File, file:// path, https, blob or data URL) as bytes. */
 const loadVideoFile = async (video: File | string): Promise<File> => {
     if (video instanceof File) return video;
+    readableToSend(video);
     if (video.startsWith('file://') && backend().project?.readFile) {
         const filePath = fileUrlToPath(video);
         const bytes = await backend().project.readFile({ filePath });
@@ -2859,6 +2862,7 @@ const loadVideoFile = async (video: File | string): Promise<File> => {
  * (uploads are cached for 30 minutes, so comparing takes after reviewing them does not upload twice).
  */
 const videoPartForGemini = async (video: File | string, fps: number) => {
+    if (!(video instanceof File)) readableToSend(video); // also one kept from before
     const cacheKey = video instanceof File ? buildVideoCacheKey(video) : `url:${video}`;
     const cached = getVideoCacheEntry(cacheKey);
     if (cached) return { fileData: { fileUri: cached.fileUri, mimeType: cached.mimeType }, videoMetadata: { fps } };

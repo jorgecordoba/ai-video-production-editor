@@ -1,8 +1,10 @@
+import { readableToSend } from '../utils/outsideFiles.ts';
 import type { MediaItem, ReferenceItem } from '../types';
 import type { AspectRatioOption } from './types.ts';
 import { getCinemascopeRatio } from './prompts/style.ts';
 
 export const cropImageToAspectRatio = async (url: string, targetRatio: number): Promise<string> => {
+    readableToSend(url);
     try {
         const response = await fetch(url);
         const blob = await response.blob();

@@ -1,6 +1,7 @@
 import { isPublicHttpsUrl } from './audioReferences.ts';
 import { fileAddress, projectFileUrl } from './fileUrl.ts';
 import { isProjectRelativePath } from './filmingReview.ts';
+import { staysOutsideProject } from './outsideFiles.ts';
 import type { ShotFilmingReference } from './filmingShotReferences.ts';
 
 /**
@@ -68,10 +69,11 @@ const isInSharedProjectFolder = (url: string, projectPath?: string | null): bool
 
 /**
  * May a shot's reference image be read and sent (#71)? The open project's Library rule, and https only
- * on a public host. Any other address (http, network paths, a scheme hidden behind a space) is refused.
+ * on a public host. Any other address (http, network paths, a scheme hidden behind a space) is refused, and so is a
+ * file that the user left outside the project.
  */
 export const isSendableReferenceImageUrl = (url: string, projectPath?: string | null): boolean =>
-  typeof url === 'string' && (isPublicHttpsUrl(url) || (/^(data|blob|file):/i.test(fileAddress(url)) && isOfferableLibraryUrl(url, 'current', projectPath)) || isInSharedProjectFolder(url, projectPath));
+  typeof url === 'string' && !staysOutsideProject(url) && (isPublicHttpsUrl(url) || (/^(data|blob|file):/i.test(fileAddress(url)) && isOfferableLibraryUrl(url, 'current', projectPath)) || isInSharedProjectFolder(url, projectPath));
 
 /** The same for a clip that a take follows. */
 export const isSendableVideoUrl = (url: string, projectPath?: string | null): boolean =>

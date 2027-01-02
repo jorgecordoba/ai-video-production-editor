@@ -1,3 +1,4 @@
+import { readableToSend } from '../utils/outsideFiles.ts';
 import type { ShotPrompt } from '../types';
 import type { StoryboardImageOutcome } from '../utils/storyboardImageReview';
 import { shotListBatches, shotsAfterStoryboardGeneration, shotsReplacedByMerge } from '../utils/directorScenes';
@@ -451,7 +452,7 @@ export const handleReviewShotCinematography = async (shotNumber: number) => {
 
     setIsLoading(`Analyzing Shot ${shotNumber} cinematography...`);
     try {
-        const res = await fetch(shot.imageUrl);
+        const res = await fetch(readableToSend(shot.imageUrl));
         const blob = await res.blob();
         const base64 = await fileToBase64(new File([blob], 'shot.png', { type: blob.type }));
 

@@ -4106,3 +4106,15 @@ The user said yes to the redesign of Personal - UX Designer, with four decisions
 - **The bar of Concept** has no room for a link beside the price, so the price itself opens the comparison (UX looked: approved).
 - **QA** (real browser, nothing generated): seven of eight points PASS: the promised price is the one shown after the change in every model tried, no request leaves with *Use*, references are never dropped, Simple and the switch of Settings. In part: the saving of several images in Batch was seen only with one. Not tried there: *Use* in a project with "Don't ask again", which has a test on the real hub.
 - **Checks:** 2102 of 2104 unit tests pass, 0 fail (2 skipped); types, build, public release check and the eight browser suites. No real generation was made.
+
+## 2027-01-02: A file left outside the project is never sent
+
+- **What was wrong:** a project can name files outside its folder. After "Leave them where they are", one that was in the folder of another project opened or listed in the same session could still be read by the page, and sent: the clip that a take follows, and also images, sketches, frames and voice samples. A file anywhere else on the disk could not be read, so it never left.
+- **Now:** `src/utils/outsideFiles.ts` has the lists of `projectService` and compares files, not texts (spaces at the ends, a query, `%73` for `s`, `file://localhost`). `readableToSend` stops every reader that sends a file or makes a new one of it: also Upscale's local steps, Burst, the canvases of Inpaint, sketches and markups, and what an agent names. A save compares the same way. The files still show.
+- **The user can accept one:** what is picked by hand (Library, media bin, *Edit sketch*, *Annotate*) asks and can be copied into the project. The yes that lets an agent see a file does not let it be sent: the page asks.
+- **The window of the question** says that the ones left are never sent to an AI model, and its button is in the singular for one file (UX).
+- **An outfit** stops when one of its pictures was left outside: it was skipped, and the image paid without it. A markup cannot be saved before its picture shows.
+- **Left out, as nothing is sent:** the exports to MP4 and PDF and the waveform can still read such a file.
+- **Reviews:** `/security-review` (3 MEDIUM), Neon (3 CRITICAL, 2 HIGH, 2 MEDIUM, then 2 HIGH and 2 MEDIUM), Security (Alt) (3 HIGH, 1 MEDIUM, 1 LOW, then 2 HIGH and 1 MEDIUM): fixed, but for the exports and the second question to an agent, which stays on purpose. All three looked again: clean.
+- **QA** (real browser, provider answers made up), two rounds: the window with one and several files, Filming, the image of a shot, outfits, *Edit sketch*, *Annotate*, Upscale, the Library pickers, saving, *Copy into the project* (the files are sent then) and a project with only its own files (no question anywhere): PASS. Not tried: *Use as Motion Ref* with a clip of the project itself.
+- **Checks:** 2106 of 2108 unit tests pass, 0 fail (2 skipped); types, build, public release check and the eight browser suites. No real generation was made.

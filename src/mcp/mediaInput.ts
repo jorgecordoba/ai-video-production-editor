@@ -3,6 +3,7 @@
  * path (the MCP server turns `imagePath`/`videoPath`/`audioPath` into file://
  * URLs) or the id of a media bin item; services want base64 payloads.
  */
+import { readableToSend } from '../utils/outsideFiles.ts';
 import type { StudioToolContext } from './toolModules.ts';
 import { asFileUrl } from '../utils/fileUrl.ts';
 import { agentMediaUrl } from '../utils/libraryImages.ts';
@@ -39,7 +40,7 @@ export function parseDataUrl(url: string): Base64Payload | null {
 export async function urlToPayload(url: string, fallbackMime = 'application/octet-stream'): Promise<Base64Payload> {
   const parsed = parseDataUrl(url);
   if (parsed) return parsed;
-  const response = await fetch(url);
+  const response = await fetch(readableToSend(url));
   if (!response.ok) throw new Error(`Could not load ${url} (${response.status}).`);
   const mimeType = response.headers.get('content-type')?.split(';')[0] || guessMime(url, fallbackMime);
   return { base64: toBase64(new Uint8Array(await response.arrayBuffer())), mimeType };

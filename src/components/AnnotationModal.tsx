@@ -1,3 +1,4 @@
+import { staysOutsideProject } from '../utils/outsideFiles.ts';
 import React, { useEffect, useRef, useState } from 'react';
 
 type AnnotationTool = 'pen' | 'rect' | 'circle' | 'arrow' | 'text';
@@ -53,6 +54,7 @@ const AnnotationModal: React.FC<AnnotationModalProps> = ({
     if (!isOpen) return;
     setIsReady(false);
     const baseUrl = initialMarkupUrl || imageUrl;
+    if (staysOutsideProject(baseUrl)) return; // what is saved here is a new picture
     const img = new Image();
     img.onload = () => {
       const canvas = canvasRef.current;
@@ -193,7 +195,7 @@ const AnnotationModal: React.FC<AnnotationModalProps> = ({
 
   const handleSave = () => {
     const canvas = canvasRef.current;
-    if (!canvas) return;
+    if (!canvas || !isReady) return; // an empty picture would take the place of the markup
     onSave(canvas.toDataURL('image/png'));
   };
 
@@ -286,7 +288,7 @@ const AnnotationModal: React.FC<AnnotationModalProps> = ({
             <button className="app-button border border-slate-500/40" onClick={handleReset}>
               Reset Markup
             </button>
-            <button className="app-button border border-slate-500/40" onClick={handleSave}>
+            <button className="app-button border border-slate-500/40" disabled={!isReady} onClick={handleSave}>
               Save Markup
             </button>
           </div>

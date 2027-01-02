@@ -1,3 +1,4 @@
+import { askToUse } from '../services/projectService';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { filterLibraryImages, groupLibraryImages, imageUploadProblem, type LibraryImage } from '../utils/libraryImages';
@@ -120,7 +121,7 @@ export const LibraryImagePicker: React.FC<{
                       type="button"
                       title={image.label}
                       disabled={disabled}
-                      onClick={() => onPick(image)}
+                      onClick={() => { if (askToUse(image.url)) onPick(image); }}
                       className={`relative text-left rounded-xl overflow-hidden border bg-gray-800 transition-colors ${added ? 'border-emerald-500/70' : 'border-gray-700 hover:border-indigo-400 disabled:hover:border-gray-700'} ${disabled && !added ? 'opacity-50' : ''}`}
                     >
                       <div className="aspect-video bg-black">

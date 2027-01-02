@@ -4,6 +4,7 @@
  * the PNG is written to media/images at once, like collected media; without one it stays a data
  * URL, which the next project save writes to disk like any other generated image.
  */
+import { readableToSend } from '../utils/outsideFiles.ts';
 import type { MediaItem } from '../types';
 import { backend } from '../backend/client.ts';
 import { extractFrameFromVideo } from '../utils/helpers';
@@ -54,6 +55,7 @@ const loadAndCapture = async (url: string, time: number) => {
  *   reload), else the video is loaded in a hidden element (with CORS).
  */
 export const captureVideoFrame = async (input: { url: string; originalUrl?: string; time: number; duration?: number; video?: HTMLVideoElement | null }): Promise<CapturedFrame> => {
+  readableToSend(input.url);
   let time = clampFrameTime(input.time, input.duration ?? input.video?.duration);
   let dataUrl: string | null = null;
   let fromProxy = false;

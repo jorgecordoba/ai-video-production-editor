@@ -1,3 +1,5 @@
+import { askToUse } from '../services/projectService';
+import { readableToSend } from '../utils/outsideFiles.ts';
 import { fileDownload } from '../utils/imageLink';
 import { addressNumber, fileKey, fileLabel, quotedName } from '../utils/quotedName.ts';
 import { allowLibraryItem } from '../mcp/libraryItem';
@@ -153,7 +155,7 @@ const parseAspectRatioNumber = (ratio: AspectRatioOption | 'auto') => {
 };
 
 const loadImageForStoryboardPanel = async (url: string): Promise<HTMLImageElement> => {
-  const response = await fetch(url);
+  const response = await fetch(readableToSend(url));
   if (!response.ok) {
     throw new Error(`Could not load storyboard source image (${response.status}).`);
   }
@@ -1074,7 +1076,7 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
 
   // MCP (video_gen_* tools): settings and buttons of this page as live commands.
   const fileFromUrl = async (url: string, name: string, fallbackType: string) => {
-    const response = await fetch(url);
+    const response = await fetch(readableToSend(url));
     if (!response.ok) throw new Error(`Could not load ${url}.`);
     const blob = await response.blob();
     return new File([blob], name, { type: blob.type || fallbackType });
@@ -2196,6 +2198,7 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
                           <button
                             className="app-button app-secondary text-xs"
                             onClick={() => {
+                              if (!askToUse(asset.url!)) return;
                               if (libraryFrameTarget === 'start') {
                                 setReferenceUrl(asset.url || null);
                                 setReferenceFile(null);
@@ -2211,7 +2214,7 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
                             <button
                               className="app-button app-secondary text-xs"
                               onClick={() => {
-                                if (!asset.url) return;
+                                if (!asset.url || (!storyboardReferenceAssets.some((entry) => entry.url === asset.url) && !askToUse(asset.url))) return;
                                 setStoryboardReferenceAssets((prev) => {
                                   const alreadySelected = prev.some((entry) => entry.url === asset.url);
                                   if (alreadySelected) {
@@ -2238,7 +2241,7 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
                             <button
                               className="app-button app-secondary text-xs"
                               onClick={() => {
-                                if (!asset.url) return;
+                                if (!asset.url || !askToUse(asset.url)) return;
                                 setElementReferenceAssets((prev) => {
                                   if (prev.some((entry) => entry.url === asset.url)) return prev;
                                   if (prev.length >= 3) return prev;
@@ -2259,6 +2262,7 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
                         <button
                           className="app-button app-secondary text-xs"
                           onClick={() => {
+                            if (!askToUse(asset.url!)) return;
                             setMotionReferenceUrl(asset.url || null);
                             setMotionReferenceFile(null);
                           }}

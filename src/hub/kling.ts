@@ -1,3 +1,4 @@
+import { readableToSend } from '../utils/outsideFiles.ts';
 import type { ReferenceItem, ShotPrompt } from '../types';
 import type { FilmingModelSettings } from '../utils/filmingShotSettings';
 import { screenOrder } from '../utils/shotOrder';
@@ -114,7 +115,7 @@ export const handleAutofillKlingMultiFramePanel = (shotNumber: number) => {
 };
 
 export const loadImageElementFromUrl = async (url: string): Promise<HTMLImageElement> => {
-    const response = await fetch(url);
+    const response = await fetch(readableToSend(url));
     if (!response.ok) {
         throw new Error(`Could not load panel source image (${response.status}).`);
     }

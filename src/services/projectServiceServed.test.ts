@@ -10,10 +10,13 @@ import { after, afterEach, beforeEach, test } from 'node:test';
 import { makeProject, png } from '../../tests/fixtures/make-projects.mjs';
 import { channelOf } from '../../server/operations.ts';
 import { fileAddress, isServedAddress, playbackAddress, projectFileUrl } from '../utils/fileUrl.ts';
+import { getBase64FromUrl, extractFrameFromVideo } from '../utils/helpers.ts';
+import { trimVoiceSample } from '../utils/audioTrim.ts';
+import { isSendableReferenceImageUrl, isSendableVideoUrl } from '../utils/libraryImages.ts';
 import { removeShotTakes } from '../utils/shotTakes.ts';
 import { allowAssistantFiles, allowServedFiles } from './localAgentsService.ts';
 import { parseOpenTimelineIOToTimeline } from '../utils/openTimelineIOImport.ts';
-import { copyOutsideFiles, filesLeftOutside, forgetOutsideFiles, isLeftOutside, keepOutsideFiles, loadProjectFromFolder, mayLeadOutside, savedFileUrl, saveProjectToFolder, writeMediaIntoProject, writeRunwayTaskJournal } from './projectService.ts';
+import { askToUse, copyOutsideFiles, filesLeftOutside, forgetOutsideFiles, isLeftOutside, keepOutsideFiles, loadProjectFromFolder, mayLeadOutside, savedFileUrl, saveProjectToFolder, writeMediaIntoProject, writeRunwayTaskJournal } from './projectService.ts';
 
 const { startServices } = createRequire(import.meta.url)('../../tests/support/local-services.cjs');
 const scope = globalThis as { window?: unknown };
@@ -216,6 +219,83 @@ test('two served projects: a project.json that names a file of the other one ask
     assert.equal(madeFiles().length, 1, address);
     written = [];
   }
+});
+
+test('two served projects: a file of the other one that the user left where it is is shown, but never read to be sent', async () => {
+  for (const served of [false, true]) {
+    const { folder, secret } = await withOther();
+    const path = join(folder, 'project.json');
+    const project = JSON.parse(readFileSync(path, 'utf8'));
+    const named = served ? playbackAddress(secret) : secret;
+    project.projectHub.shotPrompts[0].motionReferencePath = named;
+    project.projectHub.shotPrompts[0].startFramePath = named;
+    writeFileSync(path, JSON.stringify(project));
+    const opened = await load(folder);
+    opened.adoptOutsideFiles();
+    const [shot, next] = opened.projectHub!.shotPrompts;
+    const url = shot.motionReferenceUrl!;
+    assert.deepEqual([isServedAddress(url), shot.startFrameUrl], [true, url], 'the page can show it');
+    asked = [];
+    // As it is written, trimmed by the app, or spelled another way: it is the same file.
+    const other = secret.replace(/s/g, '%73');
+    for (const address of [url, secret, `${url}?`, `${url}#t=1`, ` ${url} `, `${secret}?x`, other, secret.replace('file:///', 'file://localhost/')]) {
+      const left = /was left where it is/;
+      await assert.rejects(getBase64FromUrl(address), left);
+      await assert.rejects(extractFrameFromVideo(address, 0), left);
+      await assert.rejects(trimVoiceSample(address), left);
+      assert.deepEqual([isSendableVideoUrl(address, folder), isSendableReferenceImageUrl(address, folder)], [false, false]);
+    }
+    assert.deepEqual(asked, [], 'nothing was read');
+    // The project's own files are not touched by it, and one the user accepts is sent.
+    const own = next.imageUrl ?? shot.imageUrl!;
+    await assert.rejects(getBase64FromUrl(own), /Failed to fetch/); // it was asked for
+    copyOutsideFiles([url]);
+    await assert.rejects(getBase64FromUrl(url), /Failed to fetch/);
+    assert.ok(isSendableVideoUrl(url, folder));
+    assert.deepEqual(asked, [own, url]);
+  }
+});
+
+test('two served projects: a space after the query, which the app trims, does not make it another file', async () => {
+  const { folder, secret } = await withOther();
+  const path = join(folder, 'project.json');
+  const project = JSON.parse(readFileSync(path, 'utf8'));
+  project.projectHub.shotPrompts[0].startFramePath = `${secret}?x `;
+  writeFileSync(path, JSON.stringify(project));
+  const opened = await load(folder);
+  opened.adoptOutsideFiles();
+  const url = opened.projectHub!.shotPrompts[0].startFrameUrl!;
+  assert.ok(isServedAddress(url));
+  await assert.rejects(getBase64FromUrl(url.trim()), /was left where it is/);
+  // Nor does a save copy it, when the app has put the trimmed address somewhere.
+  const state = snapshotOf(opened) as any;
+  const trimmed = { ...state, mediaItems: [...state.mediaItems, { id: 't', name: 't', type: 'image', url: url.trim(), source: 'upload' }] };
+  await saveProjectToFolder(folder, trimmed);
+  assert.deepEqual(madeFiles(), []);
+  copyOutsideFiles([url.trim()]); // accepted by either of its addresses
+  await saveProjectToFolder(folder, trimmed);
+  assert.ok(madeFiles().length > 0);
+});
+
+test('two served projects: what a project in the Library names outside its folder is not read either, and the files of the open one are', async () => {
+  const { folder, secret } = await withOther();
+  const opened = await load(folder);
+  opened.adoptOutsideFiles();
+  const mine = opened.projectHub!.shotPrompts.find((shot) => shot.imageUrl)!.imageUrl!;
+  const third = folderOf('large');
+  const path = join(third, 'project.json');
+  const project = JSON.parse(readFileSync(path, 'utf8'));
+  writeFileSync(path, JSON.stringify({ ...project, mediaItems: [{ id: 'a', name: 'a', type: 'image', path: secret }, { id: 'b', name: 'b', type: 'image', path: fileAddress(mine) }] }));
+  await loadProjectFromFolder(third); // for the Library
+  await assert.rejects(getBase64FromUrl(playbackAddress(secret)), /was left where it is/);
+  await assert.rejects(getBase64FromUrl(mine), /Failed to fetch/); // it was asked for
+  await saveProjectToFolder(folder, snapshotOf(opened));
+  assert.ok(!readFileSync(join(folder, 'project.json'), 'utf8').includes(fileAddress(mine)), 'its own file is still saved as its own');
+  scope.window = { ...scope.window as object, confirm: () => false };
+  assert.deepEqual([askToUse(mine), askToUse(playbackAddress(secret))], [true, false]);
+  scope.window = { ...scope.window as object, confirm: () => true };
+  assert.ok(askToUse(playbackAddress(secret)));
+  await assert.rejects(getBase64FromUrl(playbackAddress(secret)), /Failed to fetch/);
 });
 
 test('served: an export after Save As uses the copy', async () => {

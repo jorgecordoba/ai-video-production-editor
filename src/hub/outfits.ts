@@ -1,3 +1,4 @@
+import { LeftOutsideError } from '../utils/outsideFiles.ts';
 import type { CharacterOutfit, GarmentCategory, MediaItem, OutfitGarmentPiece, ReferenceItem } from '../types';
 import type { FilmingReviewImage } from '../utils/filmingReview';
 import type { OutfitImageModel } from './models.ts';
@@ -177,6 +178,7 @@ export const resolveImageReferencePayloads = async (urls: string[], strict = fal
         try {
             payloads.push(await getBase64FromUrl(url));
         } catch (error) {
+            if (error instanceof LeftOutsideError) throw error; // not one to skip and pay without
             if (strict) throw new Error('An image you approved could not be loaded, so nothing was sent. Untick it or remove it, and try again.');
             console.warn('Skipping an outfit reference image that could not be loaded:', redactSecrets(error instanceof Error ? error.message : String(error)));
         }

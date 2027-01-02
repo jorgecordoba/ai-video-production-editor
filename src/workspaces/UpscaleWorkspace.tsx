@@ -8,6 +8,7 @@
  * upscale-pro/upscaleRuntime.ts. MCP tools: src/mcp/modules/upscaleTools.ts
  * reach this page through the live commands registered below.
  */
+import { askToUse } from '../services/projectService';
 import { backend } from '../backend/client.ts';
 import React, { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { Columns2, FlaskConical, Square, SquareSplitHorizontal } from 'lucide-react';
@@ -308,11 +309,12 @@ const UpscaleWorkspace: React.FC<UpscaleWorkspaceProps> = ({
       return probesRef.current.get(existing.id) ?? Promise.resolve(existing);
     }
     if (item.type !== 'image' && item.type !== 'video') return Promise.reject(new Error('Images and videos only.'));
+    if (!askToUse(item.url)) return Promise.reject(new Error('The file was left where it is.'));
     return addInput({ name: item.name, kind: item.type, url: item.url, mediaId: item.id });
   }, [inputs, addInput]);
 
   const addLibraryAsset = useCallback((asset: LibraryAsset) => {
-    if (!asset.url) return;
+    if (!asset.url || !askToUse(asset.url)) return;
     void addInput({ name: asset.name, kind: asset.kind === 'video' ? 'video' : 'image', url: asset.url });
   }, [addInput]);
 

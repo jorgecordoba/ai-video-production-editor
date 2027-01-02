@@ -1,3 +1,5 @@
+import { readableToSend } from './outsideFiles.ts';
+
 /**
  * Voice samples for reference audio (#59) are cut to a few seconds: a provider's "preview" of a
  * custom voice can be the whole recording it was made from (minutes), which no video model takes.
@@ -65,7 +67,7 @@ const toBase64 = (bytes: Uint8Array) => {
  * as WAV (mono, to stay small). `trimmedFrom` is the original length when it was cut.
  */
 export const trimVoiceSample = async (url: string, maxSeconds = VOICE_SAMPLE_MAX_SECONDS): Promise<{ url: string; trimmedFrom?: number }> => {
-  const bytes = await (await fetch(url)).arrayBuffer();
+  const bytes = await (await fetch(readableToSend(url))).arrayBuffer();
   const AudioContextClass = (window as unknown as { AudioContext?: typeof AudioContext; webkitAudioContext?: typeof AudioContext }).AudioContext
     || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
   if (!AudioContextClass) return { url };

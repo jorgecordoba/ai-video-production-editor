@@ -1,3 +1,4 @@
+import { readableToSend } from '../utils/outsideFiles.ts';
 import type { StoryboardImageOutcome, StoryboardPromptBit, StoryboardSuffixKind } from '../utils/storyboardImageReview';
 import type { MediaItem, ReferenceItem, ShotContinuityReview, ShotPrompt } from '../types';
 import type { FilmingReviewImage, FilmingReviewRequest, FilmingTakeRecord } from '../utils/filmingReview';
@@ -367,7 +368,7 @@ const renderShotImage = async (shotNumber: number, opts: ShotImageOptions): Prom
 
         let sketchData: { base64: string; mimeType: string } | undefined;
         if (shot.sketchUrl) {
-            const res = await fetch(shot.sketchUrl);
+            const res = await fetch(readableToSend(shot.sketchUrl));
             const blob = await res.blob();
             const base64 = await fileToBase64(new File([blob], 'sketch.png', { type: 'image/png' }));
             sketchData = { base64, mimeType: 'image/png' };

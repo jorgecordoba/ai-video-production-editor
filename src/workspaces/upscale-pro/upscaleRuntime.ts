@@ -7,6 +7,7 @@
  * `avpe.upscalePro.mock = "1"`) replaces every paid call with a local
  * stand-in, so the page can be exercised without spending credits.
  */
+import { readableToSend } from '../../utils/outsideFiles.ts';
 import { backend } from '../../backend/client.ts';
 import type { MediaItem } from '../../types';
 import {
@@ -163,7 +164,7 @@ const blobToPayload = async (blob: Blob, fallbackType: string): Promise<Payload>
 
 /** One video frame as PNG. */
 export const grabFrame = async (url: string, time: number): Promise<{ payload: Payload; dataUrl: string; size: Size }> => {
-  const video = await loadVideo(url);
+  const video = await loadVideo(readableToSend(url));
   await seek(video, time);
   const canvas = document.createElement('canvas');
   canvas.width = video.videoWidth;
@@ -178,7 +179,7 @@ export const grabFrame = async (url: string, time: number): Promise<{ payload: P
  * Used for previews and partial In/Out exports; cross-origin sources fail.
  */
 export const captureRange = async (url: string, range: Range, onProgress: (p: number) => void, isCancelled: () => boolean): Promise<Blob> => {
-  const video = await loadVideo(url);
+  const video = await loadVideo(readableToSend(url));
   const capture = (video as HTMLVideoElement & { captureStream?: () => MediaStream }).captureStream;
   if (typeof capture !== 'function' || typeof MediaRecorder === 'undefined') {
     throw new Error('This browser cannot record a range.');
@@ -251,7 +252,7 @@ const finalizeImage = async (
   limits: ModelLimits | undefined,
   notes: string[],
 ): Promise<{ url: string; size: Size; ext: string }> => {
-  const img = await loadImage(url);
+  const img = await loadImage(readableToSend(url));
   // The cloud result may differ from the requested size; map our crop (in
   // source pixels) onto the result and resample to the exact target.
   const target = computeTargetSize(sourceSize, settings.output);
@@ -294,7 +295,7 @@ const safeName = (name: string) => name.replace(/[^\w.-]+/g, '_').replace(/_+/g,
 const saveToFolder = async (folder: string, fileName: string, url: string): Promise<string | undefined> => {
   const bridge = backend().project;
   if (!bridge?.writeProjectFile) return undefined;
-  const response = await fetch(url);
+  const response = await fetch(readableToSend(url));
   const blob = await response.blob();
   const base64 = await fileToBase64(new File([blob], fileName, { type: blob.type }));
   await bridge.writeProjectFile({ folderPath: folder, relativePath: fileName, data: base64, encoding: 'base64', isOutput: true });
@@ -348,7 +349,7 @@ export const runUpscaleJob = async (req: RunRequest): Promise<RunResult> => {
     : req.plan.steps.filter((s) => !(job.purpose === 'preview' && (s.id === 'hdr' || s.id === 'save')));
   if (job.purpose === 'preview' && req.plan.steps.some((s) => s.id === 'hdr')) notes.push('SDR→HDR is skipped in the preview.');
 
-  let currentUrl = input.url;
+  let currentUrl = readableToSend(input.url);
   let currentPayload: Payload | null = null;
   let currentKind: UpscaleMediaKind = input.kind;
   let sourceSize: Size = { width: input.width, height: input.height };

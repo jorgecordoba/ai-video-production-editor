@@ -1,3 +1,4 @@
+import { readableToSend } from '../../utils/outsideFiles.ts';
 import type { ShotPrompt } from '../../types';
 import React from 'react';
 import { useEffect, useRef, useState } from 'react';
@@ -160,6 +161,8 @@ export const ShotInpaintModal: React.FC<{
         }
         const refused = ageProblemInShot(shot, () => [{ url: shot.imageUrl! }])(inpaintPrompt);
         if (refused) { setStatus(refused); return; }
+        // The picture goes from the canvas, which only showed it.
+        try { readableToSend(shot.imageUrl!); } catch (error) { setStatus((error as Error).message); return; }
         const maskedDataUrl = buildMaskedImageDataUrl();
         if (!maskedDataUrl) return;
         setIsInpainting(true);

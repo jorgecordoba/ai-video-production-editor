@@ -1,3 +1,4 @@
+import { askToUse } from '../services/projectService';
 import React, { useEffect, useRef, useState } from 'react';
 import { AUDIO_REFERENCE_MAX_BYTES, cleanAudioLabel, formatClipLength, hasAudioExtension, readAudioDuration, type AudioReference, type AudioReferencePlan } from '../utils/audioReferences';
 
@@ -154,7 +155,7 @@ export const AudioReferenceList: React.FC<Props> = ({ clips, onChange, plan, lim
         {unusedLibrary.length > 0 && (
           <select value="" disabled={adding} aria-label="Add audio from the Library" data-testid={`${testIdPrefix}.library`}
             className="rounded border border-gray-700 bg-gray-800 px-2 py-1 text-[11px] text-gray-200"
-            onChange={(event) => { const item = unusedLibrary.find((entry) => entry.id === event.target.value); if (item) void add(item.url, item.name, 'library'); }}>
+            onChange={(event) => { const item = unusedLibrary.find((entry) => entry.id === event.target.value); if (item && askToUse(item.url)) void add(item.url, item.name, 'library'); }}>
             <option value="">From library…</option>
             {unusedLibrary.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
           </select>

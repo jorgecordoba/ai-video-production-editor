@@ -1,5 +1,6 @@
 import { readAudioDuration } from '../utils/audioReferences';
 import { isSendableVideoUrl } from '../utils/libraryImages.ts';
+import { readableToSend } from '../utils/outsideFiles.ts';
 import { measureMedia } from '../utils/measureMedia.ts';
 import { billsClip, videoModelSpec } from '../services/videoModels.ts';
 import { filmingTakeLength, type TakeFiles } from './filmingSettings.ts';
@@ -9,6 +10,7 @@ export const ownClip = (model: string, url: string | undefined, projectPath?: st
     if (!url || isSendableVideoUrl(url, projectPath)) return url;
     // A model that takes no clip films without it.
     if (model !== 'auto' && !videoModelSpec(model)?.video) return undefined;
+    readableToSend(url); // a file left outside the project has words of its own
     throw new Error("The motion reference of this shot has an address that can't be sent. Remove it and add the clip again. Nothing was sent.");
 };
 

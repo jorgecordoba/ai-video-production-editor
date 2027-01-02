@@ -12,6 +12,7 @@ import { unknownFieldsOf, type KeptProjectFields } from '../utils/unknownFields.
 import { clearBusyFlags } from '../utils/busyFlags.ts';
 import { audioFileExtension, sanitizeAudioReferences } from '../utils/audioReferences.ts';
 import { filmingReferencesFromSave, isOfferableLibraryAudioUrl } from '../utils/libraryImages.ts';
+import { type AddressList, acceptedFiles, isLeftOutside, libraryOutsideFiles, outsideFiles, setOpenFolder, setOutsideFiles, staysOutsideProject } from '../utils/outsideFiles.ts';
 import { asFileUrl, fileAddress, isAnyFolderServed, isServedAddress, mapAddresses, playbackAddress, projectFileUrl, projectRelativePath, serveFolder } from '../utils/fileUrl.ts';
 import { LEGACY_RUNWAY_TASK_JOURNAL_FILE, loadedTaskList, mergeRunwayTaskJournal, parseRunwayTaskJournal, PENDING_TASK_JOURNAL_FILE, restoreDeliveredResults, taskJournalKeys, type RunwayTaskJournal } from '../utils/runwayTaskJournal.ts';
 import type {
@@ -934,7 +935,7 @@ export type SaveProjectOptions = {
    */
   onTakeFailures?: (failures: SkippedTake[]) => Promise<TakeFailureDecision>;
   /** Set when a save starts over ("retry"): another project may be open by then. */
-  keptOutside?: Set<string>;
+  keptOutside?: AddressList;
 };
 
 /**
@@ -949,16 +950,13 @@ const savedTakeFiles = new Map<string, Map<string, string>>();
  * the project may come from someone else, and the user did not pick them in this session (#77, #78).
  * Only those of the project the user has open (`ask`), not of others read for the Library.
  */
-/* These sets hold the address of the file on the disk, whatever it is played from (#111). */
-let outsideFiles = new Set<string>();
+/* The lists are in utils/outsideFiles.ts: what reads a file to send it asks there too. */
 let openFolderUrl = '';
 /** Files of the open project, when its folder has links that lead outside: each may be one of them (#82). Only an agent's use asks; for a save they are the project's own. */
 let maybeLinkedFiles: Set<string> | null = null;
 const libraryMaybeLinked = new Set<string>();
 /** Every project folder read in this session, as file URLs. */
 const projectFolders = new Set<string>();
-/** Addresses the user has accepted, also if a project read later names them again. */
-const acceptedFiles = new Set<string>();
 
 /**
  * Adds to `found` every text in `value`, however deep, that is not a file of the folder, a public
@@ -1017,17 +1015,10 @@ export const keepOutsideFiles = (incoming: unknown, current: unknown) => {
   for (const url of found) if (!own.has(url)) outsideFiles.add(url);
 };
 
-/** The same of other projects read for the Library: importing one asks first. */
-const libraryOutsideFiles = new Set<string>();
-
 /** The user wants these in the project: the next save copies them like any other file. */
 export const copyOutsideFiles = (urls: string[]) => urls.map(fileAddress).forEach((url) => { outsideFiles.delete(url); acceptedFiles.add(url); });
 
-/** An address a project keeps outside its folder, which the user has not accepted. */
-export const isLeftOutside = (url: string) => {
-  const file = fileAddress(url);
-  return !acceptedFiles.has(file) && [url, file].some((address) => outsideFiles.has(address) || libraryOutsideFiles.has(address));
-};
+export { isLeftOutside };
 
 /** An agent needs the user's yes for it, if the local server finds that it leads outside. */
 export const mayLeadOutside = (url: string) => isLeftOutside(url) || Boolean(maybeLinkedFiles?.has(fileAddress(url))) || libraryMaybeLinked.has(fileAddress(url));
@@ -1049,11 +1040,15 @@ export const confirmOutsideFile = (url: string) => {
   return true;
 };
 
+/** Before something the user picked is used: one that is not read to be sent can be accepted here. */
+export const askToUse = (url: string) => !staysOutsideProject(url) || confirmOutsideFile(url);
+
 /** The project was closed: what it kept outside says nothing about the next one. */
 export const forgetOutsideFiles = () => {
-  outsideFiles = new Set();
+  setOutsideFiles([]);
   maybeLinkedFiles = null;
   openFolderUrl = '';
+  setOpenFolder('');
   acceptedFiles.clear();
 };
 
@@ -1100,7 +1095,9 @@ const saveSnapshot = async (folderPath: string, snapshot: ProjectSnapshot, nameO
   const leftOutside = new Set<string>();
   const staysOutside = (url: string) => {
     // One picked from another project's Library items counts too: the pickers put its address in as it is.
-    if (!keptOutside.has(url) && (acceptedFiles.has(url) || !libraryOutsideFiles.has(url))) return false;
+    // However it is written: some addresses are trimmed on their way here. What was accepted is of the project that is open now.
+    const accepted = acceptedFiles.names(url);
+    if (!(keptOutside.names(url) && !(accepted && keptOutside === outsideFiles)) && (accepted || !libraryOutsideFiles.names(url) || (openFolderUrl && projectRelativePath(url, openFolderUrl)))) return false;
     if (url) leftOutside.add(url);
     return true;
   };
@@ -2528,9 +2525,10 @@ export const loadProjectFromFolder = async (folderPath: string, { ask = false }:
     if (ask) {
       // When the app opens it, and not before: if that fails, the open project keeps its own (#80).
       opened.adoptOutsideFiles = () => {
-        outsideFiles = outside;
+        setOutsideFiles(outside);
         maybeLinkedFiles = maybeLinked;
         openFolderUrl = projectUrl;
+        setOpenFolder(projectUrl);
         // What the record of paid work gave comes back from there while it runs, so it is not put in the file again after another window took it off.
         const inFile = new Set([...taskJournalKeys(pendingJournal), ...recordedTasks.map(({ taskId }) => `task ${taskId}`)]);
         // Also from an older file or a save: another window may have put those in the journal since.

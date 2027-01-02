@@ -1,3 +1,4 @@
+import { staysOutsideProject } from '../utils/outsideFiles.ts';
 import React, { useRef, useEffect, useState } from 'react';
 import { TrashIcon } from './icons';
 
@@ -30,7 +31,8 @@ const SketchCanvas: React.FC<SketchCanvasProps> = ({ width = 320, height = 180, 
                 context.fillStyle = '#111827'; // gray-900
                 context.fillRect(0, 0, canvas.width, canvas.height);
 
-                if (initialImage) {
+                // What is drawn here is saved as a new picture.
+                if (initialImage && !staysOutsideProject(initialImage)) {
                     const img = new Image();
                     img.src = initialImage;
                     img.onload = () => {

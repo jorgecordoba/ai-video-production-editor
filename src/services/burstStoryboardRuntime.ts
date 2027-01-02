@@ -4,6 +4,7 @@
  * The Storyboard panel and the MCP tools pass `addMedia` (media bin) and get
  * the rest from here; tests use fakes instead.
  */
+import { readableToSend } from '../utils/outsideFiles.ts';
 import type { MediaItem } from '../types';
 import { analyzeImage } from './geminiService';
 import { runBurstModel } from './burstModelRunner';
@@ -31,7 +32,7 @@ export async function loadBurstImage(url: string): Promise<BurstImagePayload> {
     const size = await imageSize(url);
     return { base64: match[2], mimeType: match[1], width: size.width || undefined, height: size.height || undefined };
   }
-  const response = await fetch(url);
+  const response = await fetch(readableToSend(url));
   if (!response.ok) throw new Error(`Could not load the source frame (${response.status}).`);
   const blob = await response.blob();
   const objectUrl = URL.createObjectURL(blob);

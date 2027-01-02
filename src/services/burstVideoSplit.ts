@@ -4,6 +4,7 @@
  * signature, runs the cut detection from burstCuts.ts and captures one
  * full-resolution still per shot. Needs a DOM (renderer only).
  */
+import { readableToSend } from '../utils/outsideFiles.ts';
 import { lumaSignature, pickStillTimes, sampleTimes, splitBurstSamples, type BurstSplit, type FrameSample } from './burstCuts';
 
 const SIGNATURE_W = 32;
@@ -11,6 +12,7 @@ const SIGNATURE_H = 18;
 
 /** Remote URLs are loaded as blobs first so the canvas is never tainted. */
 const toLocalUrl = async (url: string) => {
+  readableToSend(url);
   if (/^(blob:|data:|file:)/.test(url)) return { url, revoke: () => {} };
   try {
     const response = await fetch(url);

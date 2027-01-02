@@ -135,7 +135,7 @@ export const OutsideFilesQuestion = observer(function OutsideFilesQuestion() {
         <OpenedProjectDialog
             title={openedOutsideFiles.length === 1 ? 'This project uses a file outside its folder' : `This project uses ${openedOutsideFiles.length} files outside its folder`}
             items={openedOutsideFiles.slice(0, OUTSIDE_FILES_SHOWN)}
-            safe={{ label: 'Leave them where they are', onClick: () => setOpenedOutsideFiles([]) }}
+            safe={{ label: openedOutsideFiles.length === 1 ? 'Leave it where it is' : 'Leave them where they are', onClick: () => setOpenedOutsideFiles([]) }}
             accept={{
                 label: 'Copy into the project',
                 onClick: () => {
@@ -149,6 +149,7 @@ export const OutsideFilesQuestion = observer(function OutsideFilesQuestion() {
             }}
         >
             They are on this computer, on another disk, on your network or on the internet. Copied files become part of the project on the next save, and of its cloud copy if it has one.
+            {openedOutsideFiles.length === 1 ? 'If you leave it where it is, it is still shown here, but never sent to an AI model.' : 'If you leave them where they are, they are still shown here, but never sent to an AI model.'}
             If the project comes from someone else, copy them only if you know every one.
             {openedOutsideFiles.length > OUTSIDE_FILES_SHOWN && ` These are the first ${OUTSIDE_FILES_SHOWN}; the others are asked about next.`}
         </OpenedProjectDialog>
