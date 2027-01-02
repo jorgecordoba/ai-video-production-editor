@@ -25,6 +25,15 @@ export const filePathToUrl = (absolutePath: string): string => {
   return `file://${posix.split('/').map(encodeSegment).join('/')}`;
 };
 
+/** The path of a file URL, without its query or fragment: every reader uses this one, so that it opens the file that was checked. */
+export const fileUrlToPath = (url: string): string => {
+  const { host, pathname } = new URL(url);
+  const path = decodeURIComponent(pathname);
+  // UNC share: file://server/share/x → //server/share/x
+  if (host) return `//${host}${path}`;
+  return /^\/[A-Za-z]:/.test(path) ? path.slice(1) : path;
+};
+
 /** A project folder without trailing slashes (a "C:/proj/" root broke the take-folder prefix match). */
 export const trimFolderPath = (folderPath: string) => {
   const trimmed = folderPath.replace(/[\\/]+$/, '');

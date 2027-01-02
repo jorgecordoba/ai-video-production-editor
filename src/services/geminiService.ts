@@ -1,3 +1,4 @@
+import { fileUrlToPath } from '../utils/fileUrl.ts';
 import { readableToSend } from '../utils/outsideFiles.ts';
 import { mayHaveStarted, submitPaid, uncollectableEnded, untilPaidTaskEnds, type AtEnd } from './paidSubmit.ts';
 import { forItsProject } from './paidMedia.ts';
@@ -940,14 +941,6 @@ const uploadFileToGemini = async (file: File): Promise<string> => {
     console.log(`File processing complete. State: ${state}`);
 
     return fileUri;
-};
-
-const fileUrlToPath = (url: string) => {
-    let filePath = decodeURIComponent(url.replace('file://', ''));
-    if (/^\/[A-Za-z]:/.test(filePath)) {
-        filePath = filePath.slice(1);
-    }
-    return filePath;
 };
 
 const inferVideoMimeTypeFromName = (name: string) => {

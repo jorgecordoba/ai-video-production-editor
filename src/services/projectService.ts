@@ -13,7 +13,7 @@ import { clearBusyFlags } from '../utils/busyFlags.ts';
 import { audioFileExtension, sanitizeAudioReferences } from '../utils/audioReferences.ts';
 import { filmingReferencesFromSave, isOfferableLibraryAudioUrl } from '../utils/libraryImages.ts';
 import { type AddressList, acceptedFiles, isLeftOutside, libraryOutsideFiles, outsideFiles, setOpenFolder, setOutsideFiles, staysOutsideProject } from '../utils/outsideFiles.ts';
-import { asFileUrl, fileAddress, isAnyFolderServed, isServedAddress, mapAddresses, playbackAddress, projectFileUrl, projectRelativePath, serveFolder } from '../utils/fileUrl.ts';
+import { asFileUrl, fileAddress, fileUrlToPath, isAnyFolderServed, isServedAddress, mapAddresses, playbackAddress, projectFileUrl, projectRelativePath, serveFolder } from '../utils/fileUrl.ts';
 import { LEGACY_RUNWAY_TASK_JOURNAL_FILE, loadedTaskList, mergeRunwayTaskJournal, parseRunwayTaskJournal, PENDING_TASK_JOURNAL_FILE, restoreDeliveredResults, taskJournalKeys, type RunwayTaskJournal } from '../utils/runwayTaskJournal.ts';
 import type {
   AngleMetadata,
@@ -274,17 +274,6 @@ const resolveNamingTemplate = (templates?: NamingTemplate[]) => {
   const globalTemplates = templates.filter((template) => template.scope === 'global');
   const pickTemplate = (list: NamingTemplate[]) => list.find((item) => item.isDefault) || list[0];
   return pickTemplate(projectTemplates) || pickTemplate(globalTemplates) || null;
-};
-
-const fileUrlToPath = (url: string) => {
-  const parsed = new URL(url);
-  let filePath = decodeURIComponent(parsed.pathname);
-  // UNC share: file://server/share/x → //server/share/x
-  if (parsed.host) return `//${parsed.host}${filePath}`;
-  if (/^\/[A-Za-z]:/.test(filePath)) {
-    filePath = filePath.slice(1);
-  }
-  return filePath;
 };
 
 const toArrayBuffer = (value: ArrayBuffer | SharedArrayBuffer) => {

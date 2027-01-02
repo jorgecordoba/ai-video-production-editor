@@ -60,6 +60,9 @@ const SYN: Record<string, string[]> = {
 const normalize = (value: string) => value.toLowerCase().normalize('NFC');
 const words = (value: string) => normalize(value).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 
+/** A path of the list stays in the folder of the library. Windows ignores spaces and dots at the end of a name, so ".. " counts too. */
+const staysInside = (path: unknown) => !String(path).split(/[\\/]/).some((name) => /^\.{2,}$/.test(name.replace(/\s/g, '')));
+
 export const parseLocalAssetLines = (text: string): LocalAsset[] => {
   const assets: LocalAsset[] = [];
   for (const line of text.split('\n')) {
@@ -67,7 +70,7 @@ export const parseLocalAssetLines = (text: string): LocalAsset[] => {
     if (!trimmed) continue;
     try {
       const record = JSON.parse(trimmed) as LocalAsset;
-      if (record && record.id && record.path) assets.push(record);
+      if (record && record.id && record.path && staysInside(record.path) && staysInside(record.id)) assets.push(record);
     } catch { /* skip broken lines */ }
   }
   return assets;

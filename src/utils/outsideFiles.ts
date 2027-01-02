@@ -6,12 +6,20 @@ import { asFileUrl, fileAddress, projectRelativePath } from './fileUrl.ts';
  * of them, since one can be a file of another project, which this page can read. `projectService` fills the lists.
  */
 
+/** Without the spaces and control characters at its ends. Not a pattern: one takes minutes for a text with a million spaces inside. */
+const withoutEnds = (text: string) => {
+  let [start, end] = [0, text.length];
+  while (start < end && text.charCodeAt(start) <= 32) start += 1;
+  while (end > start && text.charCodeAt(end - 1) <= 32) end -= 1;
+  return text.slice(start, end);
+};
+
 /**
  * One text for one file, however its address is written: whoever wrote the project chose the letters, and the app trims
  * some addresses before it uses them. What is not a file keeps its query, which says which one it is.
  */
 const keyOf = (url: string): string => {
-  const text = url.replace(/[\t\r\n]/g, '').replace(/^[\x00-\x20]+|[\x00-\x20]+$/g, '').trim();
+  const text = withoutEnds(url.replace(/[\t\r\n]/g, '')).trim();
   const file = asFileUrl(fileAddress(text));
   if (!/^file:/i.test(file)) return file;
   const bare = file.replace(/[?#].*$/s, '');

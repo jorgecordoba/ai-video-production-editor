@@ -15,6 +15,14 @@ test('parses jsonl and skips broken lines', () => {
   assert.deepEqual(parsed.map((a) => a.id), ['a1', 'a2']);
 });
 
+test('an entry that names a file outside the folder of the library is left out', () => {
+  const entry = (id: string, path: string) => JSON.stringify({ ...assets[0], id, path });
+  const outside = ['../other/secret.mp4', 'a/../../secret.mp4', '..\\..\\secret.mp4', 'a/.. /.. /secret.mp4', '/../secret.mp4'];
+  const inside = ['a/..b.mp4', './a/b....mp4', '/a/%2e%2e/c.mp4'];
+  assert.deepEqual(parseLocalAssetLines([...outside, ...inside].map((path) => entry('x', path)).join('\n')).map((a) => a.path), inside);
+  assert.deepEqual(parseLocalAssetLines([entry('../../../secret', 'a.mp4'), entry('ok', 'a.mp4')].join('\n')).map((a) => a.id), ['ok']);
+});
+
 test('every word must hit; German words reach English titles', () => {
   assert.ok(keywordScore(assets[1], 'tür') > 0);
   assert.ok(keywordScore(assets[2], 'regen nacht') > 0);

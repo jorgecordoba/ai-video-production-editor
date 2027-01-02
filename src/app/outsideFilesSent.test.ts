@@ -7,7 +7,7 @@ const app = await startHeadlessApp({
   projects: 'services/projectService.ts', session: 'project/session.ts', state: 'app/appState.ts', tools: 'app/agentTools.ts', open: 'project/lifecycle/open.ts',
   take: 'hub/takeFiles.ts', gemini: 'services/geminiService.ts', burst: 'services/burstStoryboardRuntime.ts', split: 'services/burstVideoSplit.ts',
   still: 'services/videoFrameStill.ts', kling: 'hub/kling.ts', upscale: 'workspaces/upscale-pro/upscaleRuntime.ts', helpers: 'utils/helpers.ts', trim: 'utils/audioTrim.ts',
-  images: 'hub/images.ts', outfits: 'hub/outfits.ts', input: 'mcp/mediaInput.ts', item: 'mcp/libraryItem.ts',
+  images: 'hub/images.ts', outside: 'utils/outsideFiles.ts', outfits: 'hub/outfits.ts', input: 'mcp/mediaInput.ts', item: 'mcp/libraryItem.ts',
 }) as any;
 const agent = app.tools.projectAgentExecutor;
 const secret = 'file:///home/other/film/media/secret.mp4';
@@ -53,4 +53,24 @@ test('a clip of another project, left where it is, is not read by anything that 
 
   app.projects.copyOutsideFiles([secret]); // "Copy into the project"
   assert.equal(app.take.ownClip('auto', secret, '/p/theirs'), secret);
+});
+
+test('the file that is opened is the one that was checked: what comes after a # or a ? is no part of its path', async () => {
+  const url = 'file:///p/theirs/%61#/../../../home/other/film/media/secret.mp4';
+  const opened: string[] = [];
+  const api = (globalThis as any).window.studioBackend.project;
+  const before = api.readFile;
+  localStorage.setItem('gemini_api_key', 'made-up');
+  api.readFile = async ({ filePath }: { filePath: string }) => { opened.push(filePath); throw new Error('stop here'); };
+  try {
+    await assert.rejects(app.gemini.prepareVideoFileDataForGemini(url));
+    await assert.rejects(app.gemini.reviewShotVideoWithGemini({ video: url, prompt: 'x', references: [] }));
+  } finally { api.readFile = before; localStorage.removeItem('gemini_api_key'); }
+  assert.deepEqual(opened, ['/p/theirs/a', '/p/theirs/a']);
+});
+
+test('a text with a million spaces inside does not stop the page', () => {
+  const started = performance.now();
+  app.outside.staysOutsideProject(`a${' '.repeat(1_000_000)}b`);
+  assert.ok(performance.now() - started < 2000);
 });

@@ -1,6 +1,7 @@
 import type { MediaItem } from '../types';
 import { backend } from '../backend/client.ts';
-import { localAssetMediaType, parseLocalAssetLines, type LocalAsset } from '../utils/localAssetSearch';
+import { localAssetMediaType, parseLocalAssetLines, type LocalAsset } from '../utils/localAssetSearch.ts';
+import { filePathToUrl } from '../utils/fileUrl.ts';
 
 /**
  * Optional bridge to a local asset library in the "Ludwigs Library" layout:
@@ -26,7 +27,6 @@ export const setLocalLibraryRoot = (root: string | null) => {
 };
 
 const join = (root: string, ...parts: string[]) => [root.replace(/\/+$/, ''), ...parts.map((p) => p.replace(/^\/+/, ''))].join('/');
-const toFileUrl = (absolutePath: string) => `file://${absolutePath.split('/').map((segment) => encodeURIComponent(segment)).join('/')}`;
 
 const readText = async (filePath: string) => {
   const read = backend().project?.readFile;
@@ -49,8 +49,8 @@ export const loadLocalLibrary = async (root: string, opts?: { force?: boolean })
   return cache;
 };
 
-export const localAssetFileUrl = (library: LocalLibrary, asset: LocalAsset) => toFileUrl(join(library.root, asset.path));
-export const localAssetThumbUrl = (library: LocalLibrary, asset: LocalAsset) => toFileUrl(join(library.root, '_Index', 'thumbs', `${asset.id}.jpg`));
+export const localAssetFileUrl = (library: LocalLibrary, asset: LocalAsset) => filePathToUrl(join(library.root, asset.path));
+export const localAssetThumbUrl = (library: LocalLibrary, asset: LocalAsset) => filePathToUrl(join(library.root, '_Index', 'thumbs', `${asset.id}.jpg`));
 
 const visionGet = async (library: LocalLibrary, route: string, params: Record<string, string | number>) => {
   if (!library.token) return null;
